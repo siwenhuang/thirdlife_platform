@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第三人生｜你只有一個角色</title>
+<meta name="description" content="第三人生：一個帳號、一個角色。帶著他到不同的世界，活下一段人生。首發世界《刀劍神遊》封閉測試籌備中。">
+<meta property="og:title" content="第三人生｜你只有一個角色">
+<meta property="og:description" content="一個帳號、一個角色。死亡是真的。帶著你的名字，去下一個世界。">
+<meta property="og:image" content="assets/promo/og.png">
+<meta property="og:type" content="website">
+<style>
+  :root{
+    --bg:#0f1012; --panel:#16181b; --line:#2a2d32; --text:#d8d6cf; --dim:#7d7f84;
+    --accent:#d9b36c; --green:#6fae6a; --red:#c9584f;
+    --mono:"JetBrains Mono","Sarasa Mono TC","Noto Sans Mono CJK TC","Noto Sans CJK TC",ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--mono);line-height:1.75;font-size:16px}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:960px;margin:0 auto;padding:0 20px}
+  header.top{position:sticky;top:0;z-index:5;background:rgba(15,16,18,.92);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+  header.top .wrap{display:flex;align-items:center;justify-content:space-between;height:56px}
+  .brand{font-weight:700;letter-spacing:.1em}
+  .brand span{color:var(--dim);font-weight:400;font-size:13px;margin-left:8px}
+  nav a{color:var(--dim);margin-left:18px;font-size:14px}
+  nav a:hover{color:var(--text)}
+  .hero{padding:96px 0 72px;border-bottom:1px solid var(--line)}
+  .prompt{color:var(--green);font-size:14px}
+  .hero h1{font-size:clamp(40px,8vw,76px);margin:12px 0 8px;letter-spacing:.12em}
+  .hero .tag{font-size:clamp(18px,3vw,24px);color:var(--accent)}
+  .hero p{color:var(--dim);max-width:620px}
+  .cursor{display:inline-block;width:.6em;height:1.1em;background:var(--accent);vertical-align:-3px;animation:blink 1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+  .btns{margin-top:28px;display:flex;gap:12px;flex-wrap:wrap}
+  .btn{border:1px solid var(--text);color:var(--text);padding:10px 22px;font-size:15px}
+  .btn.primary{border-color:var(--accent);color:var(--accent)}
+  .btn:hover{background:#1c1f23;text-decoration:none}
+  section{padding:64px 0;border-bottom:1px solid var(--line)}
+  h2{font-size:22px;letter-spacing:.08em;margin:0 0 6px}
+  h2::before{content:"## ";color:var(--dim)}
+  .sub{color:var(--dim);margin:0 0 28px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+  .card{border:1px dashed var(--line);background:var(--panel);padding:20px}
+  .card h3{margin:0 0 8px;font-size:17px;color:var(--accent)}
+  .card p{margin:0;color:var(--text);font-size:15px}
+  .diagram{background:var(--panel);border:1px solid var(--line);padding:20px;overflow-x:auto;font-size:14px;color:var(--text);white-space:pre;line-height:1.6}
+  .log{background:#0b0c0d;border:1px solid var(--line);padding:18px;font-size:14px}
+  .log div{margin:2px 0}
+  .t-red{color:var(--red)} .t-acc{color:var(--accent)} .t-dim{color:var(--dim)} .t-green{color:var(--green)}
+  .world{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);padding:18px 20px;margin-bottom:12px;background:var(--panel)}
+  .world .name{font-size:18px;font-weight:700}
+  .world .desc{color:var(--dim);font-size:14px}
+  .badge{font-size:13px;border:1px solid currentColor;padding:2px 10px;white-space:nowrap}
+  .badge.live{color:var(--accent)} .badge.soon{color:var(--dim)}
+  ul.rules{list-style:none;padding:0;margin:0}
+  ul.rules li{padding:12px 0;border-bottom:1px dotted var(--line)}
+  ul.rules li b{color:var(--accent);margin-right:8px}
+  footer{padding:40px 0 60px;color:var(--dim);font-size:13px}
+  footer .links a{color:var(--dim);margin-right:16px}
+  @media (max-width:640px){nav{display:none} .world{flex-direction:column;align-items:flex-start;gap:8px}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand">第三人生<span>by 席溫</span></div>
+    <nav>
+      <a href="#concept">世界觀</a>
+      <a href="#rules">規則</a>
+      <a href="#worlds">世界</a>
+      <a href="#first">刀劍神遊</a>
+      <a href="#hub">主世界</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="wrap">
+    <div class="prompt">&gt; login --account google</div>
+    <h1>第三人生</h1>
+    <div class="tag">你只有一個角色。<span class="cursor"></span></div>
+    <p>帶著他，到不同的世界去活下一段人生。<br>名字會流傳，稱號會流傳；死亡，也是真的。</p>
+    <div class="btns">
+      <a class="btn primary" href="#first">首發世界：刀劍神遊</a>
+      <a class="btn" href="https://www.facebook.com/profile.php?id=61596549371319" target="_blank" rel="noopener">追蹤粉專｜席溫・第三人生</a>
+    </div>
+  </div>
+</div>
+
+<section id="concept">
+  <div class="wrap">
+    <h2>主世界與世界</h2>
+    <p class="sub">你的帳號，就是你在現實世界的身分。每一款遊戲，都是一個世界。</p>
+<div class="diagram">            主世界（現實世界）
+   帳號・角色・稱號・前世紀錄・交易所・紀念碑
+         ↓ 進入               ↑ 封存
+   ┌─────────────┬─────────────┬─────────────┐
+     刀劍神遊        我是館主        下一個世界
+   （首發）        （籌備中）       （？？？）</div>
+    <div class="grid" style="margin-top:20px">
+      <div class="card"><h3>主世界</h3><p>你的名字、稱號、大頭照與前世紀錄都存在這裡。帳號、討論區、交易所、紀念碑也都在這裡。</p></div>
+      <div class="card"><h3>世界</h3><p>每個世界有自己的玩法、自己的規則，也有開始與結束。能帶多少東西進去，由那個世界決定。</p></div>
+      <div class="card"><h3>封存</h3><p>離開一個世界前，你的這段人生會被封存。帶著它，去下一個世界。</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="rules">
+  <div class="wrap">
+    <h2>三條規則</h2>
+    <p class="sub">登入前，請先讀完。</p>
+    <ul class="rules">
+      <li><b>01</b>一個帳號，一個角色。全系列同一時間，只有一個你。</li>
+      <li><b>02</b>死亡是真的。角色在任何世界死去，資料全部清除，名字刻上紀念碑。</li>
+      <li><b>03</b>身分會流傳。名字、稱號、大頭照可以帶進每一個世界；能帶多少，由那個世界決定。</li>
+    </ul>
+  </div>
+</section>
+
+<section id="worlds">
+  <div class="wrap">
+    <h2>世界列表</h2>
+    <p class="sub">新的世界會陸續開放。</p>
+    <div class="world">
+      <div><div class="name">刀劍神遊</div><div class="desc">文字放置・永久死亡・開門開荒</div></div>
+      <span class="badge live">封閉測試籌備中</span>
+    </div>
+    <div class="world">
+      <div><div class="name">我是館主</div><div class="desc">賽季制戰略・武館經營・兄弟並肩</div></div>
+      <span class="badge soon">籌備中</span>
+    </div>
+    <div class="world">
+      <div><div class="name">？？？</div><div class="desc">門的另一邊，還有很多世界。</div></div>
+      <span class="badge soon">未公開</span>
+    </div>
+  </div>
+</section>
+
+<section id="first">
+  <div class="wrap">
+    <h2>首發世界：刀劍神遊</h2>
+    <p class="sub">關掉網頁，你的角色還在世界裡。</p>
+    <div class="grid">
+      <div class="card"><h3>門</h3><p>每個區域至少有東南西北四道門。開門要消耗資源，門後可能是怪物、可以居住的土地，或是另一群玩家。</p></div>
+      <div class="card"><h3>世界的生命</h3><p>世界能活多久，取決於所有人的貢獻與生產。生命歸零，世界就會毀滅。</p></div>
+      <div class="card"><h3>開墾</h3><p>把邊疆推到 100%，土地才會穩定。越往深處，越危險，也越值得。</p></div>
+      <div class="card"><h3>沒有職業</h3><p>你做什麼，就成長什麼。熟練度總和有上限，沒有人能樣樣精通，所以你需要夥伴。</p></div>
+      <div class="card"><h3>攻略會議</h3><p>頭目戰採預約制。上班也能參戰，事先排好戰術，伺服器會替你打完整場。</p></div>
+      <div class="card"><h3>一條命</h3><p>倒下之後還有救援的時間。但如果沒人來，你的名字就會刻上紀念碑。</p></div>
+    </div>
+    <div class="log" style="margin-top:24px">
+      <div class="t-dim">[系統] 東門已開啟。門後是：未知的生活區。</div>
+      <div class="t-acc">[廣播] 第 3 區攻略組擊破「霧沼守護者」，本區獲得特產「沼光苔」。</div>
+      <div>[區域] 世界生命值 68% ・ 開墾度 北原 100%（穩定） ・ 西林 41%</div>
+      <div class="t-red">[紀念碑] 某位旅人於「西林深處」倒下，無人救援。</div>
+      <div class="t-green">&gt; 你要開哪一道門？</div>
+    </div>
+  </div>
+</section>
+
+<section id="hub">
+  <div class="wrap">
+    <h2>主世界服務</h2>
+    <p class="sub">所有世界共用。各世界的官網只做介紹，帳號、討論、儲值都回到這裡。</p>
+    <div class="grid">
+      <div class="card"><h3>帳號中心</h3><p>Google 登入、角色、前世紀錄、封存庫。<br><span class="t-dim">即將開放</span></p></div>
+      <div class="card"><h3>討論區</h3><p>全系列共用，依世界分版。<br><span class="t-dim">即將開放</span></p></div>
+      <div class="card"><h3>紀念碑</h3><p>所有世界的逝者都在這裡。<br><span class="t-dim">即將開放</span></p></div>
+      <div class="card"><h3>交易所</h3><p>跨世界撮合，貨物仍要送到你所在的地方。<br><span class="t-dim">即將開放</span></p></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="links">
+      <a href="https://www.facebook.com/profile.php?id=61596549371319" target="_blank" rel="noopener">Facebook 粉專</a>
+      <a href="mailto:siwengame999@gmail.com">聯絡我們</a>
+    </div>
+    <p>© 2026 席溫資訊工作室・第三人生的所有世界由席溫創作，製作過程大量使用 AI。</p>
+  </div>
+</footer>
+
+</body>
+</html>

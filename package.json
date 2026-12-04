@@ -1,0 +1,12 @@
+{
+  "name": "thirdlife-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "第三人生平台（主世界）：官網、帳號、後台、討論區",
+  "scripts": {
+    "start": "node server.mjs",
+    "promo": "python3 tools/promo/render.py"
+  },
+  "engines": { "node": ">=20" }
+}

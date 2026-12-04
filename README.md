@@ -20,5 +20,10 @@ npm run promo    # tools/promo/promo.html → site/assets/promo/*.png
 ## 部署（Cloud Run）
 
 ```
-gcloud run deploy thirdlife-platform --source . --region asia-east1 --allow-unauthenticated
+gcloud run deploy thirdlife-platform --source . --region asia-east1 --project vietgo-184001 --allow-unauthenticated
+```
+
+網址 `https://thirdlifegame.app`，完整流程見核心 `platform/DEPLOY.md`。
+
+```
 ```

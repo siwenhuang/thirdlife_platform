@@ -1,0 +1,161 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import { newDb } from "pg-mem";
+import { createStore } from "./store.ts";
+import { createAuth } from "./auth.ts";
+import { createHandler } from "./http.ts";
+import { checkNickname, parseChapter, floodCheck, POSTS_PER_DAY } from "./rules.ts";
+import { renderMd } from "./md.ts";
+
+async function boot(now = () => Date.UTC(2026, 11, 5, 4)) {
+  const { Pool } = newDb().adapters.createPg();
+  const store = createStore(new Pool() as any);
+  await store.init();
+  const handle = createHandler({
+    store,
+    auth: createAuth({ projectId: "", devAuth: true }),
+    site: { origin: "https://thirdlifegame.app", gaId: "", client: { firebase: null, dev: true } },
+    adminEmails: ["boss"],
+    novelKey: "k123",
+    publicDir: "/nonexistent",
+    homeHtml: "<main>home</main>",
+    lore: [{ slug: "world", title: "世界", summary: "s", order: 1, body: "## 規矩\n\n一行。\n第二行。" }],
+    corsOrigins: /^https:\/\/([a-z0-9-]+\.)?thirdlifegame\.app$/,
+    now,
+  });
+  const server: Server = createServer((q, r) => void handle(q, r));
+  await new Promise<void>((r) => server.listen(0, r));
+  const port = (server.address() as any).port;
+  const call = async (path: string, opt: { as?: string; body?: unknown; headers?: Record<string, string>; method?: string } = {}) => {
+    const r = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method: opt.method ?? (opt.body === undefined ? "GET" : "POST"),
+      headers: { ...(opt.as ? { authorization: `Bearer dev:${opt.as}` } : {}), ...(opt.body !== undefined ? { "content-type": "application/json" } : {}), ...opt.headers },
+      body: opt.body === undefined ? undefined : JSON.stringify(opt.body),
+    });
+    const text = await r.text();
+    let data: any = text;
+    try {
+      data = JSON.parse(text);
+    } catch {}
+    return { status: r.status, data, headers: r.headers };
+  };
+  return { call, store, close: () => server.close() };
+}
+
+test("暱稱規則", () => {
+  assert.equal(checkNickname("林曉").ok, true);
+  assert.equal(checkNickname("a").ok, false);
+  assert.equal(checkNickname("有 空白").ok, false);
+  assert.equal(checkNickname("席溫本人").ok, false);
+  assert.equal(checkNickname("一二三四五六七八九十一二三").ok, false);
+});
+
+test("章節原稿解析：從「## 第N章」開始，正文不改", () => {
+  const src = "# 卷一　國三暑假到高一\n\n> 題詞\n\n## 第十二章　三條街\n\n七月的萬華。\n\n　\n\n下一場。";
+  const p = parseChapter(src);
+  assert.equal(p.no, 12);
+  assert.equal(p.title, "三條街");
+  assert.equal(p.body, "七月的萬華。\n\n　\n\n下一場。");
+  const h = renderMd(p.body, { sceneBreaks: true, minHeading: 99 });
+  assert.match(h, /<p class="scene">＊<\/p>/);
+  assert.match(renderMd("<script>x</script>"), /&lt;script&gt;/);
+});
+
+test("防洗版", () => {
+  assert.equal(floodCheck(POSTS_PER_DAY, [], "x") !== null, true);
+  assert.equal(floodCheck(0, ["你 好"], "你好") !== null, true);
+  assert.equal(floodCheck(0, [], "你好"), null);
+});
+
+test("帳號：Google 登入即註冊、暱稱唯一、帳號層 API", async () => {
+  const t = await boot();
+  try {
+    assert.equal((await t.call("/api/me")).status, 401);
+    let r = await t.call("/api/me", { as: "amy" });
+    assert.equal(r.data.account, null);
+    r = await t.call("/api/me", { as: "amy", body: { nickname: "阿美" } });
+    assert.equal(r.data.account.nickname, "阿美");
+    r = await t.call("/api/me", { as: "bob", body: { nickname: "阿美" } });
+    assert.equal(r.status, 409);
+    r = await t.call("/api/v1/account", { as: "amy", headers: { origin: "https://guanzhu.thirdlifegame.app" } });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.nickname, "阿美");
+    assert.equal(r.headers.get("access-control-allow-origin"), "https://guanzhu.thirdlifegame.app");
+    r = await t.call("/api/v1/account", { as: "bob", headers: { origin: "https://evil.example" } });
+    assert.equal(r.status, 404);
+    assert.equal(r.headers.get("access-control-allow-origin"), null);
+  } finally {
+    t.close();
+  }
+});
+
+test("討論區：發文、回覆、按讚、禁言、公告板限管理員", async () => {
+  const t = await boot();
+  try {
+    await t.call("/api/me", { as: "amy", body: { nickname: "阿美" } });
+    await t.call("/api/me", { as: "bob", body: { nickname: "阿伯" } });
+    await t.call("/api/me", { as: "boss", body: { nickname: "站長" } });
+    const boards = await t.store.boards();
+    const general = boards.find((b) => b.name === "綜合討論")!;
+    const notice = boards.find((b) => b.name === "公告")!;
+    assert.equal((await t.call("/api/forum/thread", { as: "nobody", body: { board: general.id, title: "x", body: "y" } })).status, 403);
+    assert.equal((await t.call("/api/forum/thread", { as: "amy", body: { board: notice.id, title: "x", body: "y" } })).status, 403);
+    assert.equal((await t.call("/api/forum/thread", { as: "boss", body: { board: notice.id, title: "開站", body: "歡迎" } })).status, 200);
+    assert.equal((await t.call("/api/forum/thread", { as: "amy", body: { board: general.id, title: "連結", body: "看 https://x.com" } })).status, 400);
+    const th = await t.call("/api/forum/thread", { as: "amy", body: { board: general.id, title: "第一篇", body: "大家好" } });
+    assert.equal(th.status, 200);
+    const rep = await t.call("/api/forum/reply", { as: "bob", body: { thread: th.data.id, body: "你好" } });
+    assert.equal(rep.status, 200);
+    assert.equal((await t.call("/api/forum/reply", { as: "bob", body: { thread: th.data.id, body: "你好" } })).status, 429);
+    assert.equal((await t.call("/api/forum/like", { as: "bob", body: { post: rep.data.id } })).status, 400);
+    const like = await t.call("/api/forum/like", { as: "amy", body: { post: rep.data.id } });
+    assert.deepEqual(like.data, { likes: 1, liked: true });
+    const page = await t.call(`/forum/t/${th.data.id}`);
+    assert.match(page.data, /第一篇/);
+    assert.match(page.data, /阿伯/);
+    // 禁言
+    assert.equal((await t.call("/api/admin/mute", { as: "amy", body: { uid: "dev:bob", days: 1 } })).status, 403);
+    assert.equal((await t.call("/api/admin/mute", { as: "boss", body: { uid: "dev:bob", days: 1, reason: "洗版" } })).status, 200);
+    const muted = await t.call("/api/forum/reply", { as: "bob", body: { thread: th.data.id, body: "再一次" } });
+    assert.equal(muted.status, 403);
+    assert.match(muted.data.error, /洗版/);
+  } finally {
+    t.close();
+  }
+});
+
+test("原著小說：送稿金鑰、草稿不公開、公開後可讀", async () => {
+  const t = await boot();
+  try {
+    const key = { "x-novel-key": "k123" };
+    assert.equal((await t.call("/api/novel/work", { body: { slug: "sword", title: "劍是拿來擋的" } })).status, 401);
+    assert.equal((await t.call("/api/novel/work", { headers: key, body: { slug: "sword", title: "劍是拿來擋的", published: true } })).status, 200);
+    const src = "# 卷一\n\n## 第一章　三條街\n\n七月的萬華，柏油路軟得會黏鞋底。";
+    const r = await t.call("/api/novel/chapter", { headers: key, body: { work: "sword", src } });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.chapter.published, false);
+    assert.equal((await t.call("/novel/sword/1")).status, 404);
+    await t.call("/api/novel/publish", { headers: key, body: { work: "sword", nos: [1], published: true } });
+    const page = await t.call("/novel/sword/1");
+    assert.equal(page.status, 200);
+    assert.match(page.data, /柏油路軟得會黏鞋底/);
+    assert.match((await t.call("/novel/sword")).data, /三條街/);
+  } finally {
+    t.close();
+  }
+});
+
+test("頁面：首頁、設定集、404", async () => {
+  const t = await boot();
+  try {
+    assert.match((await t.call("/")).data, /home/);
+    const lore = await t.call("/lore/world");
+    assert.match(lore.data, /規矩/);
+    assert.match(lore.data, /一行。 第二行。|一行。<br>第二行。/);
+    assert.equal((await t.call("/nope")).status, 404);
+    assert.equal((await t.call("/healthz")).data, "ok");
+  } finally {
+    t.close();
+  }
+});

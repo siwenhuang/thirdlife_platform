@@ -1,12 +1,30 @@
 {
   "name": "thirdlife-platform",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "第三人生平台（主世界）：官網、帳號、後台、討論區",
+  "description": "第三人生平台（主世界）：官網、帳號、討論區、原著小說、設定集",
   "scripts": {
-    "start": "node server.mjs",
+    "build": "node build.mjs",
+    "start": "node dist/server.js",
+    "dev": "npm run build && DEV_AUTH=1 ADMIN_EMAILS=dev node dist/server.js",
+    "test": "tsx --test src/server/*.test.ts",
+    "typecheck": "tsc --noEmit",
     "promo": "python3 tools/promo/render.py"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "jose": "^6.2.19",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "esbuild": "^0.28.2",
+    "pg-mem": "^3.0.14",
+    "tsx": "^4.23.15",
+    "typescript": "^5.6.3"
+  }
 }

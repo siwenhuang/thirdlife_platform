@@ -1,0 +1,33 @@
+// 建置：伺服器打成 dist/server.js；瀏覽器腳本打成 dist/public/js/*.js；設定集文字一起打進伺服器。
+import { build } from "esbuild";
+import { cpSync, mkdirSync, rmSync } from "node:fs";
+
+rmSync("dist", { recursive: true, force: true });
+mkdirSync("dist/public", { recursive: true });
+cpSync("site", "dist/public", { recursive: true });
+
+await build({
+  entryPoints: ["src/server/main.ts"],
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node20",
+  outfile: "dist/server.js",
+  packages: "external",
+  loader: { ".md": "text" },
+  logLevel: "warning",
+});
+
+await build({
+  entryPoints: ["src/client/account.ts", "src/client/forum.ts", "src/client/admin.ts"],
+  bundle: true,
+  platform: "browser",
+  format: "esm",
+  target: "es2020",
+  outdir: "dist/public/js",
+  splitting: true,
+  chunkNames: "chunk-[hash]",
+  minify: true,
+  logLevel: "warning",
+});
+console.log("build ok");

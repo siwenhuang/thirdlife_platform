@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# 部署平台到 Cloud Run（和館主同一個 GCP 專案、同一個資料庫）。
+# 用法：ADMIN_EMAILS=你的Gmail ./deploy/deploy.sh
+# 第一次部署前先跑一次 ./deploy/setup.sh（建小說金鑰、開權限）。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PROJECT=vietgo-184001
+REGION=asia-east1
+SERVICE=thirdlife-platform
+SQL=vietgo-184001:asia-east1:quickpaytest       # 館主的 Cloud SQL（資料表用 tl_ 開頭，不碰館主的 mkt_）
+SA=mkt-run@vietgo-184001.iam.gserviceaccount.com # 館主的執行身分，已經能讀資料庫連線字串
+FIREBASE_PROJECT_ID=wulinsurvivor                 # 大俠的 Firebase（登入）
+FIREBASE_API_KEY=AIzaSyDM_4oMWA3Gho9cbRoM_vmC8yJZOi1u0-4 # 公開的設定值，不是密碼
+
+: "${ADMIN_EMAILS:?請先設定 ADMIN_EMAILS（後台帳號的 Gmail，多個用逗號分開）}"
+
+SECRETS="DATABASE_URL=mkt-db:latest"
+if gcloud secrets describe thirdlife-novel --project "$PROJECT" >/dev/null 2>&1; then
+  SECRETS="$SECRETS,NOVEL_API_KEY=thirdlife-novel:latest"
+fi
+
+gcloud run deploy "$SERVICE" --source . \
+  --project "$PROJECT" --region "$REGION" --allow-unauthenticated \
+  --service-account "$SA" \
+  --add-cloudsql-instances "$SQL" \
+  --set-secrets "$SECRETS" \
+  --set-env-vars "^@^FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}@FIREBASE_API_KEY=${FIREBASE_API_KEY}@ADMIN_EMAILS=${ADMIN_EMAILS}@SITE_ORIGIN=https://thirdlifegame.app@GA_ID=${GA_ID:-}"

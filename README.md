@@ -24,6 +24,3 @@ gcloud run deploy thirdlife-platform --source . --region asia-east1 --project vi
 ```
 
 網址 `https://thirdlifegame.app`，完整流程見核心 `platform/DEPLOY.md`。
-
-```
-```

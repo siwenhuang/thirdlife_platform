@@ -183,3 +183,13 @@
   .imgbtns .btn{padding:3px 10px;font-size:13px}
   #img-app label{margin-right:12px;font-size:14px}
   @media(max-width:760px){.imggrid{grid-template-columns:repeat(2,1fr);gap:8px}.imgbtns .btn{padding:3px 8px}}
+
+  /* 首頁：畫面 */
+  .subh{font-size:17px;color:var(--accent);margin:32px 0 6px}
+  .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-bottom:24px}
+  .shots figure{margin:0;border:1px dashed var(--line);background:var(--panel);padding:8px}
+  .shots img{width:100%;height:auto;display:block}
+  .shots figcaption{font-size:13px;color:var(--dim);padding:8px 4px 2px}
+  .mocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+  .mock-t{font-size:13px;color:var(--dim);margin-bottom:6px}
+  .log.mock{white-space:pre-wrap;word-break:break-all;line-height:1.7;height:calc(100% - 26px)}

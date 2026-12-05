@@ -4,6 +4,12 @@ import { esc, renderMd } from "./md.ts";
 import type { Board, Chapter, ChapterMeta, Post, Thread, Work } from "./store.ts";
 import type { LoreEntry } from "./lore.ts";
 import { chapterLabel } from "./rules.ts";
+import { WORLD_TAGS, tagOf } from "./tags.ts";
+
+const tagChip = (tag: string) => {
+  const t = tagOf(tag);
+  return t ? `<span class="chip tag">${esc(t.name)}</span>` : "";
+};
 
 export interface SiteConfig {
   origin: string; // https://thirdlifegame.app
@@ -143,15 +149,17 @@ export function forumIndex(boards: Board[]): string {
     .join("");
   return page("", `<h1>討論區</h1><p style="color:var(--dim)">全系列共用。用 Google 登入、取好暱稱就能發文。</p><ul class="list">${items}</ul>`);
 }
-export function forumBoard(b: Board, threads: Thread[], pageNo: number, more: boolean): string {
+export function forumBoard(b: Board, threads: Thread[], pageNo: number, more: boolean, tag = ""): string {
+  const q = tag ? `&tag=${encodeURIComponent(tag)}` : "";
+  const filter = `<p class="tags">${[["", "全部"], ...WORLD_TAGS.map((t) => [t.key, t.name])].map(([k, v]) => (k === tag ? `<b>${esc(v)}</b>` : `<a href="/forum/b/${b.id}${k ? `?tag=${k}` : ""}">${esc(v)}</a>`)).join("　")}</p>`;
   const items = threads
-    .map((t) => `<li><span>${t.pinned ? '<span class="chip">置頂</span>' : ""}${t.locked ? '<span class="chip">鎖定</span>' : ""}<a href="/forum/t/${t.id}">${esc(t.title)}</a><br><span class="note">${esc(t.author)}</span></span><span class="meta">${t.replies} 回・${esc(t.lastAuthor)} ${fmtDate(t.lastAt)}</span></li>`)
+    .map((t) => `<li><span>${t.pinned ? '<span class="chip">置頂</span>' : ""}${t.locked ? '<span class="chip">鎖定</span>' : ""}${tagChip(t.tag)}<a href="/forum/t/${t.id}">${esc(t.title)}</a><br><span class="note">${esc(t.author)}</span></span><span class="meta">${t.replies} 回・${esc(t.lastAuthor)} ${fmtDate(t.lastAt)}</span></li>`)
     .join("");
-  const pager = `<div class="pager"><span>${pageNo > 1 ? `<a href="/forum/b/${b.id}?p=${pageNo - 1}">← 上一頁</a>` : ""}</span><span>${more ? `<a href="/forum/b/${b.id}?p=${pageNo + 1}">下一頁 →</a>` : ""}</span></div>`;
+  const pager = `<div class="pager"><span>${pageNo > 1 ? `<a href="/forum/b/${b.id}?p=${pageNo - 1}${q}">← 上一頁</a>` : ""}</span><span>${more ? `<a href="/forum/b/${b.id}?p=${pageNo + 1}${q}">下一頁 →</a>` : ""}</span></div>`;
   return page(
     `<a href="/forum">討論區</a> ／ ${esc(b.name)}`,
-    `<h1>${esc(b.name)}</h1><p class="note">${esc(b.descr)}</p><ul class="list">${items || '<li class="note">還沒有文章，來發第一篇。</li>'}</ul>${pager}
-    <div id="forum-new" data-board="${b.id}"></div>`,
+    `<h1>${esc(b.name)}</h1><p class="note">${esc(b.descr)}</p>${filter}<ul class="list">${items || '<li class="note">還沒有文章，來發第一篇。</li>'}</ul>${pager}
+    <div id="forum-new" data-board="${b.id}" data-tag="${esc(tag)}" data-tags="${esc(JSON.stringify(WORLD_TAGS.map((t) => [t.key, t.name])))}"></div>`,
   );
 }
 export function forumThread(b: Board, t: Thread, posts: Post[]): string {
@@ -164,8 +172,8 @@ export function forumThread(b: Board, t: Thread, posts: Post[]): string {
     .join("");
   return page(
     `<a href="/forum">討論區</a> ／ <a href="/forum/b/${b.id}">${esc(b.name)}</a>`,
-    `<h1>${esc(t.title)}</h1>${t.locked ? '<p class="note">這篇已鎖定，不能回覆。</p>' : ""}<div id="posts">${items}</div>
-    <div id="forum-reply" data-thread="${t.id}" data-locked="${t.locked ? 1 : 0}"></div>`,
+    `<h1>${tagChip(t.tag)}${esc(t.title)}</h1>${t.locked ? '<p class="note">這篇已鎖定，不能回覆。</p>' : ""}<div id="posts">${items}</div>
+    <div id="forum-reply" data-thread="${t.id}" data-locked="${t.locked ? 1 : 0}"></div><p id="forum-admin" data-thread="${t.id}" hidden><a href="/admin#social:${t.id}">發到社群（FB／Threads／IG）</a></p>`,
   );
 }
 

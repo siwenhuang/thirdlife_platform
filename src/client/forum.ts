@@ -5,9 +5,12 @@ function needLogin(el: HTMLElement, what: string, hasLogin: boolean) {
   el.innerHTML = `<p class="note" style="margin-top:20px">${hasLogin ? `<a href="/account">先取一個暱稱</a>才能${what}。` : `<a href="/account">登入</a>後才能${what}。`}</p>`;
 }
 
-function form(id: string, withTitle: boolean, button: string): string {
+function form(id: string, withTitle: boolean, button: string, tags: [string, string][] = [], tag = ""): string {
+  const pick = withTitle && tags.length
+    ? `<label class="note">針對哪個遊戲 <select name="tag"><option value="">不限（全系列）</option>${tags.map(([k, v]) => `<option value="${esc(k)}"${k === tag ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>`
+    : "";
   return `<form class="box" id="${id}">
-    ${withTitle ? '<input type="text" name="title" maxlength="40" placeholder="標題（40 字內）">' : ""}
+    ${withTitle ? '<input type="text" name="title" maxlength="40" placeholder="標題（40 字內）">' : ""}${pick}
     <textarea name="body" maxlength="2000" placeholder="內容（2000 字內，暫不開放連結）"></textarea>
     <button class="btn primary">${button}</button><p class="err"></p>
   </form>`;
@@ -37,8 +40,9 @@ void (async () => {
   if (nw) {
     if (!member) needLogin(nw, "發文", !!m);
     else {
-      nw.innerHTML = `<h3 style="margin-top:28px">發新文章</h3>${form("new-form", true, "發文")}`;
-      await bind(document.getElementById("new-form") as HTMLFormElement, (fd) => api("/api/forum/thread", { board: Number(nw.dataset.board), title: fd.get("title"), body: fd.get("body") }), (id) => (location.href = `/forum/t/${id}`));
+      const tags: [string, string][] = JSON.parse(nw.dataset.tags || "[]");
+      nw.innerHTML = `<h3 style="margin-top:28px">發新文章</h3>${form("new-form", true, "發文", tags, nw.dataset.tag ?? "")}`;
+      await bind(document.getElementById("new-form") as HTMLFormElement, (fd) => api("/api/forum/thread", { board: Number(nw.dataset.board), title: fd.get("title"), body: fd.get("body"), tag: fd.get("tag") ?? "" }), (id) => (location.href = `/forum/t/${id}`));
     }
   }
 
@@ -53,6 +57,10 @@ void (async () => {
       });
     }
   }
+
+  // 管理員：這一篇發到社群的捷徑
+  const fa = document.getElementById("forum-admin");
+  if (fa && m?.admin) fa.hidden = false;
 
   // 按讚：標出自己按過的
   if (rp && m) {

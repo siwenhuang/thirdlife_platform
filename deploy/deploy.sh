@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 部署平台到 Cloud Run（和館主同一個 GCP 專案、同一個資料庫）。
-# 用法：ADMIN_EMAILS=你的Gmail ./deploy/deploy.sh
+# 用法：./deploy/deploy.sh（要多加後台帳號：ADMIN_EMAILS=a@gmail.com,b@gmail.com ./deploy/deploy.sh）
 # 第一次部署前先跑一次 ./deploy/setup.sh（建小說金鑰、開權限）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,7 +13,7 @@ SA=mkt-run@vietgo-184001.iam.gserviceaccount.com # 館主的執行身分，已�
 FIREBASE_PROJECT_ID=wulinsurvivor                 # 大俠的 Firebase（登入）
 FIREBASE_API_KEY=AIzaSyDM_4oMWA3Gho9cbRoM_vmC8yJZOi1u0-4 # 公開的設定值，不是密碼
 
-: "${ADMIN_EMAILS:?請先設定 ADMIN_EMAILS（後台帳號的 Gmail，多個用逗號分開）}"
+ADMIN_EMAILS="${ADMIN_EMAILS:-siwen0205@gmail.com}" # 後台帳號
 
 SECRETS="DATABASE_URL=mkt-db:latest"
 if gcloud secrets describe thirdlife-novel --project "$PROJECT" >/dev/null 2>&1; then

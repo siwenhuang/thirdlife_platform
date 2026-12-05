@@ -29,7 +29,7 @@ npm run dev      # http://localhost:8080，開發模式：資料在記憶體、�
 
 ```
 ./deploy/setup.sh                                  # 第一次：建小說金鑰
-ADMIN_EMAILS=你的Gmail ./deploy/deploy.sh
+./deploy/deploy.sh
 ```
 
 網址 `https://thirdlifegame.app`，完整流程見核心 `platform/DEPLOY.md`。

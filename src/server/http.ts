@@ -1,6 +1,7 @@
 // 路由：頁面、靜態檔、API。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
+import { timingSafeEqual } from "node:crypto";
 import { extname, join, normalize } from "node:path";
 import type { Store, Account } from "./store.ts";
 import type { AuthResult } from "./auth.ts";
@@ -11,6 +12,11 @@ import { httpGranter, type Granter, type World } from "./worlds.ts";
 import { page as pageWrap } from "./pages.ts";
 import * as P from "./pages.ts";
 import { BODY_MAX, DUP_WINDOW_MS, TITLE_MAX, checkNickname, checkText, floodCheck, muted, parseChapter } from "./rules.ts";
+import { WORLD_TAGS, checkTag } from "./tags.ts";
+import { FB_MAX, IG_MAX, THREADS_MAX, fbText, igCaption, socialTexts, threadLink, threadsIntent, threadsParts, type Source } from "./social.ts";
+import { SocialError, type Publishers } from "./meta.ts";
+import type { Channel, LogEntry } from "./store.ts";
+import { AGENT_OPS } from "./agent.ts";
 
 export interface Deps {
   store: Store;
@@ -26,7 +32,32 @@ export interface Deps {
   /** 開放申請的遊戲，與放行時呼叫遊戲開通 API 的函式（測試可換掉）。 */
   worlds?: World[];
   grant?: Granter;
+  /** 直接發文到 FB、Threads、IG 的工具；沒設的平台是複製模式。 */
+  publishers?: Publishers;
+  /** AI 代理的金鑰（AGENT_API_KEY）；空字串＝不開。 */
+  agentKey?: string;
+  /** AI 代理在討論區發文時用誰的帳號（平台帳號的 Email）。 */
+  agentAs?: string;
   now?: () => number;
+}
+
+/** 每個請求是誰、從哪裡來、送了什麼：寫系統紀錄用。 */
+interface Ctx {
+  via: LogEntry["via"];
+  actor: string;
+  body?: unknown;
+  error?: string;
+}
+
+/** 系統紀錄裡的內容：長字串截短，圖只記大小，整筆最多 4000 字。 */
+export function summarize(body: unknown): string {
+  if (body === undefined) return "";
+  const s = JSON.stringify(body, (k, v) => {
+    if (k === "data" && typeof v === "string") return `[圖 ${Math.round((v.length * 3) / 4 / 1024)} KB]`;
+    if (typeof v === "string" && v.length > 300) return `${v.slice(0, 300)}…（共 ${[...v].length} 字）`;
+    return v;
+  });
+  return s.length > 4000 ? s.slice(0, 4000) + "…" : s;
 }
 
 const TYPES: Record<string, string> = {
@@ -57,18 +88,26 @@ export function createHandler(d: Deps) {
   const grant = d.grant ?? httpGranter;
   /** 只留下開放中的遊戲代號、去重。 */
   const cleanGames = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : []).map(String))].filter((g) => worlds.some((w) => w.id === g));
+  const ctxs = new WeakMap<IncomingMessage, Ctx>();
+  const ctx = (req: IncomingMessage) => {
+    let c = ctxs.get(req);
+    if (!c) ctxs.set(req, (c = { via: "web", actor: "" }));
+    return c;
+  };
 
-  async function readJson(req: IncomingMessage): Promise<any> {
+  async function readJson(req: IncomingMessage, max = 1_000_000): Promise<any> {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const c of req) {
       size += (c as Buffer).length;
-      if (size > 1_000_000) throw new HttpError(413, "內容太大");
+      if (size > max) throw new HttpError(413, "內容太大");
       chunks.push(c as Buffer);
     }
     if (!size) return {};
     try {
-      return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      ctx(req).body = body;
+      return body;
     } catch {
       throw new HttpError(400, "格式不對");
     }
@@ -84,12 +123,14 @@ export function createHandler(d: Deps) {
   async function who(req: IncomingMessage) {
     const r = await d.auth(req.headers.authorization);
     if (!r.ok) throw new HttpError(r.status, r.reason);
+    ctx(req).actor = r.email || r.uid;
     return r;
   }
   const isAdmin = (email: string) => !!email && d.adminEmails.includes(email.toLowerCase());
   async function admin(req: IncomingMessage) {
     const w = await who(req);
     if (!isAdmin(w.email)) throw new HttpError(403, "沒有後台權限");
+    ctx(req).via = "admin";
     return w;
   }
   async function member(req: IncomingMessage): Promise<Account> {
@@ -112,6 +153,88 @@ export function createHandler(d: Deps) {
     const ext = extname(file);
     send(res, 200, await readFile(file), TYPES[ext] || "application/octet-stream", { "cache-control": ext === ".js" || ext === ".css" ? "public, max-age=300" : "public, max-age=86400" });
     return true;
+  }
+
+  /** 討論區發新主題（一般會員、管理員、AI 代理共用）。 */
+  async function newThread(a: Account, b: any): Promise<number> {
+    const board = await s.board(Number(b.board));
+    if (!board || board.hidden) throw new HttpError(404, "看板不存在");
+    if (board.name === "公告" && !isAdmin(a.email)) throw new HttpError(403, "公告板只有管理員能發文");
+    const title = checkText(b.title, TITLE_MAX, "標題");
+    if (!title.ok) throw new HttpError(400, title.reason);
+    const body = checkText(b.body, BODY_MAX, "內容");
+    if (!body.ok) throw new HttpError(400, body.reason);
+    const tag = checkTag(b.tag);
+    if (!tag.ok) throw new HttpError(400, tag.reason);
+    await forumPost(a, body.value);
+    return s.createThread(board.id, title.value, a.uid, a.nickname, body.value, now(), tag.value);
+  }
+  async function newReply(a: Account, b: any): Promise<number> {
+    const t = await s.thread(Number(b.thread));
+    if (!t || t.deleted) throw new HttpError(404, "文章不存在");
+    if (t.locked) throw new HttpError(403, "這篇已鎖定");
+    const body = checkText(b.body, BODY_MAX, "內容");
+    if (!body.ok) throw new HttpError(400, body.reason);
+    await forumPost(a, body.value);
+    return s.reply(t.id, a.uid, a.nickname, body.value, now());
+  }
+
+  // ── 社群發文：先發在討論區，再從這裡發到 FB、Threads、IG ──
+  async function sourceOf(threadId: unknown): Promise<Source> {
+    const t = await s.thread(Number(threadId));
+    if (!t || t.deleted) throw new HttpError(404, "文章不存在");
+    const first = (await s.posts(t.id))[0];
+    const board = await s.board(t.boardId);
+    return { id: t.id, title: t.title, body: first && !first.deleted ? first.body : "", board: board?.name ?? "討論區", tag: t.tag };
+  }
+  const modes = () => ({ fb: d.publishers?.fb ? "api" : "copy", threads: d.publishers?.threads ? "api" : "copy", ig: d.publishers?.ig ? "api" : "copy" });
+  const cleanMsg = (x: unknown, max: number) => {
+    const v = String(x ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim();
+    return v && [...v].length <= max ? v : null;
+  };
+  async function socialSend(by: string, b: any) {
+    const src = await sourceOf(b.thread);
+    const channel = String(b.channel) as Channel;
+    if (!["fb", "threads", "ig"].includes(channel)) throw new HttpError(400, "平台只能是 fb、threads、ig");
+    const mode = b.mode === "copy" || b.mode === "draft" ? b.mode : "api";
+    const link = threadLink(src, d.site.origin);
+    let message: string;
+    let parts: string[] = [];
+    let imageUrl: string | null = null;
+    if (channel === "threads") {
+      parts = Array.isArray(b.parts) ? b.parts.map((x: unknown) => cleanMsg(x, THREADS_MAX)) : threadsParts(src, d.site.origin).parts;
+      if (!parts.length || parts.some((x) => !x)) throw new HttpError(400, `Threads 每則不能空白、最多 ${THREADS_MAX} 字`);
+      message = parts.join("\n\n——\n\n");
+    } else {
+      const m = b.message === undefined ? (channel === "fb" ? fbText(src, d.site.origin).message : igCaption(src, d.site.origin)) : cleanMsg(b.message, channel === "fb" ? FB_MAX : IG_MAX);
+      if (!m) throw new HttpError(400, `內容不能空白、最多 ${channel === "fb" ? FB_MAX : IG_MAX} 字`);
+      message = m;
+    }
+    if (channel === "ig" && mode !== "copy") {
+      if (b.image != null && Number.isInteger(Number(b.image)) && (await s.image(Number(b.image)))) imageUrl = `${d.site.origin}/social/img/${Number(b.image)}.jpg`;
+      else if (typeof b.imageUrl === "string" && /^https:\/\/\S+$/.test(b.imageUrl)) imageUrl = b.imageUrl;
+      else if (d.publishers?.ig) throw new HttpError(400, "IG 一定要有圖：先上傳文字卡（social-image）再帶 image，或帶 imageUrl（公開的 https JPEG）");
+    }
+    const base = { threadId: src.id, channel, message, link, by };
+    const pub = d.publishers?.[channel];
+    if (mode === "copy" || !pub) {
+      const item = await s.addSocial({ ...base, extId: null, url: null, status: "copied", error: "" }, now());
+      return { item, mode: "copy", intent: channel === "threads" ? threadsIntent(parts[0], link) : null };
+    }
+    try {
+      let r: { id: string; url: string | null; error?: string | null };
+      if (channel === "fb") r = await d.publishers!.fb!.publish(message, link, mode === "draft");
+      else if (channel === "threads") r = await d.publishers!.threads!.publish(parts, link);
+      else r = await d.publishers!.ig!.publish(imageUrl!, message);
+      const status = r.error ? "partial" : mode === "draft" ? "draft" : "published";
+      const item = await s.addSocial({ ...base, extId: r.id, url: r.url, status, error: r.error ?? "" }, now());
+      return { item, mode: "api" };
+    } catch (e) {
+      const reason = e instanceof SocialError ? e.message : "發文時出錯了";
+      if (!(e instanceof SocialError)) console.error(e);
+      await s.addSocial({ ...base, extId: null, url: null, status: "failed", error: reason }, now());
+      throw new HttpError(502, reason);
+    }
   }
 
   async function forumPost(a: Account, body: string) {
@@ -176,27 +299,11 @@ export function createHandler(d: Deps) {
     // ── 討論區 ──
     if (path === "/api/forum/thread" && m === "POST") {
       const a = await member(req);
-      const b = await readJson(req);
-      const board = await s.board(Number(b.board));
-      if (!board || board.hidden) throw new HttpError(404, "看板不存在");
-      if (board.name === "公告" && !isAdmin(a.email)) throw new HttpError(403, "公告板只有管理員能發文");
-      const title = checkText(b.title, TITLE_MAX, "標題");
-      if (!title.ok) throw new HttpError(400, title.reason);
-      const body = checkText(b.body, BODY_MAX, "內容");
-      if (!body.ok) throw new HttpError(400, body.reason);
-      await forumPost(a, body.value);
-      return json(res, 200, { id: await s.createThread(board.id, title.value, a.uid, a.nickname, body.value, now()) });
+      return json(res, 200, { id: await newThread(a, await readJson(req)) });
     }
     if (path === "/api/forum/reply" && m === "POST") {
       const a = await member(req);
-      const b = await readJson(req);
-      const t = await s.thread(Number(b.thread));
-      if (!t || t.deleted) throw new HttpError(404, "文章不存在");
-      if (t.locked) throw new HttpError(403, "這篇已鎖定");
-      const body = checkText(b.body, BODY_MAX, "內容");
-      if (!body.ok) throw new HttpError(400, body.reason);
-      await forumPost(a, body.value);
-      return json(res, 200, { id: await s.reply(t.id, a.uid, a.nickname, body.value, now()) });
+      return json(res, 200, { id: await newReply(a, await readJson(req)) });
     }
     if (path === "/api/forum/like" && m === "POST") {
       const a = await member(req);
@@ -214,8 +321,20 @@ export function createHandler(d: Deps) {
     // ── 小說送稿腳本（tools/novel_send.py）──
     if (path.startsWith("/api/novel/")) {
       if (!d.novelKey) throw new HttpError(404, "小說 API 沒有開");
-      if (req.headers["x-novel-key"] !== d.novelKey) throw new HttpError(401, "小說金鑰不對");
+      ctx(req).via = "script";
+      ctx(req).actor = "novel_send";
+      if (!keyOk(req.headers["x-novel-key"], d.novelKey)) throw new HttpError(401, "小說金鑰不對");
       return novelApi(req, res, path.slice("/api/novel/".length), url, "script");
+    }
+
+    // ── AI 代理（核心 platform/AGENT_API.md）：金鑰等同後台權限，每一次呼叫都寫系統紀錄 ──
+    if (path.startsWith("/api/agent/")) {
+      const c = ctx(req);
+      c.via = "agent";
+      c.actor = `agent:${String(req.headers["x-agent-name"] ?? "ai").replace(/[^\w.-]/g, "").slice(0, 30) || "ai"}`;
+      if (!d.agentKey) throw new HttpError(404, "AI 代理 API 沒有開");
+      if (!keyOk(req.headers["x-agent-key"], d.agentKey)) throw new HttpError(401, "AI 代理金鑰不對");
+      return agentApi(req, res, path.slice("/api/agent/".length), url, c.actor);
     }
 
     // ── 後台 ──
@@ -224,6 +343,44 @@ export function createHandler(d: Deps) {
       return adminApi(req, res, path.slice("/api/admin/".length), url, w.email);
     }
     throw new HttpError(404, "沒有這個 API");
+  }
+
+  function keyOk(got: unknown, want: string): boolean {
+    const a = Buffer.from(String(got ?? ""));
+    const b = Buffer.from(want);
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+
+  /** AI 代理：先處理只有代理用得到的（查詢、用指定帳號發文），其餘和後台同一套。 */
+  async function agentApi(req: IncomingMessage, res: ServerResponse, op: string, url: URL, by: string) {
+    const m = req.method ?? "GET";
+    const q = url.searchParams;
+    if (m === "GET") {
+      if (op === "help") return json(res, 200, { ops: AGENT_OPS, tags: WORLD_TAGS.map((t) => ({ key: t.key, name: t.name })), social: modes(), postAs: d.agentAs || null });
+      if (op === "boards") return json(res, 200, { boards: await s.boards(true) });
+      if (op === "threads") {
+        const board = Number(q.get("board"));
+        const p = Math.max(1, Number(q.get("p")) || 1);
+        const list = board ? await s.threads(board, THREADS_PER_PAGE, (p - 1) * THREADS_PER_PAGE, q.get("tag") ?? "") : await s.recentThreads(THREADS_PER_PAGE);
+        return json(res, 200, { threads: list });
+      }
+      if (op === "thread") {
+        const t = await s.thread(Number(q.get("id")));
+        if (!t) throw new HttpError(404, "文章不存在");
+        return json(res, 200, { thread: t, posts: await s.posts(t.id), social: await s.socialPosts(t.id) });
+      }
+      if (op === "accounts") {
+        const kw = (q.get("q") ?? "").toLowerCase();
+        return json(res, 200, { accounts: (await s.accounts(1000)).filter((a) => !kw || `${a.nickname} ${a.email} ${a.uid}`.toLowerCase().includes(kw)).slice(0, 200) });
+      }
+    }
+    if (m === "POST" && (op === "forum-thread" || op === "forum-reply")) {
+      const a = await s.accountByEmail(d.agentAs ?? "");
+      if (!a) throw new HttpError(400, "AGENT_AS 指定的帳號還沒在平台註冊，AI 代理不能發文");
+      const b = await readJson(req);
+      return json(res, 200, { id: op === "forum-thread" ? await newThread(a, b) : await newReply(a, b), as: a.nickname });
+    }
+    return adminApi(req, res, op, url, by);
   }
 
   async function workOf(slug: unknown) {
@@ -286,10 +443,34 @@ export function createHandler(d: Deps) {
         if (!c) throw new HttpError(404, "沒有這一章");
         return json(res, 200, { chapter: c });
       }
+      if (op === "novel-list") {
+        const w = await workOf(url.searchParams.get("work"));
+        return json(res, 200, { work: w, chapters: await s.chapters(w.id, true) });
+      }
+      if (op === "social-list") return json(res, 200, { modes: modes(), tags: WORLD_TAGS, threads: await s.recentThreads(40), boards: await s.boards(true), items: await s.socialPosts(undefined, 100) });
+      if (op === "social") {
+        const src = await sourceOf(url.searchParams.get("thread"));
+        return json(res, 200, { modes: modes(), source: src, ...socialTexts(src, d.site.origin), items: await s.socialPosts(src.id) });
+      }
+      if (op === "logs") {
+        const q = url.searchParams;
+        return json(res, 200, { logs: await s.logs({ via: q.get("via") ?? undefined, q: q.get("q") ?? undefined, before: Number(q.get("before")) || undefined, limit: Number(q.get("limit")) || 100 }) });
+      }
       throw new HttpError(404, "沒有這個操作");
     }
     if (op === "work" || op === "chapter" || op === "publish") return novelApi(req, res, op, url, by);
+    if (op === "social-image") {
+      const b = await readJson(req, 6_000_000);
+      const data = String(b.data ?? "").replace(/^data:image\/jpeg;base64,/, "");
+      if (!/^[A-Za-z0-9+/]+=*$/.test(data) || data.length < 100) throw new HttpError(400, "圖要是 JPEG 的 base64");
+      const buf = Buffer.from(data, "base64");
+      if (buf[0] !== 0xff || buf[1] !== 0xd8) throw new HttpError(400, "IG 只收 JPEG");
+      if (buf.length > 4_000_000) throw new HttpError(413, "圖最大 4 MB");
+      const id = await s.addImage(data, now());
+      return json(res, 200, { id, url: `${d.site.origin}/social/img/${id}.jpg` });
+    }
     const b = await readJson(req);
+    if (op === "social-send") return json(res, 200, await socialSend(by, b));
     if (op === "chapter-delete") {
       const w = await workOf(b.work);
       await s.deleteChapter(w.id, Number(b.no));
@@ -306,7 +487,9 @@ export function createHandler(d: Deps) {
       return json(res, 200, { ok: true });
     }
     if (op === "thread") {
-      await s.setThread(Number(b.id), { pinned: b.pinned, locked: b.locked, deleted: b.deleted });
+      const tag = b.tag === undefined ? undefined : checkTag(b.tag);
+      if (tag && !tag.ok) throw new HttpError(400, tag.reason);
+      await s.setThread(Number(b.id), { pinned: b.pinned, locked: b.locked, deleted: b.deleted, tag: tag?.value });
       return json(res, 200, { ok: true });
     }
     if (op === "mute") {
@@ -374,8 +557,10 @@ export function createHandler(d: Deps) {
       const b = await s.board(Number(mm[1]));
       if (b && !b.hidden) {
         const p = Math.max(1, Number(url.searchParams.get("p")) || 1);
-        const ts = await s.threads(b.id, THREADS_PER_PAGE + 1, (p - 1) * THREADS_PER_PAGE);
-        return html(res, 200, { title: b.name, path, scripts: ["forum"] }, P.forumBoard(b, ts.slice(0, THREADS_PER_PAGE), p, ts.length > THREADS_PER_PAGE));
+        const tg = checkTag(url.searchParams.get("tag"));
+        const tag = tg.ok ? tg.value : "";
+        const ts = await s.threads(b.id, THREADS_PER_PAGE + 1, (p - 1) * THREADS_PER_PAGE, tag);
+        return html(res, 200, { title: b.name, path, scripts: ["forum"] }, P.forumBoard(b, ts.slice(0, THREADS_PER_PAGE), p, ts.length > THREADS_PER_PAGE, tag));
       }
     }
     if ((mm = /^\/forum\/t\/(\d+)$/.exec(path))) {
@@ -391,17 +576,34 @@ export function createHandler(d: Deps) {
   return async function handle(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname.replace(/\/+$/, "") || "/";
+    let mm: RegExpExecArray | null;
     try {
       if (path === "/healthz") return send(res, 200, "ok", "text/plain");
       if (path === "/favicon.ico") return send(res, 301, "", "text/plain", { location: "/assets/favicon.svg" });
       if (path.startsWith("/api/")) return await api(req, res, path, url);
+      if ((mm = /^\/social\/img\/(\d+)\.jpg$/.exec(path))) {
+        const data = await s.image(Number(mm[1]));
+        if (data) return send(res, 200, Buffer.from(data, "base64"), "image/jpeg", { "cache-control": "public, max-age=31536000, immutable" });
+      }
       if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "", "text/plain");
       if ((path.startsWith("/assets/") || path.startsWith("/js/")) && (await serveStatic(res, path))) return;
       return await pages(req, res, path, url);
     } catch (e) {
-      if (e instanceof HttpError) return json(res, e.status, { error: e.message });
+      if (e instanceof HttpError) {
+        ctx(req).error = e.message;
+        return json(res, e.status, { error: e.message });
+      }
       console.error(e);
+      ctx(req).error = "伺服器出錯了";
       return json(res, 500, { error: "伺服器出錯了，請稍後再試" });
+    } finally {
+      // 系統紀錄：會改資料的 API（不管成功或失敗），加上 AI 代理的每一次呼叫
+      const c = ctxs.get(req);
+      const method = req.method ?? "GET";
+      if (path.startsWith("/api/") && method !== "OPTIONS" && (method !== "GET" || c?.via === "agent")) {
+        const detail = [c?.error ? `錯誤：${c.error}` : "", method === "GET" && url.search ? url.search : "", summarize(c?.body)].filter(Boolean).join(" ");
+        await s.log({ via: c?.via ?? "web", actor: c?.actor || "（沒登入）", action: `${method} ${path}`, status: res.statusCode, detail }, now()).catch((err) => console.error("寫系統紀錄失敗", err));
+      }
     }
   };
 }

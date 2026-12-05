@@ -1,15 +1,30 @@
-// 後台：帳號、討論區、原著小說。只有 ADMIN_EMAILS 裡的帳號進得來（伺服器每個 API 都會再檢查）。
+// 後台：帳號、討論區、原著小說、社群發文、系統紀錄。只有 ADMIN_EMAILS 裡的帳號進得來（伺服器每個 API 都會再檢查）。
 import { api, esc, me } from "./session.ts";
+import { drawCard, loadFonts, type Card } from "./card.ts";
 
 const root = document.getElementById("admin-app")!;
 let data: any;
 let accQ = "";
 let tab = location.hash.slice(1) || "dash";
+let socialId = 0; // 社群分頁正在編的討論區主題
+if (tab.startsWith("social:")) {
+  socialId = Number(tab.slice(7)) || 0;
+  tab = "social";
+}
+let soc: any = null; // 社群分頁的資料
+let socOne: any = null; // 正在編的那一篇轉好的文字
+let logs: any[] = [];
+let logF = { via: "", q: "" };
 
 const fmt = (t: number | null) => (t ? new Date(t).toLocaleString("zh-TW", { hour12: false }) : "");
 
 async function load() {
   data = await api("/api/admin/overview");
+  if (tab === "social") {
+    soc = await api("/api/admin/social-list");
+    socOne = socialId ? await api(`/api/admin/social?thread=${socialId}`) : null;
+  }
+  if (tab === "logs") logs = (await api(`/api/admin/logs?limit=200&via=${encodeURIComponent(logF.via)}&q=${encodeURIComponent(logF.q)}`)).logs;
   render();
 }
 
@@ -17,7 +32,8 @@ function tabs() {
   const groups: [string, string[][]][] = [
     ["", [["dash", "儀表板"]]],
     ["營運", [["grants", "遊戲開通"], ["accounts", "帳號"], ["forum", "討論區"]]],
-    ["內容", [["novel", "原著小說"]]],
+    ["內容", [["novel", "原著小說"], ["social", "社群發文"]]],
+    ["系統", [["logs", "系統紀錄"]]],
   ];
   return `<nav class="anav" aria-label="後台分頁">${groups.map(([g, items]) => `${g ? `<div class="anav-g">${g}</div>` : ""}${items.map(([k, v]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${v}</button>`).join("")}`).join("")}</nav>`;
 }
@@ -148,8 +164,112 @@ function accountsTab(): string {
   <p class="note">共 ${data.accounts.length} 個帳號（最多列 200 個）。</p><input type="text" id="acc-q" placeholder="搜尋暱稱或 Email" value="${esc(accQ)}"><div class="tblw"><table class="tbl"><tr><th>暱稱</th><th>Email</th><th>註冊</th><th>最近</th><th></th></tr>${rows}</table></div>`;
 }
 
+// ── 社群發文：先在討論區發好，再從這裡發到 FB、Threads、IG ──
+const CH_NAME: Record<string, string> = { fb: "FB 粉專", threads: "Threads", ig: "IG" };
+const ST_NAME: Record<string, string> = { published: "已發布", draft: "粉專草稿", copied: "已複製（自己貼）", partial: "只發了一部分", failed: "失敗" };
+const modeLabel = (m: string) => (m === "api" ? '<span class="ok">直接發</span>' : '<span class="note">複製模式（沒設權杖）</span>');
+const tagName = (k: string) => soc?.tags.find((t: any) => t.key === k)?.name ?? "";
+const len = (t: string) => [...t].length;
+let card: Card | null = null;
+
+function historyRows(items: any[]): string {
+  if (!items.length) return '<p class="note">還沒發過。</p>';
+  return `<div class="tblw"><table class="tbl"><tr><th>時間</th><th>平台</th><th>狀態</th><th>文章</th><th>誰</th></tr>${items
+    .map((x) => `<tr><td class="note">${fmt(x.createdAt)}</td><td>${CH_NAME[x.channel]}</td><td>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${ST_NAME[x.status]}</a>` : ST_NAME[x.status]}${x.error ? ` <span class="err">${esc(x.error)}</span>` : ""}</td><td><a href="#social:${x.threadId}" data-soc="${x.threadId}">#${x.threadId}</a></td><td class="note">${esc(x.by)}</td></tr>`)
+    .join("")}</table></div>`;
+}
+
+function socialTab(): string {
+  if (!soc) return '<p class="note">載入中…</p>';
+  const m = soc.modes;
+  const head = `<p class="note">流程：先在<a href="/forum" target="_blank">討論區</a>發文（針對某個遊戲要選標籤），再到這裡挑那一篇發到社群。主題標籤照文章的標籤自動加。
+    FB ${modeLabel(m.fb)}　Threads ${modeLabel(m.threads)}　IG ${modeLabel(m.ig)}</p>`;
+  const list = `<div class="tblw"><table class="tbl"><tr><th>主題</th><th>看板</th><th>標籤</th><th>發文</th><th></th></tr>${soc.threads
+    .map((t: any) => `<tr${t.id === socialId ? ' class="on"' : ""}><td><a href="/forum/t/${t.id}" target="_blank">${esc(t.title)}</a></td><td class="note">${esc(soc.boards.find((b: any) => b.id === t.boardId)?.name ?? "")}</td><td>${esc(tagName(t.tag)) || '<span class="note">全系列</span>'}</td><td class="note">${esc(t.author)}・${fmt(t.createdAt)}</td><td><button class="btn" data-soc="${t.id}">準備發文</button></td></tr>`)
+    .join("")}</table></div>`;
+  return `${head}${socOne ? socialEditor() : ""}<h3 style="margin-top:28px">最近的主題</h3>${list}<h3 style="margin-top:28px">發文紀錄</h3>${historyRows(soc.items)}`;
+}
+
+function socialEditor(): string {
+  const o = socOne;
+  const m = o.modes;
+  card = card && (card as any)._for === o.source.id ? card : Object.assign({ ...o.ig.card }, { _for: o.source.id });
+  const c = card!;
+  const api1 = (ch: string, label = "直接發布") => (m[ch] === "api" ? `<button class="btn primary" data-send="${ch}:api">${label}</button> ` : "");
+  return `<div class="card" style="margin:18px 0" id="soc-ed"><h3>#${o.source.id}【${esc(tagName(o.source.tag) || o.source.board)}】${esc(o.source.title)} <a class="note" href="${esc(o.link)}" target="_blank">討論區原文</a></h3>
+  <div class="socgrid">
+    <section><h4>FB 粉專</h4><textarea id="soc-fb" style="min-height:260px">${esc(o.fb)}</textarea>
+      ${api1("fb")}${m.fb === "api" ? '<button class="btn" data-send="fb:draft">送粉專草稿</button> ' : ""}<button class="btn" data-send="fb:copy">複製並開 Meta Business Suite</button></section>
+    <section><h4>Threads（每則 500 字內，第二則起回覆上一則）</h4>${o.threads
+      .map((t: string, i: number) => `<textarea class="soc-th" data-i="${i}" style="min-height:150px">${esc(t)}</textarea><p class="note cnt">${len(t)} / 500</p>`)
+      .join("")}
+      ${api1("threads")}<button class="btn" data-send="threads:copy">複製第一則並開發文畫面</button></section>
+    <section><h4>IG（文字卡 1080×1350 ＋ 說明文字）</h4>
+      <canvas id="soc-card" style="width:100%;max-width:360px;border:1px solid var(--line)"></canvas>
+      <input type="text" class="soc-cf" data-k="kicker" value="${esc(c.kicker)}" placeholder="印章（2～4 字）">
+      <input type="text" class="soc-cf" data-k="title" value="${esc(c.title)}" placeholder="標題">
+      <input type="text" class="soc-cf" data-k="lead" value="${esc(c.lead)}" placeholder="第一句">
+      <textarea class="soc-cf" data-k="points" placeholder="重點，一行一點（最多五點）" style="min-height:90px">${esc(c.points.join("\n"))}</textarea>
+      <textarea id="soc-ig" style="min-height:200px">${esc(o.ig.caption)}</textarea><p class="note">${len(o.ig.caption)} / 2200</p>
+      ${api1("ig")}<button class="btn" data-dl="1">下載圖</button> <button class="btn" data-send="ig:copy">複製說明文字</button></section>
+  </div><h4>這一篇的發文紀錄</h4>${historyRows(o.items)}</div>`;
+}
+
+function paintCard() {
+  const cv = document.getElementById("soc-card") as HTMLCanvasElement | null;
+  if (!cv || !card) return;
+  drawCard(cv, card, (card as any).site, { series: (card as any).series, foot: (card as any).foot });
+}
+
+async function cardJpeg(): Promise<Blob> {
+  await loadFonts();
+  paintCard();
+  const cv = document.getElementById("soc-card") as HTMLCanvasElement;
+  return new Promise((r, j) => cv.toBlob((b) => (b ? r(b) : j(new Error("畫不出圖"))), "image/jpeg", 0.92));
+}
+const b64 = (b: Blob) => new Promise<string>((r) => {
+  const fr = new FileReader();
+  fr.onload = () => r(String(fr.result).split(",")[1]);
+  fr.readAsDataURL(b);
+});
+
+async function socialSend(ch: string, mode: string) {
+  const id = socOne.source.id;
+  const body: any = { thread: id, channel: ch, mode };
+  let copyText = "";
+  if (ch === "fb") copyText = body.message = (document.getElementById("soc-fb") as HTMLTextAreaElement).value;
+  if (ch === "threads") {
+    body.parts = Array.from(document.querySelectorAll<HTMLTextAreaElement>(".soc-th")).map((t) => t.value);
+    copyText = body.parts[0];
+  }
+  if (ch === "ig") {
+    copyText = body.message = (document.getElementById("soc-ig") as HTMLTextAreaElement).value;
+    if (mode === "api") body.image = (await api("/api/admin/social-image", { data: await b64(await cardJpeg()) })).id;
+  }
+  if (mode === "copy") await navigator.clipboard.writeText(copyText).catch(() => {});
+  const r = await api("/api/admin/social-send", body);
+  if (mode === "copy" && ch === "fb") window.open("https://business.facebook.com/latest/composer", "_blank");
+  if (mode === "copy" && r.intent) window.open(r.intent, "_blank");
+  return r;
+}
+
+// ── 系統紀錄 ──
+const VIA_NAME: Record<string, string> = { web: "網站", admin: "後台", agent: "AI 代理", script: "腳本" };
+function logsTab(): string {
+  return `<p class="note">會改資料的動作（成功或失敗）都記在這裡；AI 代理的每一次呼叫（含查詢）也記。</p>
+  <form class="box" id="log-form" style="display:flex;gap:8px;align-items:center"><select name="via"><option value="">全部來源</option>${Object.entries(VIA_NAME).map(([k, v]) => `<option value="${k}"${logF.via === k ? " selected" : ""}>${v}</option>`).join("")}</select>
+  <input type="text" name="q" value="${esc(logF.q)}" placeholder="搜尋誰、動作或內容"><button class="btn">篩選</button></form>
+  <div class="tblw"><table class="tbl"><tr><th>時間</th><th style="white-space:nowrap">來源</th><th>誰</th><th>動作</th><th style="white-space:nowrap">結果</th><th>內容</th></tr>${logs
+    .map((l) => `<tr><td class="note" style="white-space:nowrap">${fmt(l.at)}</td><td style="white-space:nowrap">${VIA_NAME[l.via] ?? esc(l.via)}</td><td class="note" style="white-space:nowrap">${esc(l.actor)}</td><td>${esc(l.action)}</td><td style="white-space:nowrap">${l.status < 400 ? `<span class="ok">${l.status}</span>` : `<span class="err">${l.status}</span>`}</td><td class="note" style="word-break:break-all">${esc(l.detail.slice(0, 300))}</td></tr>`)
+    .join("") || '<tr><td colspan="6" class="note">沒有紀錄。</td></tr>'}</table></div>`;
+}
+
 function render() {
-  root.innerHTML = `<div class="alayout">${tabs()}<div class="amain"><p class="ok" id="msg"></p><p class="err" id="err"></p>${tab === "dash" ? dashTab() : tab === "grants" ? grantsTab() : tab === "novel" ? novelTab() : tab === "forum" ? forumTab() : accountsTab()}</div></div>`;
+  root.innerHTML = `<div class="alayout">${tabs()}<div class="amain"><p class="ok" id="msg"></p><p class="err" id="err"></p>${tab === "dash" ? dashTab() : tab === "grants" ? grantsTab() : tab === "novel" ? novelTab() : tab === "forum" ? forumTab() : tab === "social" ? socialTab() : tab === "logs" ? logsTab() : accountsTab()}</div></div>`;
+  if (tab === "social" && socOne) {
+    paintCard();
+    void loadFonts().then(paintCard);
+  }
   const q = root.querySelector<HTMLInputElement>("#acc-q");
   q?.addEventListener("input", () => {
     accQ = q.value;
@@ -163,7 +283,8 @@ function render() {
     b.addEventListener("click", () => {
       tab = b.dataset.tab!;
       location.hash = tab;
-      render();
+      if (tab === "social" || tab === "logs") void load();
+      else render();
     }),
   );
 }
@@ -194,13 +315,49 @@ root.addEventListener("submit", (e) => {
     return void act(() => api("/api/admin/chapter", { work: f.dataset.slug, src: fd.get("src"), ...(no ? { no: Number(no) } : {}), ...(fd.get("publish") === "on" ? { publish: true } : {}) }), "章節已儲存");
   }
   if (f.classList.contains("board-form")) return void act(() => api("/api/admin/board", { id: f.dataset.id ? Number(f.dataset.id) : undefined, name: fd.get("name"), descr: fd.get("descr"), sort: Number(fd.get("sort")), hidden: fd.get("hidden") === "on" }), "看板已儲存");
+  if (f.id === "log-form") {
+    logF = { via: String(fd.get("via") ?? ""), q: String(fd.get("q") ?? "") };
+    return void load();
+  }
   if (f.id === "edit-form")
     return void act(() => api("/api/admin/chapter", { work: f.dataset.slug, no: Number(f.dataset.no), title: fd.get("title"), body: fd.get("body") }), "這一章已更新");
 });
 
+root.addEventListener("input", (e) => {
+  const el = e.target as HTMLInputElement;
+  if (el.classList.contains("soc-cf") && card) {
+    (card as any)[el.dataset.k!] = el.dataset.k === "points" ? el.value.split("\n").filter((x) => x.trim()) : el.value;
+    paintCard();
+  }
+  if (el.classList.contains("soc-th")) el.nextElementSibling!.textContent = `${len(el.value)} / 500`;
+});
+
 root.addEventListener("click", (e) => {
+  const a = (e.target as HTMLElement).closest<HTMLElement>("[data-soc]");
+  if (a) {
+    e.preventDefault();
+    socialId = Number(a.dataset.soc);
+    location.hash = `social:${socialId}`;
+    return void load().then(() => document.getElementById("soc-ed")?.scrollIntoView());
+  }
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
   if (!b) return;
+  if (b.dataset.send) {
+    const [ch, mode] = b.dataset.send.split(":");
+    if (mode !== "copy" && !confirm(`確定${mode === "draft" ? "送成粉專草稿" : `直接發布到 ${CH_NAME[ch]}`}？`)) return;
+    b.disabled = true;
+    return void act(() => socialSend(ch, mode), mode === "copy" ? "已複製，貼到發文畫面就好" : mode === "draft" ? "已送到粉專草稿" : `已發布到 ${CH_NAME[ch]}`).finally(() => (b.disabled = false));
+  }
+  if (b.dataset.dl) {
+    return void cardJpeg().then((blob) => {
+      const u = URL.createObjectURL(blob);
+      const l = document.createElement("a");
+      l.href = u;
+      l.download = `ig-${socOne.source.id}.jpg`;
+      l.click();
+      setTimeout(() => URL.revokeObjectURL(u), 5000);
+    });
+  }
   if (b.dataset.pub) {
     const [work, no, on] = b.dataset.pub.split(":");
     return void act(() => api("/api/admin/publish", { work, nos: [Number(no)], published: on === "1" }), on === "1" ? "已公開" : "已下架");

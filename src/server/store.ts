@@ -1,4 +1,4 @@
-// 平台的資料：帳號、討論區、原著小說。和館主共用同一個資料庫，資料表一律用 tl_ 開頭，不碰館主的 mkt_ 表。
+// 平台的資料：帳號、討論區、原著小說、社群發文、系統紀錄。和館主共用同一個資料庫，資料表一律用 tl_ 開頭，不碰館主的 mkt_ 表。
 // 平台只記錄帳號層；各遊戲自己的資料留在遊戲那邊（核心 platform/CONCEPT.md）。
 import type pg from "pg";
 
@@ -35,6 +35,7 @@ export interface Thread {
   lastAt: number;
   lastAuthor: string;
   replies: number;
+  tag: string; // 世界標籤（tags.ts），空字串＝全系列
 }
 export interface Post {
   id: number;
@@ -71,6 +72,30 @@ export interface Chapter {
   updatedAt: number;
 }
 export type ChapterMeta = Omit<Chapter, "body">;
+export type Channel = "fb" | "threads" | "ig";
+export interface SocialPost {
+  id: number;
+  threadId: number;
+  channel: Channel;
+  message: string; // Threads 拆成好幾則時用空行加「——」接起來
+  link: string | null;
+  extId: string | null; // 平台上的貼文編號
+  url: string | null;
+  status: "published" | "draft" | "copied" | "partial" | "failed";
+  error: string;
+  by: string;
+  createdAt: number;
+}
+/** 系統紀錄：所有會改資料的動作，加上 AI 代理的每一次呼叫。 */
+export interface LogEntry {
+  id: number;
+  at: number;
+  via: "web" | "admin" | "agent" | "script";
+  actor: string; // Email 或 uid；AI 代理是「agent:名稱」
+  action: string; // 「POST /api/forum/thread」
+  status: number;
+  detail: string; // 送來的內容（長字串截短）或錯誤
+}
 
 /** 註冊時順便申請的遊戲權限。status：pending 待放行、granted 已開通、failed 放行時遊戲回錯（note 是原因，可再放行一次）。 */
 export interface GameRequest {
@@ -111,7 +136,10 @@ const toThread = (r: any): Thread => ({
   lastAt: ms(r.last_at)!,
   lastAuthor: r.last_author,
   replies: n(r.replies),
+  tag: r.tag ?? "",
 });
+const toSocial = (r: any): SocialPost => ({ id: n(r.id), threadId: n(r.thread_id), channel: r.channel, message: r.message, link: r.link, extId: r.ext_id, url: r.url, status: r.status, error: r.error, by: r.by_who, createdAt: ms(r.created_at)! });
+const toLog = (r: any): LogEntry => ({ id: n(r.id), at: ms(r.at)!, via: r.via, actor: r.actor, action: r.action, status: n(r.status), detail: r.detail });
 const toPost = (r: any): Post => ({ id: n(r.id), threadId: n(r.thread_id), uid: r.uid, author: r.author, body: r.body, createdAt: ms(r.created_at)!, deleted: r.deleted, likes: n(r.likes) });
 const toWork = (r: any): Work => ({ id: n(r.id), slug: r.slug, title: r.title, author: r.author, intro: r.intro, sort: n(r.sort), published: r.published });
 const toChapter = (r: any): Chapter => ({ id: n(r.id), workId: n(r.work_id), no: n(r.no), title: r.title, body: r.body ?? "", published: r.published, createdAt: ms(r.created_at)!, updatedAt: ms(r.updated_at)! });
@@ -134,6 +162,12 @@ export function createStore(db: Q) {
         `create table if not exists tl_chapters (id bigserial primary key, work_id bigint not null, no integer not null, title text not null, body text not null, published boolean not null default false, created_at timestamptz not null, updated_at timestamptz not null)`,
         `create table if not exists tl_game_requests (uid text not null, game text not null, status text not null default 'pending', note text not null default '', requested_at timestamptz not null, decided_at timestamptz, decided_by text not null default '', primary key (uid, game))`,
         `create unique index if not exists tl_chapters_no on tl_chapters (work_id, no)`,
+        `alter table tl_threads add column if not exists tag text not null default ''`,
+        `create table if not exists tl_social (id bigserial primary key, thread_id bigint not null, channel text not null, message text not null, link text, ext_id text, url text, status text not null, error text not null default '', by_who text not null, created_at timestamptz not null)`,
+        `create index if not exists tl_social_thread on tl_social (thread_id)`,
+        `create table if not exists tl_social_img (id bigserial primary key, data text not null, created_at timestamptz not null)`,
+        `create table if not exists tl_logs (id bigserial primary key, at timestamptz not null, via text not null, actor text not null, action text not null, status integer not null, detail text not null default '')`,
+        `create index if not exists tl_logs_at on tl_logs (at)`,
       ];
       for (const s of sql) await db.query(s);
       const { rows } = await db.query(`select count(*)::int as c from tl_boards`);
@@ -192,6 +226,11 @@ export function createStore(db: Q) {
       }
       return { found: true, added, skipped };
     },
+    async accountByEmail(email: string): Promise<Account | null> {
+      if (!email) return null;
+      const { rows } = await db.query(`select * from tl_accounts where lower(email) = lower($1) order by created_at limit 1`, [email]);
+      return rows[0] ? toAccount(rows[0]) : null;
+    },
     async touch(uid: string, email: string, now: number): Promise<void> {
       await db.query(`update tl_accounts set last_at = $2, email = case when $3 = '' then email else $3 end where uid = $1`, [uid, new Date(now), email]);
     },
@@ -236,8 +275,15 @@ export function createStore(db: Q) {
       if (b.id) await db.query(`update tl_boards set name = $2, descr = $3, sort = $4, hidden = $5 where id = $1`, [b.id, b.name, b.descr, b.sort, b.hidden]);
       else await db.query(`insert into tl_boards (name, descr, sort, hidden) values ($1, $2, $3, $4)`, [b.name, b.descr, b.sort, b.hidden]);
     },
-    async threads(boardId: number, limit = 50, offset = 0): Promise<Thread[]> {
-      const { rows } = await db.query(`select * from tl_threads where board_id = $1 and deleted = false order by pinned desc, last_at desc limit $2 offset $3`, [boardId, limit, offset]);
+    async threads(boardId: number, limit = 50, offset = 0, tag = ""): Promise<Thread[]> {
+      const { rows } = tag
+        ? await db.query(`select * from tl_threads where board_id = $1 and deleted = false and tag = $4 order by pinned desc, last_at desc limit $2 offset $3`, [boardId, limit, offset, tag])
+        : await db.query(`select * from tl_threads where board_id = $1 and deleted = false order by pinned desc, last_at desc limit $2 offset $3`, [boardId, limit, offset]);
+      return rows.map(toThread);
+    },
+    /** 所有看板最新的主題（後台社群發文挑文章用）。 */
+    async recentThreads(limit = 40): Promise<Thread[]> {
+      const { rows } = await db.query(`select * from tl_threads where deleted = false order by created_at desc limit $1`, [limit]);
       return rows.map(toThread);
     },
     async thread(id: number): Promise<Thread | null> {
@@ -252,9 +298,9 @@ export function createStore(db: Q) {
       const { rows } = await db.query(`select * from tl_posts where id = $1`, [id]);
       return rows[0] ? toPost(rows[0]) : null;
     },
-    async createThread(boardId: number, title: string, uid: string, author: string, body: string, now: number): Promise<number> {
+    async createThread(boardId: number, title: string, uid: string, author: string, body: string, now: number, tag = ""): Promise<number> {
       const t = new Date(now);
-      const { rows } = await db.query(`insert into tl_threads (board_id, title, uid, author, created_at, last_at, last_author) values ($1, $2, $3, $4, $5, $5, $4) returning id`, [boardId, title, uid, author, t]);
+      const { rows } = await db.query(`insert into tl_threads (board_id, title, uid, author, created_at, last_at, last_author, tag) values ($1, $2, $3, $4, $5, $5, $4, $6) returning id`, [boardId, title, uid, author, t, tag]);
       const id = n(rows[0].id);
       await db.query(`insert into tl_posts (thread_id, uid, author, body, created_at) values ($1, $2, $3, $4, $5)`, [id, uid, author, body, t]);
       return id;
@@ -294,8 +340,8 @@ export function createStore(db: Q) {
     async deletePost(id: number): Promise<void> {
       await db.query(`update tl_posts set deleted = true where id = $1`, [id]);
     },
-    async setThread(id: number, patch: { pinned?: boolean; locked?: boolean; deleted?: boolean }): Promise<void> {
-      for (const k of ["pinned", "locked", "deleted"] as const) if (patch[k] !== undefined) await db.query(`update tl_threads set ${k} = $2 where id = $1`, [id, patch[k]]);
+    async setThread(id: number, patch: { pinned?: boolean; locked?: boolean; deleted?: boolean; tag?: string }): Promise<void> {
+      for (const k of ["pinned", "locked", "deleted", "tag"] as const) if (patch[k] !== undefined) await db.query(`update tl_threads set ${k} = $2 where id = $1`, [id, patch[k]]);
     },
     async mute(uid: string): Promise<Mute | null> {
       const { rows } = await db.query(`select * from tl_mutes where uid = $1`, [uid]);
@@ -311,6 +357,45 @@ export function createStore(db: Q) {
     async recentPosts(limit = 100): Promise<Post[]> {
       const { rows } = await db.query(`select * from tl_posts order by id desc limit $1`, [limit]);
       return rows.map(toPost);
+    },
+
+    // ── 社群發文 ──
+    async addSocial(x: Omit<SocialPost, "id" | "createdAt">, now: number): Promise<SocialPost> {
+      const { rows } = await db.query(
+        `insert into tl_social (thread_id, channel, message, link, ext_id, url, status, error, by_who, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
+        [x.threadId, x.channel, x.message, x.link, x.extId, x.url, x.status, x.error, x.by, new Date(now)],
+      );
+      return toSocial(rows[0]);
+    },
+    async socialPosts(threadId?: number, limit = 100): Promise<SocialPost[]> {
+      const { rows } = threadId
+        ? await db.query(`select * from tl_social where thread_id = $1 order by id desc limit $2`, [threadId, limit])
+        : await db.query(`select * from tl_social order by id desc limit $1`, [limit]);
+      return rows.map(toSocial);
+    },
+    /** IG 用的圖（JPEG，base64）。存進資料庫，由 /social/img/<編號>.jpg 公開給 IG 抓。 */
+    async addImage(b64: string, now: number): Promise<number> {
+      const { rows } = await db.query(`insert into tl_social_img (data, created_at) values ($1, $2) returning id`, [b64, new Date(now)]);
+      return n(rows[0].id);
+    },
+    async image(id: number): Promise<string | null> {
+      const { rows } = await db.query(`select data from tl_social_img where id = $1`, [id]);
+      return rows[0]?.data ?? null;
+    },
+
+    // ── 系統紀錄 ──
+    async log(e: Omit<LogEntry, "id" | "at">, now: number): Promise<void> {
+      await db.query(`insert into tl_logs (at, via, actor, action, status, detail) values ($1, $2, $3, $4, $5, $6)`, [new Date(now), e.via, e.actor, e.action, e.status, e.detail]);
+    },
+    async logs(f: { via?: string; q?: string; before?: number; limit?: number } = {}): Promise<LogEntry[]> {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.via) where.push(`via = $${args.push(f.via)}`);
+      if (f.q) where.push(`(lower(actor) like $${args.push(`%${f.q.toLowerCase()}%`)} or lower(action) like $${args.length} or lower(detail) like $${args.length})`);
+      if (f.before) where.push(`id < $${args.push(f.before)}`);
+      const lim = Math.min(500, Math.max(1, f.limit ?? 100));
+      const { rows } = await db.query(`select * from tl_logs ${where.length ? `where ${where.join(" and ")}` : ""} order by id desc limit ${lim}`, args);
+      return rows.map(toLog);
     },
 
     // ── 原著小說 ──

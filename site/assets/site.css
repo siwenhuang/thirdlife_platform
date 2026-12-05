@@ -78,6 +78,9 @@
   .post .acts button.on{color:var(--accent)}
   .post.gone .body{color:var(--dim);font-style:italic}
   .chip{font-size:12px;border:1px solid var(--line);padding:0 6px;margin-right:6px;color:var(--dim)}
+  .chip.tag{color:var(--text);border-color:var(--text)}
+  .tags{font-size:14px;margin:8px 0}
+  .tags b{color:var(--text)}
   form.box{border:1px dashed var(--line);padding:16px;margin-top:20px;background:var(--panel)}
   input[type=text],textarea,select{width:100%;background:#0b0c0d;color:var(--text);border:1px solid var(--line);padding:10px;font:inherit;margin:6px 0 12px}
   textarea{min-height:140px;resize:vertical}
@@ -159,4 +162,8 @@
   .spark small{font-size:10px;color:var(--dim);height:12px}
   .tblw{overflow-x:auto}
   @media(max-width:760px){.alayout{flex-direction:column}.anav{flex-direction:row;flex-wrap:wrap;width:auto;position:static}.anav-g{display:none}}
+  .socgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin:12px 0}
+  .socgrid section{display:flex;flex-direction:column;gap:6px}
+  .socgrid section .btn{align-self:flex-start}
+  .tbl tr.on td{background:var(--panel)}
   .wrap:has(#admin-app){max-width:1200px}

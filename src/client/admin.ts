@@ -3,7 +3,8 @@ import { api, esc, me } from "./session.ts";
 
 const root = document.getElementById("admin-app")!;
 let data: any;
-let tab = location.hash.slice(1) || "novel";
+let accQ = "";
+let tab = location.hash.slice(1) || "dash";
 
 const fmt = (t: number | null) => (t ? new Date(t).toLocaleString("zh-TW", { hour12: false }) : "");
 
@@ -13,12 +14,48 @@ async function load() {
 }
 
 function tabs() {
-  const t = [
-    ["novel", "原著小說"],
-    ["forum", "討論區"],
-    ["accounts", "帳號"],
+  const groups: [string, string[][]][] = [
+    ["", [["dash", "儀表板"]]],
+    ["營運", [["accounts", "帳號"], ["forum", "討論區"]]],
+    ["內容", [["novel", "原著小說"]]],
   ];
-  return `<div class="tabs">${t.map(([k, v]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${v}</button>`).join("")}</div><p class="ok" id="msg"></p><p class="err" id="err"></p>`;
+  return `<nav class="anav" aria-label="後台分頁">${groups.map(([g, items]) => `${g ? `<div class="anav-g">${g}</div>` : ""}${items.map(([k, v]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${v}</button>`).join("")}`).join("")}</nav>`;
+}
+
+const DAY = 86400_000;
+function dashTab(): string {
+  const now = Date.now();
+  const accts: any[] = data.accounts;
+  const posts: any[] = data.posts;
+  const works: any[] = data.works;
+  const chapters = works.flatMap((w) => w.chapters.map((c: any) => ({ ...c, work: w })));
+  const drafts = chapters.filter((c) => !c.published);
+  const kpi = (label: string, value: string | number, sub = "", to = "", warn = false) =>
+    `<${to ? `button data-tab="${to}"` : "div"} class="kpi${warn ? " warn" : ""}"><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ""}</${to ? "button" : "div"}>`;
+  const days: { d: string; n: number }[] = [];
+  for (let i = 13; i >= 0; i--) {
+    const t0 = new Date(now - i * DAY);
+    days.push({ d: `${t0.getMonth() + 1}/${t0.getDate()}`, n: accts.filter((a) => new Date(a.createdAt).toDateString() === t0.toDateString()).length });
+  }
+  const mx = Math.max(1, ...days.map((x) => x.n));
+  const banned = accts.filter((a) => a.banned).length;
+  const recentAcc = accts.slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 6);
+  const li = (l: string, r: string) => `<li><span>${l}</span><small class="note">${r}</small></li>`;
+  return `<div class="kpis">
+    ${kpi("帳號", accts.length, `停用 ${banned}`, "accounts")}
+    ${kpi("24 小時活躍", accts.filter((a) => now - a.lastAt < DAY).length, `7 天 ${accts.filter((a) => now - a.lastAt < 7 * DAY).length} 人`, "accounts")}
+    ${kpi("近 7 天新帳號", accts.filter((a) => now - a.createdAt < 7 * DAY).length, "", "accounts")}
+    ${kpi("作品", `${works.filter((w) => w.published).length} / ${works.length}`, "公開 / 全部", "novel")}
+    ${kpi("章節", `${chapters.filter((c) => c.published).length} / ${chapters.length}`, `草稿 ${drafts.length}`, "novel", drafts.length > 0)}
+    ${kpi("討論區看板", data.boards.length, `隱藏 ${data.boards.filter((b: any) => b.hidden).length}`, "forum")}
+    ${kpi("24 小時發言", posts.filter((p) => now - p.createdAt < DAY).length, `最近 ${posts.length} 則內`, "forum")}
+  </div>
+  <div class="dgrid">
+    <div class="dcard"><h3>近 14 天新帳號</h3><div class="spark">${days.map((x) => `<div title="${x.d}：${x.n}"><i style="height:${Math.round((x.n / mx) * 100)}%"></i><small>${x.n || ""}</small></div>`).join("")}</div><p class="note">${days[0].d} → ${days[13].d}，共 ${days.reduce((a, x) => a + x.n, 0)} 個（只算列出的前 200 個帳號）</p></div>
+    <div class="dcard"><h3>待公開的章節（${drafts.length}）</h3>${drafts.length ? `<ul class="dlist">${drafts.slice(0, 8).map((c) => `<li><span>《${esc(c.work.title)}》第 ${c.no} 章 ${esc(c.title)}</span><button class="btn" data-pub="${esc(c.work.slug)}:${c.no}:1">公開</button></li>`).join("")}</ul>` : '<p class="note">沒有草稿。</p>'}</div>
+    <div class="dcard"><h3>最近的發言</h3>${posts.length ? `<ul class="dlist">${posts.slice(0, 6).map((p) => li(`${esc(p.author)}：${esc(p.body.slice(0, 28))}`, fmt(p.createdAt))).join("")}</ul>` : '<p class="note">還沒有發言。</p>'}</div>
+    <div class="dcard"><h3>最新註冊</h3><ul class="dlist">${recentAcc.map((a) => li(esc(a.nickname), fmt(a.createdAt))).join("") || '<li class="note">沒有帳號</li>'}</ul></div>
+  </div>`;
 }
 
 function novelTab(): string {
@@ -77,16 +114,27 @@ function forumTab(): string {
 }
 
 function accountsTab(): string {
+  const q = accQ.trim().toLowerCase();
   const rows = data.accounts
+    .filter((a: any) => !q || `${a.nickname} ${a.email}`.toLowerCase().includes(q))
     .map((a: any) => `<tr><td>${esc(a.nickname)}</td><td class="note">${esc(a.email)}</td><td class="note">${fmt(a.createdAt)}</td><td class="note">${fmt(a.lastAt)}</td>
       <td>${a.banned ? `<span class="err">停用：${esc(a.banReason)}</span> <button class="btn" data-ban="${esc(a.uid)}:0">恢復</button>` : `<button class="btn" data-ban="${esc(a.uid)}:1">停用</button>`} <button class="btn" data-mute="${esc(a.uid)}">禁言</button></td></tr>`)
     .join("");
   return `<div class="box"><h3>匯入館主玩家</h3><p class="note">把《我是館主》已經取了暱稱的玩家搬進平台帳號，他們不用再註冊一次。已經在平台的會跳過；暱稱和平台上別人撞名的也跳過，那些人要自己到平台取暱稱。可以重複按。</p><button class="btn" data-import="guanzhu">匯入</button><p class="note" id="import-out"></p></div>
-  <p class="note">共 ${data.accounts.length} 個帳號（最多列 200 個）。</p><table class="tbl"><tr><th>暱稱</th><th>Email</th><th>註冊</th><th>最近</th><th></th></tr>${rows}</table>`;
+  <p class="note">共 ${data.accounts.length} 個帳號（最多列 200 個）。</p><input type="text" id="acc-q" placeholder="搜尋暱稱或 Email" value="${esc(accQ)}"><div class="tblw"><table class="tbl"><tr><th>暱稱</th><th>Email</th><th>註冊</th><th>最近</th><th></th></tr>${rows}</table></div>`;
 }
 
 function render() {
-  root.innerHTML = tabs() + (tab === "novel" ? novelTab() : tab === "forum" ? forumTab() : accountsTab());
+  root.innerHTML = `<div class="alayout">${tabs()}<div class="amain"><p class="ok" id="msg"></p><p class="err" id="err"></p>${tab === "dash" ? dashTab() : tab === "novel" ? novelTab() : tab === "forum" ? forumTab() : accountsTab()}</div></div>`;
+  const q = root.querySelector<HTMLInputElement>("#acc-q");
+  q?.addEventListener("input", () => {
+    accQ = q.value;
+    const pos = q.selectionStart ?? accQ.length;
+    render();
+    const n = root.querySelector<HTMLInputElement>("#acc-q")!;
+    n.focus();
+    n.setSelectionRange(pos, pos);
+  });
   root.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) =>
     b.addEventListener("click", () => {
       tab = b.dataset.tab!;

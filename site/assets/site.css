@@ -95,3 +95,34 @@
   a.card:hover{border-color:var(--accent);text-decoration:none}
   .prose table.tbl th:first-child,.prose table.tbl td:first-child{white-space:nowrap}
   .prose table.tbl{margin:0 0 1.2em}
+
+  /* 後台：側邊導覽與儀表板 */
+  .alayout{display:flex;gap:20px;align-items:flex-start}
+  .amain{flex:1;min-width:0}
+  .anav{display:flex;flex-direction:column;gap:4px;width:130px;flex:none;position:sticky;top:72px}
+  .anav button{border:1px solid transparent;background:none;color:var(--dim);padding:6px 10px;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+  .anav button:hover{color:var(--text)}
+  .anav button.on{color:var(--accent);border-color:var(--accent)}
+  .anav-g{margin:12px 4px 2px;font-size:12px;color:var(--dim);letter-spacing:.1em}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+  .kpi{display:flex;flex-direction:column;gap:2px;text-align:left;background:var(--panel);border:1px dashed var(--line);color:var(--text);padding:12px 14px;font:inherit}
+  button.kpi{cursor:pointer}
+  button.kpi:hover{border-color:var(--accent)}
+  .kpi span{font-size:12px;color:var(--dim)}
+  .kpi b{font-size:24px;line-height:1.2;color:var(--accent)}
+  .kpi small{font-size:12px;color:var(--dim)}
+  .kpi.warn{border-color:var(--red)}
+  .kpi.warn b{color:var(--red)}
+  .dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+  .dcard{background:var(--panel);border:1px dashed var(--line);padding:14px 16px}
+  .dcard h3{margin:0 0 8px;font-size:15px;color:var(--accent)}
+  .dlist{list-style:none;margin:0;padding:0}
+  .dlist li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .dlist li:last-child{border-bottom:0}
+  .spark{display:flex;align-items:flex-end;gap:4px;height:90px}
+  .spark div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+  .spark i{display:block;width:100%;background:var(--accent);min-height:2px;opacity:.8}
+  .spark small{font-size:10px;color:var(--dim);height:12px}
+  .tblw{overflow-x:auto}
+  @media(max-width:760px){.alayout{flex-direction:column}.anav{flex-direction:row;flex-wrap:wrap;width:auto;position:static}.anav-g{display:none}}
+  .wrap:has(#admin-app){max-width:1200px}

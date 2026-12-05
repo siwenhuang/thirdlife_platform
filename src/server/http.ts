@@ -124,7 +124,7 @@ export function createHandler(d: Deps) {
     if (path === "/api/me" && m === "POST") {
       const w = await who(req);
       const b = await readJson(req);
-      const nick = checkNickname(b.nickname);
+      const nick = checkNickname(b.nickname, isAdmin(w.email));
       if (!nick.ok) throw new HttpError(400, nick.reason);
       if (await s.nicknameTaken(nick.value, w.uid)) throw new HttpError(409, "這個暱稱已經有人用了");
       const a = await s.account(w.uid);

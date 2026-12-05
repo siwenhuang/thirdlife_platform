@@ -48,6 +48,7 @@ test("暱稱規則", () => {
   assert.equal(checkNickname("a").ok, false);
   assert.equal(checkNickname("有 空白").ok, false);
   assert.equal(checkNickname("席溫本人").ok, false);
+  assert.equal(checkNickname("席溫", true).ok, true);
   assert.equal(checkNickname("一二三四五六七八九十一二三").ok, false);
 });
 
@@ -95,7 +96,8 @@ test("討論區：發文、回覆、按讚、禁言、公告板限管理員", as
   try {
     await t.call("/api/me", { as: "amy", body: { nickname: "阿美" } });
     await t.call("/api/me", { as: "bob", body: { nickname: "阿伯" } });
-    await t.call("/api/me", { as: "boss", body: { nickname: "站長" } });
+    assert.equal((await t.call("/api/me", { as: "amy2", body: { nickname: "席溫" } })).status, 400);
+    assert.equal((await t.call("/api/me", { as: "boss", body: { nickname: "席溫" } })).status, 200);
     const boards = await t.store.boards();
     const general = boards.find((b) => b.name === "綜合討論")!;
     const notice = boards.find((b) => b.name === "公告")!;

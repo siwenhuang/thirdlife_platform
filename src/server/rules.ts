@@ -9,12 +9,13 @@ export const DUP_WINDOW_MS = 10 * 60 * 1000; // 十分鐘內不能發一模一�
 export const RESERVED = ["席溫", "管理員", "系統", "官方", "admin", "gm", "第三人生"];
 
 /** 暱稱就是角色在各世界的名字：中文、英數字、底線，2～12 個字，全系列唯一。 */
-export function checkNickname(raw: unknown): { ok: true; value: string } | { ok: false; reason: string } {
+/** allowReserved：管理員（席溫本人）可以用保留字，例如「席溫」。 */
+export function checkNickname(raw: unknown, allowReserved = false): { ok: true; value: string } | { ok: false; reason: string } {
   const v = typeof raw === "string" ? raw.trim().normalize("NFC") : "";
   const len = [...v].length;
   if (len < NICK_MIN || len > NICK_MAX) return { ok: false, reason: `暱稱要 ${NICK_MIN}～${NICK_MAX} 個字` };
   if (!/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}A-Za-z0-9_]+$/u.test(v)) return { ok: false, reason: "暱稱只能用中文、英數字和底線" };
-  if (RESERVED.some((r) => v.toLowerCase().includes(r.toLowerCase()))) return { ok: false, reason: "這個暱稱不能用" };
+  if (!allowReserved && RESERVED.some((r) => v.toLowerCase().includes(r.toLowerCase()))) return { ok: false, reason: "這個暱稱不能用" };
   return { ok: true, value: v };
 }
 

@@ -161,3 +161,19 @@ test("頁面：首頁、設定集、404", async () => {
     t.close();
   }
 });
+
+test("匯入館主玩家：搬有暱稱的、跳過已經有的和撞名的，可以重複跑", async () => {
+  const { Pool } = newDb().adapters.createPg();
+  const pool = new Pool() as any;
+  const store = createStore(pool);
+  await store.init();
+  assert.equal((await store.importGuanzhu(1)).found, false);
+  await pool.query(`create table mkt_accounts (id bigserial primary key, uid text not null unique, nickname text unique, email text not null default '', created_at timestamptz not null default now())`);
+  await store.createAccount("u-plat", "p@x.tw", "阿明", 1);
+  await pool.query(`insert into mkt_accounts (uid, nickname, email) values ('u1', '小館', 'a@x.tw'), ('u2', null, ''), ('u-plat', '別名', ''), ('u3', '阿明', '')`);
+  const r = await store.importGuanzhu(Date.UTC(2026, 11, 5));
+  assert.deepEqual([r.found, r.added, r.skipped.map((x) => x.nickname)], [true, 1, ["阿明"]]);
+  assert.equal((await store.account("u1"))?.nickname, "小館");
+  assert.equal((await store.account("u-plat"))?.nickname, "阿明");
+  assert.equal((await store.importGuanzhu(2)).added, 0);
+});

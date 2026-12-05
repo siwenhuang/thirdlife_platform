@@ -155,6 +155,31 @@ export function createStore(db: Q) {
       if (patch.nickname !== undefined) await db.query(`update tl_accounts set nickname = $2 where uid = $1`, [uid, patch.nickname]);
       if (patch.avatar !== undefined) await db.query(`update tl_accounts set avatar = $2 where uid = $1`, [uid, patch.avatar]);
     },
+    /**
+     * 把館主已經取了暱稱的玩家搬進平台帳號（同一個資料庫、同一個 Google 登入，uid 一樣）。
+     * 平台已經有這個人、或暱稱和平台上別人撞名的就跳過（撞名的人自己到平台取暱稱）。可以重複跑。
+     */
+    async importGuanzhu(now: number): Promise<{ found: boolean; added: number; skipped: { nickname: string; why: string }[] }> {
+      let rows: any[];
+      try {
+        ({ rows } = await db.query(`select uid, email, nickname, created_at from mkt_accounts where nickname is not null order by id`));
+      } catch {
+        return { found: false, added: 0, skipped: [] };
+      }
+      let added = 0;
+      const skipped: { nickname: string; why: string }[] = [];
+      for (const r of rows) {
+        if (await this.account(r.uid)) continue;
+        if (await this.nicknameTaken(r.nickname, r.uid)) {
+          skipped.push({ nickname: r.nickname, why: "暱稱和平台上的人撞名" });
+          continue;
+        }
+        const t = r.created_at ? new Date(r.created_at) : new Date(now);
+        await db.query(`insert into tl_accounts (uid, email, nickname, created_at, last_at) values ($1, $2, $3, $4, $5)`, [r.uid, r.email ?? "", r.nickname, t, new Date(now)]);
+        added++;
+      }
+      return { found: true, added, skipped };
+    },
     async touch(uid: string, email: string, now: number): Promise<void> {
       await db.query(`update tl_accounts set last_at = $2, email = case when $3 = '' then email else $3 end where uid = $1`, [uid, new Date(now), email]);
     },

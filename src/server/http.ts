@@ -287,6 +287,7 @@ export function createHandler(d: Deps) {
       await s.unmute(String(b.uid));
       return json(res, 200, { ok: true });
     }
+    if (op === "import-guanzhu") return json(res, 200, await s.importGuanzhu(now()));
     if (op === "ban") {
       await s.setBan(String(b.uid), !!b.banned, String(b.reason ?? "").slice(0, 100));
       return json(res, 200, { ok: true });

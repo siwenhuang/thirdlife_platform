@@ -14,6 +14,13 @@ function nickForm(m: Me | null, err = ""): string {
   </form>`;
 }
 
+// 從遊戲過來註冊的（?back=遊戲網址）：註冊好以後給一顆「回到遊戲」。只認第三人生自己的網站。
+const BACK_OK = /^https:\/\/(([a-z0-9-]+\.)?thirdlifegame\.app|wulin-rpg\.web\.app)(\/|$)/;
+function backUrl(): string | null {
+  const b = new URLSearchParams(location.search).get("back") ?? "";
+  return BACK_OK.test(b) ? b : null;
+}
+
 async function renderAccount(root: HTMLElement) {
   const m = await me();
   if (!m) {
@@ -24,7 +31,8 @@ async function renderAccount(root: HTMLElement) {
     return;
   }
   const a = m.account;
-  root.innerHTML = `${
+  const back = backUrl();
+  root.innerHTML = `${a && back && !a.banned ? `<div class="box"><p>註冊好了，現在可以回到遊戲開通。</p><a class="btn primary" href="${esc(back)}">回到遊戲</a></div>` : ""}${
     a
       ? `<div class="card"><h3>${esc(a.nickname)}</h3><p class="note">加入於 ${new Date(a.createdAt).toLocaleDateString("zh-TW")}</p>
         ${a.banned ? `<p class="err">帳號已停用：${esc(a.banReason)}</p>` : ""}

@@ -81,7 +81,8 @@ function accountsTab(): string {
     .map((a: any) => `<tr><td>${esc(a.nickname)}</td><td class="note">${esc(a.email)}</td><td class="note">${fmt(a.createdAt)}</td><td class="note">${fmt(a.lastAt)}</td>
       <td>${a.banned ? `<span class="err">停用：${esc(a.banReason)}</span> <button class="btn" data-ban="${esc(a.uid)}:0">恢復</button>` : `<button class="btn" data-ban="${esc(a.uid)}:1">停用</button>`} <button class="btn" data-mute="${esc(a.uid)}">禁言</button></td></tr>`)
     .join("");
-  return `<p class="note">共 ${data.accounts.length} 個帳號（最多列 200 個）。</p><table class="tbl"><tr><th>暱稱</th><th>Email</th><th>註冊</th><th>最近</th><th></th></tr>${rows}</table>`;
+  return `<div class="box"><h3>匯入館主玩家</h3><p class="note">把《我是館主》已經取了暱稱的玩家搬進平台帳號，他們不用再註冊一次。已經在平台的會跳過；暱稱和平台上別人撞名的也跳過，那些人要自己到平台取暱稱。可以重複按。</p><button class="btn" data-import="guanzhu">匯入</button><p class="note" id="import-out"></p></div>
+  <p class="note">共 ${data.accounts.length} 個帳號（最多列 200 個）。</p><table class="tbl"><tr><th>暱稱</th><th>Email</th><th>註冊</th><th>最近</th><th></th></tr>${rows}</table>`;
 }
 
 function render() {
@@ -158,6 +159,13 @@ root.addEventListener("click", (e) => {
     const reason = days.trim() === "0" ? "" : prompt("原因（玩家看得到）") ?? "";
     if (days.trim() === "0") return void act(() => api("/api/admin/unmute", { uid: b.dataset.mute }), "已解除禁言");
     return void act(() => api("/api/admin/mute", { uid: b.dataset.mute, days: days.trim() ? Number(days) : null, reason }), "已禁言");
+  }
+  if (b.dataset.import) {
+    return void act(async () => {
+      const r = await api("/api/admin/import-guanzhu", {});
+      const out = !r.found ? "找不到館主的帳號資料表。" : `搬進 ${r.added} 人${r.skipped.length ? `，跳過 ${r.skipped.length} 人（撞名：${r.skipped.map((x: any) => x.nickname).join("、")}）` : ""}。`;
+      setTimeout(() => (document.getElementById("import-out")!.textContent = out));
+    }, "匯入完成");
   }
   if (b.dataset.ban) {
     const [uid, on] = b.dataset.ban.split(":");

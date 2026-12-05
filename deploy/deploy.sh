@@ -21,6 +21,10 @@ if gcloud secrets describe thirdlife-novel --project "$PROJECT" >/dev/null 2>&1;
   SECRETS="$SECRETS,NOVEL_API_KEY=thirdlife-novel:latest"
 fi
 
+if gcloud secrets describe thirdlife-grant-guanzhu --project "$PROJECT" >/dev/null 2>&1; then
+  SECRETS="$SECRETS,GUANZHU_GRANT_KEY=thirdlife-grant-guanzhu:latest" # 先跑 ./deploy/grant-key.sh 產生
+fi
+
 gcloud run deploy "$SERVICE" --source . \
   --project "$PROJECT" --region "$REGION" --allow-unauthenticated \
   --service-account "$SA" \

@@ -13,7 +13,7 @@ SA=mkt-run@vietgo-184001.iam.gserviceaccount.com # 館主的執行身分，已�
 FIREBASE_PROJECT_ID=wulinsurvivor                 # 大俠的 Firebase（登入）
 FIREBASE_API_KEY=AIzaSyDM_4oMWA3Gho9cbRoM_vmC8yJZOi1u0-4 # 公開的設定值，不是密碼
 
-ADMIN_EMAILS="${ADMIN_EMAILS:-siwen0205@gmail.com}" # 後台帳號
+ADMIN_EMAILS="${ADMIN_EMAILS:-siwen@quickpay.com.tw,siwen0205@gmail.com}" # 後台帳號
 
 SECRETS="DATABASE_URL=mkt-db:latest" # 環境變數用 | 分隔（Email 裡有 @，不能拿 @ 當分隔）
 if gcloud secrets describe thirdlife-novel --project "$PROJECT" >/dev/null 2>&1; then

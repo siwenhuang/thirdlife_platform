@@ -8,7 +8,7 @@ import { createHandler } from "./http.ts";
 import { checkNickname, parseChapter, floodCheck, POSTS_PER_DAY } from "./rules.ts";
 import { renderMd } from "./md.ts";
 
-async function boot(now = () => Date.UTC(2026, 11, 5, 4)) {
+async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexistent") {
   const { Pool } = newDb().adapters.createPg();
   const store = createStore(new Pool() as any);
   await store.init();
@@ -18,7 +18,7 @@ async function boot(now = () => Date.UTC(2026, 11, 5, 4)) {
     site: { origin: "https://thirdlifegame.app", gaId: "", client: { firebase: null, dev: true } },
     adminEmails: ["boss"],
     novelKey: "k123",
-    publicDir: "/nonexistent",
+    publicDir,
     homeHtml: "<main>home</main>",
     lore: [{ slug: "world", title: "世界", summary: "s", order: 1, body: "## 規矩\n\n一行。\n第二行。" }],
     corsOrigins: /^https:\/\/([a-z0-9-]+\.)?thirdlifegame\.app$/,
@@ -176,4 +176,29 @@ test("匯入館主玩家：搬有暱稱的、跳過已經有的和撞名的，�
   assert.equal((await store.account("u1"))?.nickname, "小館");
   assert.equal((await store.account("u-plat"))?.nickname, "阿明");
   assert.equal((await store.importGuanzhu(2)).added, 0);
+});
+
+test("小遊戲：清單、一頁江湖中英文頁、PDF 下載", async () => {
+  const { fileURLToPath } = await import("node:url");
+  const site = fileURLToPath(new URL("../../site", import.meta.url));
+  const { call, close } = await boot(undefined, site);
+  try {
+    const idx = await call("/games");
+    assert.equal(idx.status, 200);
+    assert.ok(idx.data.includes("一頁江湖") && idx.data.includes('href="/games/tabletop"') && idx.data.includes('href="/games/tabletop/en"'), "小遊戲清單");
+    assert.ok(idx.data.includes('href="/games"'), "導覽列有小遊戲");
+    const zh = await call("/games/tabletop");
+    assert.ok(zh.data.includes("雷鐵山") && zh.data.includes("客棧夜雨") && zh.data.includes("鬼手") && zh.data.includes("/assets/tabletop/tabletop-cards-zh.pdf") && zh.data.includes("window.print"), "中文頁");
+    assert.ok(zh.data.includes("zh-Hant-TW"));
+    const en = await call("/games/tabletop/en");
+    assert.ok(en.data.includes("One-Page Jianghu") && en.data.includes("Lei Tieshan") && en.data.includes("Rain at the Inn") && en.data.includes("/assets/tabletop/tabletop-scenario-en.pdf") && en.data.includes('lang="en"') && en.data.includes('href="/games/tabletop"'), "英文頁，且能切回中文");
+    for (const f of ["cards-zh", "cards-en", "scenario-zh", "scenario-en"]) {
+      const r = await call(`/assets/tabletop/tabletop-${f}.pdf`);
+      assert.equal(r.status, 200, f);
+      assert.equal(r.headers.get("content-type"), "application/pdf", f);
+    }
+    assert.equal((await call("/assets/tabletop/none.pdf")).status, 404, "沒有的檔案");
+  } finally {
+    close();
+  }
 });

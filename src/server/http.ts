@@ -5,6 +5,9 @@ import { extname, join, normalize } from "node:path";
 import type { Store, Account } from "./store.ts";
 import type { AuthResult } from "./auth.ts";
 import type { LoreEntry } from "./lore.ts";
+import { gamesIndex } from "./games/index-page.ts";
+import { tabletopHtml } from "./games/tabletop-pages.ts";
+import { page as pageWrap } from "./pages.ts";
 import * as P from "./pages.ts";
 import { BODY_MAX, DUP_WINDOW_MS, TITLE_MAX, checkNickname, checkText, floodCheck, muted, parseChapter } from "./rules.ts";
 
@@ -31,6 +34,7 @@ const TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
+  ".pdf": "application/pdf",
   ".ico": "image/x-icon",
 };
 
@@ -298,6 +302,11 @@ export function createHandler(d: Deps) {
   async function pages(req: IncomingMessage, res: ServerResponse, path: string, url: URL) {
     let mm: RegExpExecArray | null;
     if (path === "/") return html(res, 200, { title: "第三人生", path }, d.homeHtml);
+    if (path === "/games") return html(res, 200, { title: "小遊戲", path, desc: "第三人生平台上讓人消遣的小遊戲：不用登入，不屬於任何一個世界。" }, gamesIndex());
+    if (path === "/games/tabletop")
+      return html(res, 200, { title: "一頁江湖：武俠桌遊", path, desc: "一顆 d20、紙筆就能玩的武俠桌遊：一頁規則加五個預製角色與一個單場劇本，可列印、可下載 PDF，2～5 人，一場 20～30 分鐘。" }, pageWrap(`<a href="/games">小遊戲</a> ／ 一頁江湖`, tabletopHtml("zh")));
+    if (path === "/games/tabletop/en")
+      return html(res, 200, { title: "One-Page Jianghu: a wuxia tabletop game", path, lang: "en", desc: "A free one-page wuxia tabletop game: one d20, pencil and paper, five ready-made characters and a one-shot scenario. Printable, with PDF downloads. 2 to 5 players, 20 to 30 minutes." }, pageWrap(`<a href="/games">小遊戲</a> ／ One-Page Jianghu`, tabletopHtml("en")));
     if (path === "/lore") return html(res, 200, { title: "設定集", path, desc: "第三人生的世界觀、勢力與武學，不劇透。" }, P.loreIndex(d.lore));
     if ((mm = /^\/lore\/([\w-]+)$/.exec(path))) {
       const e = d.lore.find((x) => x.slug === mm![1]);

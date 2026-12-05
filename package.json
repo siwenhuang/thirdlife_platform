@@ -10,7 +10,8 @@
     "dev": "npm run build && DEV_AUTH=1 ADMIN_EMAILS=dev node dist/server.js",
     "test": "tsx --test src/server/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "promo": "python3 tools/promo/render.py"
+    "promo": "python3 tools/promo/render.py",
+    "tabletop-pdf": "tsx tools/tabletop-pdf.ts"
   },
   "engines": {
     "node": ">=20"

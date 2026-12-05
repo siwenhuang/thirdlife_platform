@@ -26,6 +26,8 @@ interface LayoutOpts {
   path: string;
   scripts?: string[];
   ogImage?: string;
+  /** <html lang>，預設 zh-Hant-TW（英文頁用 en） */
+  lang?: string;
 }
 
 export function layout(cfg: SiteConfig, o: LayoutOpts, main: string): string {
@@ -43,13 +45,14 @@ export function layout(cfg: SiteConfig, o: LayoutOpts, main: string): string {
     ["/lore", "設定集"],
     ["/novel", "原著小說"],
     ["/forum", "討論區"],
+    ["/games", "小遊戲"],
     ["/#worlds", "世界"],
   ]
     .map(([h, t]) => `<a href="${h}"${o.path.startsWith(h) && h !== "/#worlds" ? ' style="color:var(--text)"' : ""}>${t}</a>`)
     .join("");
   const scripts = (o.scripts ?? []).map((s) => `<script type="module" src="/js/${s}.js"></script>`).join("");
   return `<!DOCTYPE html>
-<html lang="zh-Hant-TW">
+<html lang="${esc(o.lang ?? "zh-Hant-TW")}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -77,7 +80,7 @@ ${main}
 <footer>
   <div class="wrap">
     <div class="links">
-      <a href="/lore">設定集</a><a href="/novel">原著小說</a><a href="/forum">討論區</a>
+      <a href="/lore">設定集</a><a href="/novel">原著小說</a><a href="/forum">討論區</a><a href="/games">小遊戲</a>
       <a href="${FB_PAGE}" target="_blank" rel="noopener">Facebook 粉專</a>
       <a href="mailto:siwengame999@gmail.com">聯絡我們</a>
     </div>
@@ -90,7 +93,7 @@ ${scripts}
 </html>`;
 }
 
-const page = (crumb: string, body: string) => `<div class="page"><div class="wrap">${crumb ? `<div class="crumb">${crumb}</div>` : ""}${body}</div></div>`;
+export const page = (crumb: string, body: string) => `<div class="page"><div class="wrap">${crumb ? `<div class="crumb">${crumb}</div>` : ""}${body}</div></div>`;
 
 // ── 設定集 ──
 export function loreIndex(entries: LoreEntry[]): string {

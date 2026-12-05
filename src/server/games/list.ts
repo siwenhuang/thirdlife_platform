@@ -1,0 +1,28 @@
+// 小遊戲清單（資料化：之後加第二款，只要在這裡多一筆）。小遊戲是放在平台上、讓人消遣用的，不屬於任何一個世界。
+export interface MiniGame {
+  id: string;
+  name: { zh: string; en: string };
+  desc: { zh: string; en: string };
+  /** 標籤，例如「2～5 人」 */
+  tags: { zh: string; en: string }[];
+  /** 各語言的網址 */
+  href: { zh: string; en: string };
+}
+
+export const MINI_GAMES: MiniGame[] = [
+  {
+    id: "tabletop",
+    name: { zh: "一頁江湖", en: "One-Page Jianghu" },
+    desc: {
+      zh: "一顆骰子、紙筆就能玩的武俠桌遊：一頁規則加五個預製角色，找朋友輪流當掌櫃說故事。附單場劇本，可列印與下載 PDF。",
+      en: "A wuxia tabletop game you can play with one die, pencil and paper: a one-page rule sheet, five ready-made characters and a one-shot scenario. Printable, with PDF downloads.",
+    },
+    tags: [
+      { zh: "桌遊", en: "Tabletop" },
+      { zh: "2～5 人", en: "2 to 5 players" },
+      { zh: "一場 20～30 分鐘", en: "20 to 30 minutes" },
+      { zh: "中文／English", en: "中文 / English" },
+    ],
+    href: { zh: "/games/tabletop", en: "/games/tabletop/en" },
+  },
+];

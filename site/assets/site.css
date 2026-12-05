@@ -95,3 +95,37 @@
   a.card:hover{border-color:var(--accent);text-decoration:none}
   .prose table.tbl th:first-child,.prose table.tbl td:first-child{white-space:nowrap}
   .prose table.tbl{margin:0 0 1.2em}
+  /* 小遊戲 */
+  .tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;margin:20px 0}
+  .tcard{border:1px dashed var(--line);background:var(--panel);padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+  .tcard h2{margin:0;font-size:20px;color:var(--accent)}
+  .tcard h2 small{margin-left:10px;color:var(--dim);font-weight:400;font-size:13px}
+  .tcard p{margin:0;color:var(--text);font-size:15px;flex:1}
+  .ttags{display:flex;flex-wrap:wrap;gap:6px}
+  .ttags span{font-size:12px;color:var(--dim);border:1px solid var(--line);padding:0 8px}
+  .tbtns{display:flex;gap:10px;flex-wrap:wrap}
+  .tbtns .btn{padding:6px 16px;font-size:14px}
+  /* 一頁江湖 */
+  .steps{counter-reset:s;list-style:none;padding:0;margin:0 0 16px;display:grid;gap:8px}
+  .steps li{counter-increment:s;background:var(--panel);border:1px solid var(--line);padding:10px 14px 10px 48px;position:relative}
+  .steps li::before{content:counter(s);position:absolute;left:14px;top:10px;width:24px;height:24px;border:1px solid var(--accent);color:var(--accent);font-size:14px;display:grid;place-items:center}
+  .ttpage h3,.ttscn h3{margin:18px 0 4px;font-size:17px;color:var(--accent)}
+  .ttpage table,.ttscn table{border-collapse:collapse;margin:6px 0 12px}
+  .ttpage td,.ttpage th{border:1px solid var(--line);padding:2px 14px;text-align:left;font-size:14px}
+  .ttpage p,.ttpage li,.ttscn p,.ttscn li{font-size:15px}
+  blockquote{margin:10px 0;padding:8px 16px;border-left:3px solid var(--accent);background:var(--panel);font-size:15px}
+  .ttbeat{margin:12px 0}
+  .ttbeat h3 small,.ttc h3 small{margin-left:10px;color:var(--dim);font-weight:400;font-size:13px}
+  .ttgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;margin:16px 0}
+  .ttc{border:1px dashed var(--line);background:var(--panel);padding:14px 18px;break-inside:avoid}
+  .ttc h3{margin:0 0 4px;font-size:18px}
+  .ttc p,.ttc ul{margin:6px 0;font-size:14px}
+  .ttc ul{padding-left:18px}
+  .ttstats,.ttder{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:14px;margin:6px 0}
+  .ttstats span,.ttder span{border:1px solid var(--line);padding:0 8px}
+  @media print{
+    header.top,footer,.btn,.crumb,.tabs{display:none!important}
+    body,.page{background:#fff!important;color:#000!important}
+    *{color:#000!important;border-color:#999!important;background:transparent!important}
+    .ttgrid{grid-template-columns:1fr 1fr}
+  }

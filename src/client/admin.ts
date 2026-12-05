@@ -1,6 +1,7 @@
-// 後台：帳號、討論區、原著小說、社群發文、系統紀錄。只有 ADMIN_EMAILS 裡的帳號進得來（伺服器每個 API 都會再檢查）。
+// 後台：帳號、討論區、原著小說、社群發文、產圖、系統紀錄。只有 ADMIN_EMAILS 裡的帳號進得來（伺服器每個 API 都會再檢查）。
 import { api, esc, me } from "./session.ts";
 import { drawCard, loadFonts, type Card } from "./card.ts";
+import { mountImages } from "./admin-images.ts";
 
 const root = document.getElementById("admin-app")!;
 let data: any;
@@ -10,6 +11,11 @@ let socialId = 0; // 社群分頁正在編的討論區主題
 if (tab.startsWith("social:")) {
   socialId = Number(tab.slice(7)) || 0;
   tab = "social";
+}
+let imgSub = ""; // 產圖分頁：list、new、styles 或批次編號
+if (tab.startsWith("images:")) {
+  imgSub = tab.slice(7);
+  tab = "images";
 }
 let soc: any = null; // 社群分頁的資料
 let socOne: any = null; // 正在編的那一篇轉好的文字
@@ -32,7 +38,7 @@ function tabs() {
   const groups: [string, string[][]][] = [
     ["", [["dash", "儀表板"]]],
     ["營運", [["grants", "遊戲開通"], ["accounts", "帳號"], ["forum", "討論區"]]],
-    ["內容", [["novel", "原著小說"], ["social", "社群發文"]]],
+    ["內容", [["novel", "原著小說"], ["social", "社群發文"], ["images", "產圖"]]],
     ["系統", [["logs", "系統紀錄"]]],
   ];
   return `<nav class="anav" aria-label="後台分頁">${groups.map(([g, items]) => `${g ? `<div class="anav-g">${g}</div>` : ""}${items.map(([k, v]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${v}</button>`).join("")}`).join("")}</nav>`;
@@ -265,7 +271,8 @@ function logsTab(): string {
 }
 
 function render() {
-  root.innerHTML = `<div class="alayout">${tabs()}<div class="amain"><p class="ok" id="msg"></p><p class="err" id="err"></p>${tab === "dash" ? dashTab() : tab === "grants" ? grantsTab() : tab === "novel" ? novelTab() : tab === "forum" ? forumTab() : tab === "social" ? socialTab() : tab === "logs" ? logsTab() : accountsTab()}</div></div>`;
+  root.innerHTML = `<div class="alayout">${tabs()}<div class="amain"><p class="ok" id="msg"></p><p class="err" id="err"></p>${tab === "dash" ? dashTab() : tab === "grants" ? grantsTab() : tab === "novel" ? novelTab() : tab === "forum" ? forumTab() : tab === "social" ? socialTab() : tab === "logs" ? logsTab() : tab === "images" ? '<div id="img-app"></div>' : accountsTab()}</div></div>`;
+  if (tab === "images") void mountImages(document.getElementById("img-app")!, imgSub);
   if (tab === "social" && socOne) {
     paintCard();
     void loadFonts().then(paintCard);
@@ -282,6 +289,7 @@ function render() {
   root.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((b) =>
     b.addEventListener("click", () => {
       tab = b.dataset.tab!;
+      imgSub = "";
       location.hash = tab;
       if (tab === "social" || tab === "logs") void load();
       else render();

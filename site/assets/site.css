@@ -167,3 +167,19 @@
   .socgrid section .btn{align-self:flex-start}
   .tbl tr.on td{background:var(--panel)}
   .wrap:has(#admin-app){max-width:1200px}
+  /* 後台產圖 */
+  .imgjob{border-top:1px solid var(--line);padding:14px 0}
+  .imgjob h4{margin:0 0 6px}
+  .imggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin:8px 0}
+  .imgcard{border:1px dashed var(--line);padding:8px;background:var(--panel);display:flex;flex-direction:column;gap:4px}
+  .imgcard.dec-approve{border:2px solid var(--green)}
+  .imgcard.dec-reject{opacity:.55}
+  .imgcard img{width:100%;height:auto;cursor:zoom-in;background:#111;min-height:120px}
+  .imgph{min-height:160px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:13px;text-align:center;padding:8px}
+  .imgmeta{font-size:13px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .imgscore{border:1px solid var(--dim);color:var(--dim);padding:0 6px}
+  .imgscore.pass{border-color:var(--green);color:var(--green)}
+  .imgbtns{display:flex;gap:6px;flex-wrap:wrap}
+  .imgbtns .btn{padding:3px 10px;font-size:13px}
+  #img-app label{margin-right:12px;font-size:14px}
+  @media(max-width:760px){.imggrid{grid-template-columns:repeat(2,1fr);gap:8px}.imgbtns .btn{padding:3px 8px}}

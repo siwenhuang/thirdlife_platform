@@ -17,8 +17,10 @@
     "node": ">=20"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "jose": "^6.2.19",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

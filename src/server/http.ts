@@ -17,6 +17,8 @@ import { FB_MAX, IG_MAX, THREADS_MAX, fbText, igCaption, socialTexts, threadLink
 import { SocialError, type Publishers } from "./meta.ts";
 import type { Channel, LogEntry } from "./store.ts";
 import { AGENT_OPS } from "./agent.ts";
+import { ImgError, RetryLater, type Images } from "./images/service.ts";
+import type { ImgTask } from "./images/gcp.ts";
 
 export interface Deps {
   store: Store;
@@ -38,6 +40,10 @@ export interface Deps {
   agentKey?: string;
   /** AI 代理在討論區發文時用誰的帳號（平台帳號的 Email）。 */
   agentAs?: string;
+  /** 產圖（核心 platform/IMAGE_GEN.md）；沒設就關掉 img-* 操作。 */
+  images?: Images;
+  /** 驗 Cloud Tasks 回呼 /api/tasks/img 的權杖（OIDC）；沒設＝不收回呼（本機用同程序佇列）。 */
+  taskAuth?: (header: string | undefined) => Promise<boolean>;
   now?: () => number;
 }
 
@@ -318,6 +324,20 @@ export function createHandler(d: Deps) {
       return json(res, 200, { ids: await s.likedIn(Number(url.searchParams.get("thread")), w.uid) });
     }
 
+    // ── 產圖佇列的回呼（Cloud Tasks 帶 OIDC 權杖）：一張圖或一次審圖。暫時的錯誤回 503 讓 Cloud Tasks 重試 ──
+    if (path === "/api/tasks/img" && m === "POST") {
+      if (!d.images || !d.taskAuth || !(await d.taskAuth(req.headers.authorization))) throw new HttpError(401, "不是佇列的回呼");
+      const t = (await readJson(req)) as ImgTask;
+      const attempt = Number(req.headers["x-cloudtasks-taskretrycount"]) || 0;
+      try {
+        await d.images.runTask(t, attempt);
+      } catch (e) {
+        if (e instanceof RetryLater) return json(res, 503, { error: e.message });
+        throw e;
+      }
+      return json(res, 200, { ok: true });
+    }
+
     // ── 小說送稿腳本（tools/novel_send.py）──
     if (path.startsWith("/api/novel/")) {
       if (!d.novelKey) throw new HttpError(404, "小說 API 沒有開");
@@ -424,7 +444,59 @@ export function createHandler(d: Deps) {
     throw new HttpError(404, "沒有這個操作");
   }
 
+  /** 產圖：後台與 AI 代理共用（核心 platform/IMAGE_GEN.md）。圖檔網址照呼叫的人給（後台或代理）。 */
+  async function imgApi(req: IncomingMessage, res: ServerResponse, op: string, url: URL, by: string) {
+    const im = d.images;
+    if (!im) throw new HttpError(404, "產圖沒有開");
+    const q = url.searchParams;
+    const base = ctx(req).via === "agent" ? "/api/agent" : "/api/admin";
+    if (req.method === "GET") {
+      if (op === "img-status") return json(res, 200, { ...im.enabled(), styles: await im.styles() });
+      if (op === "img-batches") return json(res, 200, { batches: await im.list(q.get("project") ?? "") });
+      if (op === "img-batch") {
+        const r = await im.detail(q.get("id"));
+        for (const j of r.jobs) for (const i of j.items as any[]) if (i.status === "done") i.url = { full: `${base}/img-file?id=${i.id}`, thumb: `${base}/img-file?id=${i.id}&size=thumb` };
+        return json(res, 200, r);
+      }
+      if (op === "img-file") {
+        const f = await im.file(q.get("id"), q.get("size") ?? "full");
+        return send(res, 200, f.data, f.type, { "cache-control": "private, max-age=86400", "content-disposition": `inline; filename="${f.name}"` });
+      }
+      if (op === "img-decisions") return json(res, 200, await im.decisions(q.get("id")));
+      if (op === "img-refs") return json(res, 200, { refs: await im.refs(q.get("project")) });
+      if (op === "img-styles") return json(res, 200, { styles: await im.styles() });
+      throw new HttpError(404, "沒有這個操作");
+    }
+    if (op === "img-ref") {
+      const b = await readJson(req, 12_000_000);
+      return json(res, 200, await im.putRef(b.project, b.path, b.data));
+    }
+    const b = await readJson(req, 4_000_000);
+    if (op === "img-batch") {
+      const spec = b.spec ?? (Array.isArray(b.jobs) ? b : null);
+      if (!spec) throw new HttpError(400, "要帶 spec（批次檔，和 ai-image-studio 的 jobs.json 同格式）");
+      return json(res, 200, await im.createBatch(spec, { project: b.project, batch: b.batchName, review: typeof b.review === "boolean" ? b.review : undefined, autoPick: !!b.autoPick, maxRounds: b.maxRounds, by }));
+    }
+    if (op === "img-pick") return json(res, 200, await im.pick(b.batch, b, by));
+    if (op === "img-retry") return json(res, 200, await im.retry(b.batch, b.job, b, by));
+    if (op === "img-draft") return json(res, 200, await im.draft(b));
+    if (op === "img-style") return json(res, 200, { style: await im.saveStyle(b) });
+    if (op === "img-flags") {
+      await im.setFlags(b.batch, b);
+      return json(res, 200, { ok: true });
+    }
+    throw new HttpError(404, "沒有這個操作");
+  }
+
   async function adminApi(req: IncomingMessage, res: ServerResponse, op: string, url: URL, by: string) {
+    if (op.startsWith("img-")) {
+      try {
+        return await imgApi(req, res, op, url, by);
+      } catch (e) {
+        if (e instanceof ImgError) throw new HttpError(e.status, e.message);
+        throw e;
+      }
+    }
     if (req.method === "GET") {
       if (op === "overview") {
         const works = await s.works(true);
@@ -600,7 +672,7 @@ export function createHandler(d: Deps) {
       // 系統紀錄：會改資料的 API（不管成功或失敗），加上 AI 代理的每一次呼叫
       const c = ctxs.get(req);
       const method = req.method ?? "GET";
-      if (path.startsWith("/api/") && method !== "OPTIONS" && (method !== "GET" || c?.via === "agent")) {
+      if (path.startsWith("/api/") && !path.startsWith("/api/tasks/") && method !== "OPTIONS" && (method !== "GET" || c?.via === "agent")) {
         const detail = [c?.error ? `錯誤：${c.error}` : "", method === "GET" && url.search ? url.search : "", summarize(c?.body)].filter(Boolean).join(" ");
         await s.log({ via: c?.via ?? "web", actor: c?.actor || "（沒登入）", action: `${method} ${path}`, status: res.statusCode, detail }, now()).catch((err) => console.error("寫系統紀錄失敗", err));
       }

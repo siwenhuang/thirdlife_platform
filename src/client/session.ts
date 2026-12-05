@@ -93,6 +93,13 @@ export async function api<T = any>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
+/** 帶登入權杖下載檔案（圖片不能用 <img src> 直接帶權杖），回傳物件網址。 */
+export async function apiBlobUrl(path: string): Promise<string> {
+  const r = await fetch(path, { headers: { authorization: `Bearer ${await token()}` } });
+  if (!r.ok) throw new Error(`下載失敗（${r.status}）`);
+  return URL.createObjectURL(await r.blob());
+}
+
 let mePromise: Promise<Me | null> | null = null;
 /** 目前登入的人在平台上的帳號；沒登入回 null。 */
 export function me(): Promise<Me | null> {

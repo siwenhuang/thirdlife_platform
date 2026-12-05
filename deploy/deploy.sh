@@ -21,7 +21,7 @@ if gcloud secrets describe thirdlife-novel --project "$PROJECT" >/dev/null 2>&1;
   SECRETS="$SECRETS,NOVEL_API_KEY=thirdlife-novel:latest"
 fi
 # AI 代理金鑰（核心 platform/AGENT_API.md）與社群直接發文的權杖（platform/SOCIAL.md）：有建 secret 才帶，沒建的平台是複製模式
-for pair in AGENT_API_KEY=thirdlife-agent FB_PAGE_TOKEN=thirdlife-fb-token THREADS_TOKEN=thirdlife-threads-token IG_TOKEN=thirdlife-ig-token; do
+for pair in ANTHROPIC_API_KEY=thirdlife-anthropic AGENT_API_KEY=thirdlife-agent FB_PAGE_TOKEN=thirdlife-fb-token THREADS_TOKEN=thirdlife-threads-token IG_TOKEN=thirdlife-ig-token; do
   if gcloud secrets describe "${pair#*=}" --project "$PROJECT" >/dev/null 2>&1; then
     SECRETS="$SECRETS,${pair%%=*}=${pair#*=}:latest"
   fi
@@ -30,6 +30,13 @@ AGENT_AS="${AGENT_AS:-siwen0205@gmail.com}" # AI 代理在討論區發文用的�
 # 帳號編號不是密碼，放環境變數：FB 粉專、Threads 使用者、IG 商業帳號（沒給就是空的＝複製模式）
 SOCIAL_IDS="FB_PAGE_ID=${FB_PAGE_ID:-}|THREADS_USER_ID=${THREADS_USER_ID:-}|IG_USER_ID=${IG_USER_ID:-}"
 
+# 產圖（核心 platform/IMAGE_GEN.md）：先跑 ./deploy/setup.sh 建 bucket、佇列、權限；bucket 不存在就不開產圖
+IMG_BUCKET="${IMG_BUCKET:-thirdlife-images}"
+IMG_ENV=""
+if gcloud storage buckets describe "gs://$IMG_BUCKET" --project "$PROJECT" >/dev/null 2>&1; then
+  IMG_ENV="|IMG_BUCKET=${IMG_BUCKET}|IMG_QUEUE=${IMG_QUEUE:-thirdlife-img}|IMG_QUEUE_LOCATION=${REGION}|IMG_TASK_SA=${SA}|GCP_PROJECT=${PROJECT}|IMG_MODEL=${IMG_MODEL:-gemini-3.1-flash-image}"
+fi
+
 if gcloud secrets describe thirdlife-grant-guanzhu --project "$PROJECT" >/dev/null 2>&1; then
   SECRETS="$SECRETS,GUANZHU_GRANT_KEY=thirdlife-grant-guanzhu:latest" # 先跑 ./deploy/grant-key.sh 產生
 fi
@@ -37,6 +44,7 @@ fi
 gcloud run deploy "$SERVICE" --source . \
   --project "$PROJECT" --region "$REGION" --allow-unauthenticated \
   --service-account "$SA" \
+  --memory 1Gi --timeout 600 \
   --add-cloudsql-instances "$SQL" \
   --set-secrets "$SECRETS" \
-  --set-env-vars "^|^FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}|FIREBASE_API_KEY=${FIREBASE_API_KEY}|ADMIN_EMAILS=${ADMIN_EMAILS}|SITE_ORIGIN=https://thirdlifegame.app|GA_ID=${GA_ID:-GTM-NMBLFC4M}|AGENT_AS=${AGENT_AS}|${SOCIAL_IDS}"
+  --set-env-vars "^|^FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}|FIREBASE_API_KEY=${FIREBASE_API_KEY}|ADMIN_EMAILS=${ADMIN_EMAILS}|SITE_ORIGIN=https://thirdlifegame.app|GA_ID=${GA_ID:-GTM-NMBLFC4M}|AGENT_AS=${AGENT_AS}|${SOCIAL_IDS}${IMG_ENV}"

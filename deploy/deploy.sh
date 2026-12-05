@@ -12,6 +12,7 @@ SQL=vietgo-184001:asia-east1:quickpaytest       # 館主的 Cloud SQL（資料�
 SA=mkt-run@vietgo-184001.iam.gserviceaccount.com # 館主的執行身分，已經能讀資料庫連線字串
 FIREBASE_PROJECT_ID=wulinsurvivor                 # 大俠的 Firebase（登入）
 FIREBASE_API_KEY=AIzaSyDM_4oMWA3Gho9cbRoM_vmC8yJZOi1u0-4 # 公開的設定值，不是密碼
+# GA4：和館主官網、原本的系列首頁共用同一個評估 ID（核心 slg/GA4_SETUP.md）
 
 ADMIN_EMAILS="${ADMIN_EMAILS:-siwen@quickpay.com.tw,siwen0205@gmail.com}" # 後台帳號
 
@@ -25,4 +26,4 @@ gcloud run deploy "$SERVICE" --source . \
   --service-account "$SA" \
   --add-cloudsql-instances "$SQL" \
   --set-secrets "$SECRETS" \
-  --set-env-vars "^|^FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}|FIREBASE_API_KEY=${FIREBASE_API_KEY}|ADMIN_EMAILS=${ADMIN_EMAILS}|SITE_ORIGIN=https://thirdlifegame.app|GA_ID=${GA_ID:-}"
+  --set-env-vars "^|^FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}|FIREBASE_API_KEY=${FIREBASE_API_KEY}|ADMIN_EMAILS=${ADMIN_EMAILS}|SITE_ORIGIN=https://thirdlifegame.app|GA_ID=${GA_ID:-G-VZBMG6JBD0}"

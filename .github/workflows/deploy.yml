@@ -65,5 +65,5 @@ jobs:
         run: ./deploy/deploy.sh
       - name: 確認服務活著
         run: |
-          curl --fail --silent --show-error --retry 5 --retry-delay 3 https://thirdlifegame.app/healthz
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 https://thirdlifegame.app/ -o /dev/null # Cloud Run 保留 /healthz（回 404），改看首頁
           echo "### 已上版：https://thirdlifegame.app" >> "$GITHUB_STEP_SUMMARY"

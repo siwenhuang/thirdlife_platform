@@ -1,0 +1,69 @@
+# 平台自動上版：推到 main 且動到程式時，先跑檢查，過了才建映像並部署到 Cloud Run。
+# 部署參數、金鑰、環境變數都在 deploy/deploy.sh（本機和這裡共用同一份）。
+# 第一次要在 Cloud Shell 跑一次 deploy/ci-setup.sh，讓這個 repo 能用部署帳號。
+# Actions 額度用完或掛掉時：在本機跑 ./deploy/deploy.sh 照樣能部署（沒給 IMAGE 就讓 Cloud Build 從原始碼建），兩條路用同一份設定。
+name: 平台上版
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "site/**", "content/**", "deploy/**", "package*.json", "build.mjs", "tsconfig.json", "Dockerfile", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-thirdlife-platform
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT: vietgo-184001
+  REGION: asia-east1
+  AR_REPO: mkt
+  DEPLOY_SA: mkt-deploy@vietgo-184001.iam.gserviceaccount.com
+  WIF_PROVIDER: projects/839609730423/locations/global/workloadIdentityPools/github/providers/mkt-github
+
+jobs:
+  check:
+    name: 型別檢查與測試
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  deploy:
+    name: 部署到 Cloud Run
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 登入 Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: 建置並推送映像
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${AR_REPO}/thirdlife-platform:${GITHUB_SHA}"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+      - name: 部署
+        run: ./deploy/deploy.sh
+      - name: 確認服務活著
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 https://thirdlifegame.app/healthz
+          echo "### 已上版：https://thirdlifegame.app" >> "$GITHUB_STEP_SUMMARY"

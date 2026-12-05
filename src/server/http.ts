@@ -216,10 +216,12 @@ export function createHandler(d: Deps) {
       if (!m) throw new HttpError(400, `內容不能空白、最多 ${channel === "fb" ? FB_MAX : IG_MAX} 字`);
       message = m;
     }
-    if (channel === "ig" && mode !== "copy") {
+    if (mode !== "copy") {
+      // 圖：IG 一定要；FB、Threads 有給才帶（FB 草稿不帶圖）
       if (b.image != null && Number.isInteger(Number(b.image)) && (await s.image(Number(b.image)))) imageUrl = `${d.site.origin}/social/img/${Number(b.image)}.jpg`;
       else if (typeof b.imageUrl === "string" && /^https:\/\/\S+$/.test(b.imageUrl)) imageUrl = b.imageUrl;
-      else if (d.publishers?.ig) throw new HttpError(400, "IG 一定要有圖：先上傳文字卡（social-image）再帶 image，或帶 imageUrl（公開的 https JPEG）");
+      else if (b.image != null || b.imageUrl != null) throw new HttpError(400, "找不到這張圖：image 要是 social-image 回的編號，imageUrl 要是公開的 https 網址");
+      else if (channel === "ig" && d.publishers?.ig) throw new HttpError(400, "IG 一定要有圖：先上傳文字卡（social-image）再帶 image，或帶 imageUrl（公開的 https JPEG）");
     }
     const base = { threadId: src.id, channel, message, link, by };
     const pub = d.publishers?.[channel];
@@ -229,8 +231,8 @@ export function createHandler(d: Deps) {
     }
     try {
       let r: { id: string; url: string | null; error?: string | null };
-      if (channel === "fb") r = await d.publishers!.fb!.publish(message, link, mode === "draft");
-      else if (channel === "threads") r = await d.publishers!.threads!.publish(parts, link);
+      if (channel === "fb") r = await d.publishers!.fb!.publish(message, link, mode === "draft", imageUrl);
+      else if (channel === "threads") r = await d.publishers!.threads!.publish(parts, link, imageUrl);
       else r = await d.publishers!.ig!.publish(imageUrl!, message);
       const status = r.error ? "partial" : mode === "draft" ? "draft" : "published";
       const item = await s.addSocial({ ...base, extId: r.id, url: r.url, status, error: r.error ?? "" }, now());

@@ -80,6 +80,51 @@ test("Threads：第二則回覆上一則，中途失敗回傳已發的", async (
   assert.equal(boxes[1].body!.get("link_attachment"), null);
 });
 
+test("FB：帶圖發成相片貼文，連結補在文字最後", async () => {
+  const { f, calls } = fakeFetch((url) => (url.endsWith("/photos") ? { id: "ph1", post_id: "123_9" } : url.endsWith("/feed") ? { id: "D_1" } : url.includes("permalink_url") ? { permalink_url: "https://fb.com/p9" } : {}));
+  const fb = createFbPage({ pageId: "123", token: "SECRET", fetch: f });
+  assert.deepEqual(await fb.publish("hi", "https://x", false, "https://img/a.jpg"), { id: "123_9", url: "https://fb.com/p9" });
+  const ph = calls.find((c) => c.url.endsWith("/photos"))!;
+  assert.equal(ph.body!.get("url"), "https://img/a.jpg");
+  assert.equal(ph.body!.get("message"), "hi\n\nhttps://x");
+  assert.ok(!calls.some((c) => c.url.endsWith("/feed")));
+  // 文字裡已經有連結就不重複
+  await fb.publish("看 https://x", "https://x", false, "https://img/a.jpg");
+  assert.equal(calls.filter((c) => c.url.endsWith("/photos"))[1].body!.get("message"), "看 https://x");
+  // 草稿不帶圖
+  await fb.publish("hi", null, true, "https://img/a.jpg");
+  assert.equal(calls.filter((c) => c.url.endsWith("/photos")).length, 2);
+});
+
+test("Threads：帶圖時第一則是圖片貼文，等好才發布，第二則照舊回覆", async () => {
+  let n = 0;
+  let polls = 0;
+  const { f, calls } = fakeFetch((url, body) => {
+    if (url.endsWith("/threads")) return { id: `box${++n}` };
+    if (url.includes("fields=status")) return { status: ++polls < 2 ? "IN_PROGRESS" : "FINISHED" };
+    if (url.endsWith("/threads_publish")) return { id: `m_${body!.get("creation_id")}` };
+    if (url.includes("permalink")) return { permalink: "https://threads.com/x" };
+    return {};
+  });
+  const th = createThreads({ userId: "u1", token: "T", fetch: f, wait: async () => {} });
+  const r = await th.publish(["a", "b"], "https://link", "https://img/a.jpg");
+  assert.deepEqual(r.ids, ["m_box1", "m_box2"]);
+  assert.equal(r.error, null);
+  assert.equal(polls, 2);
+  const boxes = calls.filter((c) => c.url.endsWith("/threads"));
+  assert.equal(boxes[0].body!.get("media_type"), "IMAGE");
+  assert.equal(boxes[0].body!.get("image_url"), "https://img/a.jpg");
+  assert.equal(boxes[0].body!.get("link_attachment"), null);
+  assert.equal(boxes[1].body!.get("media_type"), "TEXT");
+  assert.equal(boxes[1].body!.get("reply_to_id"), "m_box1");
+});
+
+test("Threads：圖抓不到就報錯", async () => {
+  const { f } = fakeFetch((url) => (url.endsWith("/threads") ? { id: "b" } : url.includes("fields=status") ? { status: "ERROR", error_message: "bad" } : {}));
+  const th = createThreads({ userId: "u1", token: "T", fetch: f, wait: async () => {} });
+  await assert.rejects(th.publish(["a"], null, "https://img/a.jpg"), /抓不到圖.*bad/);
+});
+
 test("IG：建容器、等好、發布", async () => {
   let polls = 0;
   const { f } = fakeFetch((url) => {

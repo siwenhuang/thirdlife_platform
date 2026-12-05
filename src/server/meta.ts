@@ -42,17 +42,25 @@ function client(base: string, token: string, f: Fetch, who: string) {
   };
 }
 
-/** FB 粉專：直接發布，或送成粉專草稿（draft）。 */
+/** FB 粉專：直接發布，或送成粉專草稿（draft）。帶圖時發成相片貼文（連結放進文字；草稿不帶圖）。 */
 export function createFbPage(cfg: { pageId: string; token: string; fetch?: Fetch }) {
   const c = client(GRAPH, cfg.token, cfg.fetch ?? fetch, "FB");
+  const permalink = (id: string) => c.get(`/${encodeURIComponent(id)}?fields=permalink_url`).then((x) => (typeof x?.permalink_url === "string" ? x.permalink_url : null), () => null);
   return {
-    async publish(message: string, link: string | null, draft = false): Promise<Published> {
+    async publish(message: string, link: string | null, draft = false, imageUrl: string | null = null): Promise<Published> {
+      if (imageUrl && !draft) {
+        // 相片貼文沒有連結預覽，連結不在文字裡就補在最後
+        const text = link && !message.includes(link) ? `${message}\n\n${link}` : message;
+        const r = await c.post(`/${encodeURIComponent(cfg.pageId)}/photos`, { url: imageUrl, message: text, published: "true" });
+        const id = typeof r?.post_id === "string" ? r.post_id : typeof r?.id === "string" ? r.id : null;
+        if (!id) throw new SocialError("FB 沒有回貼文編號");
+        return { id, url: await permalink(id) };
+      }
       // 先讓 FB 抓一次連結預覽；抓不到照發
       if (link) await c.post("/", { id: link, scrape: "true" }).catch(() => {});
       const r = await c.post(`/${encodeURIComponent(cfg.pageId)}/feed`, { message, link: link ?? undefined, published: draft ? "false" : "true", unpublished_content_type: draft ? "DRAFT" : undefined });
       if (typeof r?.id !== "string") throw new SocialError("FB 沒有回貼文編號");
-      const url = draft ? null : await c.get(`/${encodeURIComponent(r.id)}?fields=permalink_url`).then((x) => (typeof x?.permalink_url === "string" ? x.permalink_url : null), () => null);
-      return { id: r.id, url };
+      return { id: r.id, url: draft ? null : await permalink(r.id) };
     },
   };
 }
@@ -60,18 +68,32 @@ export function createFbPage(cfg: { pageId: string; token: string; fetch?: Fetch
 /**
  * Threads：一則一則發，第二則起回覆上一則（長文拆成串）。每則先建容器再發布。
  * 中途失敗時，已經發出去的照樣回傳（done），錯誤放在 error。
+ * 帶圖時第一則發成圖片貼文（圖片貼文不能有附加連結，連結要寫在文字裡），要等 Threads 抓好圖才能發布。
  */
 export function createThreads(cfg: { userId: string; token: string; fetch?: Fetch; wait?: (ms: number) => Promise<void> }) {
   const c = client(THREADS, cfg.token, cfg.fetch ?? fetch, "Threads");
+  const wait = cfg.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const uid = encodeURIComponent(cfg.userId);
   return {
-    async publish(parts: string[], link: string | null): Promise<Published & { ids: string[]; error: string | null }> {
+    async publish(parts: string[], link: string | null, imageUrl: string | null = null): Promise<Published & { ids: string[]; error: string | null }> {
       const ids: string[] = [];
       let error: string | null = null;
       try {
         for (const [i, text] of parts.entries()) {
-          const box = await c.post(`/${uid}/threads`, { media_type: "TEXT", text, reply_to_id: ids[i - 1], link_attachment: i === 0 && link ? link : undefined });
+          const image = i === 0 && imageUrl;
+          const box = await c.post(
+            `/${uid}/threads`,
+            image ? { media_type: "IMAGE", image_url: imageUrl!, text } : { media_type: "TEXT", text, reply_to_id: ids[i - 1], link_attachment: i === 0 && link ? link : undefined },
+          );
           if (typeof box?.id !== "string") throw new SocialError("Threads 沒有回容器編號");
+          if (image) {
+            for (let k = 0; k < 15; k++) {
+              const st = await c.get(`/${encodeURIComponent(box.id)}?fields=status,error_message`);
+              if (st?.status === "FINISHED") break;
+              if (st?.status === "ERROR" || st?.status === "EXPIRED") throw new SocialError(`Threads 抓不到圖或圖的格式不對${st?.error_message ? `：${String(st.error_message).slice(0, 100)}` : ""}`);
+              await wait(2000);
+            }
+          }
           const r = await c.post(`/${uid}/threads_publish`, { creation_id: box.id });
           if (typeof r?.id !== "string") throw new SocialError("Threads 沒有回貼文編號");
           ids.push(r.id);

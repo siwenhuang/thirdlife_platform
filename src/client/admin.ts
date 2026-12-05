@@ -16,7 +16,7 @@ async function load() {
 function tabs() {
   const groups: [string, string[][]][] = [
     ["", [["dash", "儀表板"]]],
-    ["營運", [["accounts", "帳號"], ["forum", "討論區"]]],
+    ["營運", [["grants", "遊戲開通"], ["accounts", "帳號"], ["forum", "討論區"]]],
     ["內容", [["novel", "原著小說"]]],
   ];
   return `<nav class="anav" aria-label="後台分頁">${groups.map(([g, items]) => `${g ? `<div class="anav-g">${g}</div>` : ""}${items.map(([k, v]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${v}</button>`).join("")}`).join("")}</nav>`;
@@ -113,6 +113,30 @@ function forumTab(): string {
   <button class="btn" data-op="pin">置頂</button> <button class="btn" data-op="unpin">取消置頂</button> <button class="btn" data-op="lock">鎖定</button> <button class="btn" data-op="unlock">解鎖</button> <button class="btn" data-op="delete">刪除整篇</button></form>`;
 }
 
+const GSTATUS: Record<string, string> = { pending: "待放行", granted: "已開通", failed: "失敗" };
+function grantsTab(): string {
+  const names = new Map<string, string>(data.worlds.map((w: any) => [w.id, w.name]));
+  const byUid = new Map<string, any[]>();
+  for (const r of data.gameRequests) byUid.set(r.uid, [...(byUid.get(r.uid) ?? []), r]);
+  const accts = new Map<string, any>(data.accounts.map((a: any) => [a.uid, a]));
+  const rows = [...byUid.entries()]
+    .map(([uid, rs]) => ({ a: accts.get(uid), rs }))
+    .filter((x) => x.a)
+    .sort((x, y) => Number(y.rs.some((r) => r.status !== "granted")) - Number(x.rs.some((r) => r.status !== "granted")) || y.a.createdAt - x.a.createdAt);
+  const open = rows.filter((x) => x.rs.some((r) => r.status !== "granted"));
+  const tr = rows
+    .map(({ a, rs }) => {
+      const todo = rs.some((r) => r.status !== "granted");
+      return `<tr><td>${todo ? `<input type="checkbox" class="gsel" value="${esc(a.uid)}">` : ""}</td><td>${esc(a.nickname)}</td><td class="note">${esc(a.email)}</td><td class="note">${fmt(a.createdAt)}</td>
+      <td>${rs.map((r) => `<span class="chip" title="${esc(r.note)}">${esc(names.get(r.game) ?? r.game)}・${GSTATUS[r.status]}${r.status === "failed" ? `：${esc(r.note)}` : ""}</span>`).join("")}</td>
+      <td>${todo ? `<button class="btn primary" data-grant="${esc(a.uid)}">一次放行</button>` : ""}</td></tr>`;
+    })
+    .join("");
+  return `<div class="box"><p>玩家註冊時順便勾選想玩的遊戲，這裡一次放行：平台會逐一呼叫各遊戲的開通 API。失敗的（遊戲沒回應、金鑰不對）會留著，修好後再按一次。</p>
+  <button class="btn primary" id="grant-all"${open.length ? "" : " disabled"}>全部放行（${open.length} 人）</button> <button class="btn" id="grant-sel">放行勾選的</button></div>
+  <div class="tblw"><table class="tbl"><tr><th></th><th>暱稱</th><th>Email</th><th>註冊</th><th>申請的遊戲</th><th></th></tr>${tr || '<tr><td colspan="6" class="note">還沒有人申請遊戲權限。</td></tr>'}</table></div>`;
+}
+
 function accountsTab(): string {
   const q = accQ.trim().toLowerCase();
   const rows = data.accounts
@@ -125,7 +149,7 @@ function accountsTab(): string {
 }
 
 function render() {
-  root.innerHTML = `<div class="alayout">${tabs()}<div class="amain"><p class="ok" id="msg"></p><p class="err" id="err"></p>${tab === "dash" ? dashTab() : tab === "novel" ? novelTab() : tab === "forum" ? forumTab() : accountsTab()}</div></div>`;
+  root.innerHTML = `<div class="alayout">${tabs()}<div class="amain"><p class="ok" id="msg"></p><p class="err" id="err"></p>${tab === "dash" ? dashTab() : tab === "grants" ? grantsTab() : tab === "novel" ? novelTab() : tab === "forum" ? forumTab() : accountsTab()}</div></div>`;
   const q = root.querySelector<HTMLInputElement>("#acc-q");
   q?.addEventListener("input", () => {
     accQ = q.value;
@@ -207,6 +231,27 @@ root.addEventListener("click", (e) => {
     const reason = days.trim() === "0" ? "" : prompt("原因（玩家看得到）") ?? "";
     if (days.trim() === "0") return void act(() => api("/api/admin/unmute", { uid: b.dataset.mute }), "已解除禁言");
     return void act(() => api("/api/admin/mute", { uid: b.dataset.mute, days: days.trim() ? Number(days) : null, reason }), "已禁言");
+  }
+  const grantMany = (uids: string[]) =>
+    void act(async () => {
+      let ok = 0;
+      const bad: string[] = [];
+      for (const uid of uids) {
+        const r = await api("/api/admin/grant", { uid });
+        for (const x of r.results) x.ok ? ok++ : bad.push(`${x.game}：${x.reason}`);
+      }
+      setTimeout(() => (document.getElementById("msg")!.textContent = `開通 ${ok} 筆${bad.length ? `，失敗 ${bad.length} 筆（${bad.slice(0, 3).join("；")}）` : ""}`));
+    }, "放行完成");
+  if (b.dataset.grant) return grantMany([b.dataset.grant]);
+  if (b.id === "grant-all") {
+    const uids = (data.accounts as any[]).filter((a) => data.gameRequests.some((r: any) => r.uid === a.uid && r.status !== "granted")).map((a) => a.uid);
+    if (uids.length && confirm(`放行 ${uids.length} 人？`)) grantMany(uids);
+    return;
+  }
+  if (b.id === "grant-sel") {
+    const uids = Array.from(root.querySelectorAll<HTMLInputElement>(".gsel:checked")).map((x) => x.value);
+    if (uids.length) grantMany(uids);
+    return;
   }
   if (b.dataset.import) {
     return void act(async () => {

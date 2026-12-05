@@ -72,6 +72,17 @@ export interface Chapter {
 }
 export type ChapterMeta = Omit<Chapter, "body">;
 
+/** 註冊時順便申請的遊戲權限。status：pending 待放行、granted 已開通、failed 放行時遊戲回錯（note 是原因，可再放行一次）。 */
+export interface GameRequest {
+  uid: string;
+  game: string;
+  status: "pending" | "granted" | "failed";
+  note: string;
+  requestedAt: number;
+  decidedAt: number | null;
+  decidedBy: string;
+}
+
 type Q = Pick<pg.Pool, "query">;
 const ms = (v: unknown) => (v == null ? null : new Date(v as string).getTime());
 const n = (v: unknown) => Number(v);
@@ -121,6 +132,7 @@ export function createStore(db: Q) {
         `create table if not exists tl_mutes (uid text primary key, until timestamptz, reason text not null default '', muted_by text not null default '', created_at timestamptz not null)`,
         `create table if not exists tl_works (id bigserial primary key, slug text not null unique, title text not null, author text not null default '席溫', intro text not null default '', sort integer not null default 0, published boolean not null default false)`,
         `create table if not exists tl_chapters (id bigserial primary key, work_id bigint not null, no integer not null, title text not null, body text not null, published boolean not null default false, created_at timestamptz not null, updated_at timestamptz not null)`,
+        `create table if not exists tl_game_requests (uid text not null, game text not null, status text not null default 'pending', note text not null default '', requested_at timestamptz not null, decided_at timestamptz, decided_by text not null default '', primary key (uid, game))`,
         `create unique index if not exists tl_chapters_no on tl_chapters (work_id, no)`,
       ];
       for (const s of sql) await db.query(s);
@@ -189,6 +201,21 @@ export function createStore(db: Q) {
     async accounts(limit = 200): Promise<Account[]> {
       const { rows } = await db.query(`select * from tl_accounts order by created_at desc limit $1`, [limit]);
       return rows.map(toAccount);
+    },
+
+    // ── 遊戲權限申請 ──
+    /** 申請遊戲權限；已經開通或已經在排隊的不動，放行失敗的重新排隊。 */
+    async requestGames(uid: string, games: string[], now: number): Promise<void> {
+      for (const g of games) {
+        await db.query(`insert into tl_game_requests (uid, game, requested_at) values ($1, $2, $3) on conflict (uid, game) do update set status = 'pending', note = '' where tl_game_requests.status = 'failed'`, [uid, g, new Date(now)]);
+      }
+    },
+    async gameRequests(uid?: string): Promise<GameRequest[]> {
+      const { rows } = uid ? await db.query(`select * from tl_game_requests where uid = $1 order by requested_at`, [uid]) : await db.query(`select * from tl_game_requests order by requested_at`);
+      return rows.map((r: any) => ({ uid: r.uid, game: r.game, status: r.status, note: r.note, requestedAt: ms(r.requested_at)!, decidedAt: ms(r.decided_at), decidedBy: r.decided_by }));
+    },
+    async setGameRequest(uid: string, game: string, status: GameRequest["status"], note: string, by: string, now: number): Promise<void> {
+      await db.query(`update tl_game_requests set status = $3, note = $4, decided_by = $5, decided_at = $6 where uid = $1 and game = $2`, [uid, game, status, note, by, new Date(now)]);
     },
 
     // ── 討論區 ──

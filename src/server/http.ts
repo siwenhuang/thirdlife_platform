@@ -7,6 +7,7 @@ import type { AuthResult } from "./auth.ts";
 import type { LoreEntry } from "./lore.ts";
 import { gamesIndex } from "./games/index-page.ts";
 import { tabletopHtml } from "./games/tabletop-pages.ts";
+import { httpGranter, type Granter, type World } from "./worlds.ts";
 import { page as pageWrap } from "./pages.ts";
 import * as P from "./pages.ts";
 import { BODY_MAX, DUP_WINDOW_MS, TITLE_MAX, checkNickname, checkText, floodCheck, muted, parseChapter } from "./rules.ts";
@@ -22,6 +23,9 @@ export interface Deps {
   lore: LoreEntry[];
   /** 可以跨網域讀帳號層 API 的來源（各世界官網）。 */
   corsOrigins: RegExp;
+  /** 開放申請的遊戲，與放行時呼叫遊戲開通 API 的函式（測試可換掉）。 */
+  worlds?: World[];
+  grant?: Granter;
   now?: () => number;
 }
 
@@ -49,6 +53,10 @@ const THREADS_PER_PAGE = 30;
 export function createHandler(d: Deps) {
   const now = d.now ?? (() => Date.now());
   const s = d.store;
+  const worlds = d.worlds ?? [];
+  const grant = d.grant ?? httpGranter;
+  /** 只留下開放中的遊戲代號、去重。 */
+  const cleanGames = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : []).map(String))].filter((g) => worlds.some((w) => w.id === g));
 
   async function readJson(req: IncomingMessage): Promise<any> {
     const chunks: Buffer[] = [];
@@ -132,10 +140,27 @@ export function createHandler(d: Deps) {
       if (!nick.ok) throw new HttpError(400, nick.reason);
       if (await s.nicknameTaken(nick.value, w.uid)) throw new HttpError(409, "這個暱稱已經有人用了");
       const a = await s.account(w.uid);
-      if (!a) return json(res, 200, { account: await s.createAccount(w.uid, w.email, nick.value, now()) });
+      const games = cleanGames(b.games);
+      if (!a) {
+        const created = await s.createAccount(w.uid, w.email, nick.value, now());
+        await s.requestGames(w.uid, games, now());
+        return json(res, 200, { account: created });
+      }
       if (a.banned) throw new HttpError(403, "帳號已停用");
       await s.updateAccount(w.uid, { nickname: nick.value });
       return json(res, 200, { account: await s.account(w.uid) });
+    }
+    // 遊戲權限：列出開放的遊戲與自己的申請；已註冊的人之後再補申請
+    if (path === "/api/me/games" && m === "GET") {
+      const w = await who(req);
+      return json(res, 200, { worlds: worlds.map((x) => ({ id: x.id, name: x.name })), requests: await s.gameRequests(w.uid) });
+    }
+    if (path === "/api/me/games" && m === "POST") {
+      const a = await member(req);
+      const games = cleanGames((await readJson(req)).games);
+      if (!games.length) throw new HttpError(400, "請選擇要申請的遊戲");
+      await s.requestGames(a.uid, games, now());
+      return json(res, 200, { requests: await s.gameRequests(a.uid) });
     }
     // 給各世界官網與遊戲拉帳號層資料（核心 platform/CONCEPT.md：平台只記錄帳號層）
     if (path === "/api/v1/account") {
@@ -251,6 +276,8 @@ export function createHandler(d: Deps) {
           boards: await s.boards(true),
           works: await Promise.all(works.map(async (w) => ({ ...w, chapters: await s.chapters(w.id, true) }))),
           posts: await s.recentPosts(60),
+          worlds: worlds.map((x) => ({ id: x.id, name: x.name })),
+          gameRequests: await s.gameRequests(),
         });
       }
       if (op === "chapter") {
@@ -290,6 +317,22 @@ export function createHandler(d: Deps) {
     if (op === "unmute") {
       await s.unmute(String(b.uid));
       return json(res, 200, { ok: true });
+    }
+    // 一次放行：把這個人所有待放行（或上次失敗）的遊戲申請，逐一呼叫遊戲的開通 API
+    if (op === "grant") {
+      const a = await s.account(String(b.uid));
+      if (!a) throw new HttpError(404, "找不到這個帳號");
+      if (a.banned) throw new HttpError(400, "這個帳號已停用");
+      const want = Array.isArray(b.games) ? cleanGames(b.games) : null;
+      const todo = (await s.gameRequests(a.uid)).filter((r) => r.status !== "granted" && (!want || want.includes(r.game)));
+      const results: { game: string; ok: boolean; reason?: string }[] = [];
+      for (const r of todo) {
+        const w = worlds.find((x) => x.id === r.game);
+        const out = w ? await grant(w, { uid: a.uid, email: a.email, nickname: a.nickname }) : ({ ok: false, reason: "這個遊戲已經不開放申請" } as const);
+        await s.setGameRequest(a.uid, r.game, out.ok ? "granted" : "failed", out.ok ? "" : out.reason, by, now());
+        results.push({ game: r.game, ok: out.ok, ...(out.ok ? {} : { reason: out.reason }) });
+      }
+      return json(res, 200, { results });
     }
     if (op === "import-guanzhu") return json(res, 200, await s.importGuanzhu(now()));
     if (op === "ban") {

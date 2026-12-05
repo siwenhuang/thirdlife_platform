@@ -7,8 +7,9 @@ import { createAuth } from "./auth.ts";
 import { createHandler } from "./http.ts";
 import { checkNickname, parseChapter, floodCheck, POSTS_PER_DAY } from "./rules.ts";
 import { renderMd } from "./md.ts";
+import type { Granter } from "./worlds.ts";
 
-async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexistent") {
+async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexistent", grant?: Granter) {
   const { Pool } = newDb().adapters.createPg();
   const store = createStore(new Pool() as any);
   await store.init();
@@ -22,6 +23,8 @@ async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexist
     homeHtml: "<main>home</main>",
     lore: [{ slug: "world", title: "世界", summary: "s", order: 1, body: "## 規矩\n\n一行。\n第二行。" }],
     corsOrigins: /^https:\/\/([a-z0-9-]+\.)?thirdlifegame\.app$/,
+    worlds: [{ id: "guanzhu", name: "我是館主", origin: "https://g.example", key: "k" }],
+    grant,
     now,
   });
   const server: Server = createServer((q, r) => void handle(q, r));
@@ -200,5 +203,37 @@ test("小遊戲：清單、一頁江湖中英文頁、PDF 下載", async () => {
     assert.equal((await call("/assets/tabletop/none.pdf")).status, 404, "沒有的檔案");
   } finally {
     close();
+  }
+});
+
+test("註冊時申請遊戲權限，後台一次放行（呼叫遊戲 API，失敗可重試）", async () => {
+  const calls: string[] = [];
+  let fail = true;
+  const t = await boot(undefined, undefined, async (w, who) => {
+    calls.push(`${w.id}:${who.uid}:${who.nickname}`);
+    return fail ? { ok: false, reason: "遊戲沒回應" } : { ok: true };
+  });
+  try {
+    let r = await t.call("/api/me", { as: "amy", body: { nickname: "阿美", games: ["guanzhu", "nope"] } });
+    assert.equal(r.status, 200);
+    const amy = r.data.account.uid;
+    r = await t.call("/api/me/games", { as: "amy" });
+    assert.deepEqual(r.data.requests.map((x: any) => [x.game, x.status]), [["guanzhu", "pending"]]);
+    await t.call("/api/me", { as: "bob", body: { nickname: "阿伯" } }); // 沒勾
+    assert.equal((await t.call("/api/me/games", { as: "bob", body: { games: [] } })).status, 400);
+    assert.equal((await t.call("/api/admin/grant", { as: "amy", body: { uid: amy } })).status, 403);
+    r = await t.call("/api/admin/grant", { as: "boss", body: { uid: amy } });
+    assert.deepEqual(r.data.results, [{ game: "guanzhu", ok: false, reason: "遊戲沒回應" }]);
+    assert.equal((await t.call("/api/admin/overview", { as: "boss" })).data.gameRequests[0].status, "failed");
+    fail = false;
+    r = await t.call("/api/admin/grant", { as: "boss", body: { uid: amy } });
+    assert.equal(r.data.results[0].ok, true);
+    r = await t.call("/api/admin/grant", { as: "boss", body: { uid: amy } }); // 已開通不重複呼叫
+    assert.deepEqual(r.data.results, []);
+    assert.deepEqual(calls, [`guanzhu:${amy}:阿美`, `guanzhu:${amy}:阿美`]);
+    await t.call("/api/me/games", { as: "bob", body: { games: ["guanzhu"] } }); // 之後補申請
+    assert.equal((await t.store.gameRequests()).filter((x) => x.status === "pending").length, 1);
+  } finally {
+    t.close();
   }
 });

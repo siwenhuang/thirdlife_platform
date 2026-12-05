@@ -32,9 +32,13 @@ export function layout(cfg: SiteConfig, o: LayoutOpts, main: string): string {
   const full = o.title === "第三人生" ? "第三人生｜你只有一個角色" : `${o.title}｜第三人生`;
   const desc = o.desc ?? "第三人生：一個帳號、一個角色。帶著他到不同的世界，活下一段人生。";
   const og = o.ogImage ?? `${cfg.origin}/assets/promo/og.png`;
-  const ga = cfg.gaId
-    ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${esc(cfg.gaId)}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${esc(cfg.gaId)}');</script>`
-    : "";
+  // GA_ID 可以是 GA4 評估 ID（G-）或 Google 代碼／代碼管理工具的容器 ID（GTM-）
+  const gid = esc(cfg.gaId);
+  const ga = !cfg.gaId
+    ? ""
+    : cfg.gaId.startsWith("GTM-")
+      ? `<script async src="https://www.googletagmanager.com/gtm.js?id=${gid}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());</script>`
+      : `<script async src="https://www.googletagmanager.com/gtag/js?id=${gid}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${gid}');</script>`;
   const nav = [
     ["/lore", "設定集"],
     ["/novel", "原著小說"],

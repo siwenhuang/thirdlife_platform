@@ -15,7 +15,7 @@ FIREBASE_API_KEY=AIzaSyDM_4oMWA3Gho9cbRoM_vmC8yJZOi1u0-4 # 公開的設定值，
 
 ADMIN_EMAILS="${ADMIN_EMAILS:-siwen0205@gmail.com}" # 後台帳號
 
-SECRETS="DATABASE_URL=mkt-db:latest"
+SECRETS="DATABASE_URL=mkt-db:latest" # 環境變數用 | 分隔（Email 裡有 @，不能拿 @ 當分隔）
 if gcloud secrets describe thirdlife-novel --project "$PROJECT" >/dev/null 2>&1; then
   SECRETS="$SECRETS,NOVEL_API_KEY=thirdlife-novel:latest"
 fi
@@ -25,4 +25,4 @@ gcloud run deploy "$SERVICE" --source . \
   --service-account "$SA" \
   --add-cloudsql-instances "$SQL" \
   --set-secrets "$SECRETS" \
-  --set-env-vars "^@^FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}@FIREBASE_API_KEY=${FIREBASE_API_KEY}@ADMIN_EMAILS=${ADMIN_EMAILS}@SITE_ORIGIN=https://thirdlifegame.app@GA_ID=${GA_ID:-}"
+  --set-env-vars "^|^FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}|FIREBASE_API_KEY=${FIREBASE_API_KEY}|ADMIN_EMAILS=${ADMIN_EMAILS}|SITE_ORIGIN=https://thirdlifegame.app|GA_ID=${GA_ID:-}"

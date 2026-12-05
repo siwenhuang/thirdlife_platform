@@ -119,6 +119,23 @@ test("Threads：帶圖時第一則是圖片貼文，等好才發布，第二則�
   assert.equal(boxes[1].body!.get("reply_to_id"), "m_box1");
 });
 
+test("Threads：回覆太快回 24 會重試；replyTo 讓第一則接在舊串文下面", async () => {
+  let n = 0;
+  let early = 2;
+  const { f, calls } = fakeFetch((url, body) => {
+    if (url.endsWith("/threads")) return body?.get("reply_to_id") && early-- > 0 ? { error: { code: 24, message: "The requested resource does not exist" } } : { id: `box${++n}` };
+    if (url.endsWith("/threads_publish")) return { id: `m_${body!.get("creation_id")}` };
+    return {};
+  });
+  const th = createThreads({ userId: "u1", token: "T", fetch: f, wait: async () => {} });
+  const r = await th.publish(["b", "c"], "https://link", null, "old1");
+  assert.deepEqual(r.ids, ["m_box1", "m_box2"]);
+  assert.equal(r.error, null);
+  const ok = calls.filter((c) => c.url.endsWith("/threads") && c.body!.get("text") === "b");
+  assert.equal(ok.at(-1)!.body!.get("reply_to_id"), "old1");
+  assert.equal(ok.at(-1)!.body!.get("link_attachment"), null);
+});
+
 test("Threads：圖抓不到就報錯", async () => {
   const { f } = fakeFetch((url) => (url.endsWith("/threads") ? { id: "b" } : url.includes("fields=status") ? { status: "ERROR", error_message: "bad" } : {}));
   const th = createThreads({ userId: "u1", token: "T", fetch: f, wait: async () => {} });

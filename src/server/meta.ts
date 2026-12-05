@@ -5,7 +5,11 @@
 const GRAPH = "https://graph.facebook.com/v26.0";
 const THREADS = "https://graph.threads.net/v1.0";
 
-export class SocialError extends Error {}
+export class SocialError extends Error {
+  constructor(message: string, readonly code?: number) {
+    super(message);
+  }
+}
 export interface Published {
   id: string;
   url: string | null;
@@ -21,9 +25,10 @@ const form = (o: Record<string, string | undefined>) => {
 function client(base: string, token: string, f: Fetch, who: string) {
   const fail = (e: { message?: string; code?: number } | undefined, status: number) => {
     const code = e?.code;
-    if (code === 190) return new SocialError(`${who} 權杖失效或過期，要重新拿一次（platform/SOCIAL.md）`);
-    if (code === 10 || code === 200 || (code !== undefined && code >= 200 && code < 300)) return new SocialError(`${who} 說權限不夠（platform/SOCIAL.md 列了要開的權限）`);
-    return new SocialError(`${who} 回應錯誤（${code ?? status}）：${String(e?.message ?? "沒有說明").slice(0, 200)}`);
+    const why = String(e?.message ?? "沒有說明").slice(0, 200);
+    if (code === 190) return new SocialError(`${who} 權杖失效或過期，要重新拿一次（platform/SOCIAL.md）`, code);
+    if (code === 10 || code === 200 || (code !== undefined && code >= 200 && code < 300)) return new SocialError(`${who} 說權限不夠（${code}）：${why}（platform/SOCIAL.md 列了要開的權限）`, code);
+    return new SocialError(`${who} 回應錯誤（${code ?? status}）：${why}`, code);
   };
   const call = async (path: string, init: { method: "GET" | "POST"; body?: URLSearchParams }) => {
     let res: Response;
@@ -68,6 +73,7 @@ export function createFbPage(cfg: { pageId: string; token: string; fetch?: Fetch
 /**
  * Threads：一則一則發，第二則起回覆上一則（長文拆成串）。每則先建容器再發布。
  * 中途失敗時，已經發出去的照樣回傳（done），錯誤放在 error。
+ * replyTo：第一則回覆一則已經發出去的串文（補發中途失敗的後半段時用）。
  * 帶圖時第一則發成圖片貼文（圖片貼文不能有附加連結，連結要寫在文字裡），要等 Threads 抓好圖才能發布。
  */
 export function createThreads(cfg: { userId: string; token: string; fetch?: Fetch; wait?: (ms: number) => Promise<void> }) {
@@ -75,16 +81,27 @@ export function createThreads(cfg: { userId: string; token: string; fetch?: Fetc
   const wait = cfg.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const uid = encodeURIComponent(cfg.userId);
   return {
-    async publish(parts: string[], link: string | null, imageUrl: string | null = null): Promise<Published & { ids: string[]; error: string | null }> {
+    async publish(parts: string[], link: string | null, imageUrl: string | null = null, replyTo: string | null = null): Promise<Published & { ids: string[]; error: string | null }> {
       const ids: string[] = [];
       let error: string | null = null;
       try {
         for (const [i, text] of parts.entries()) {
           const image = i === 0 && imageUrl;
-          const box = await c.post(
-            `/${uid}/threads`,
-            image ? { media_type: "IMAGE", image_url: imageUrl!, text } : { media_type: "TEXT", text, reply_to_id: ids[i - 1], link_attachment: i === 0 && link ? link : undefined },
-          );
+          const parent = i === 0 ? replyTo ?? undefined : ids[i - 1];
+          const body = image
+            ? { media_type: "IMAGE", image_url: imageUrl!, text, reply_to_id: parent }
+            : { media_type: "TEXT", text, reply_to_id: parent, link_attachment: i === 0 && link && !parent ? link : undefined };
+          // 剛發布的串文要過幾秒才能被回覆（太快會回 24「resource does not exist」），重試幾次
+          let box: any;
+          for (let k = 0; ; k++) {
+            try {
+              box = await c.post(`/${uid}/threads`, body);
+              break;
+            } catch (e) {
+              if (!(e instanceof SocialError && e.code === 24 && parent && k < 5)) throw e;
+              await wait(3000);
+            }
+          }
           if (typeof box?.id !== "string") throw new SocialError("Threads 沒有回容器編號");
           if (image) {
             for (let k = 0; k < 15; k++) {

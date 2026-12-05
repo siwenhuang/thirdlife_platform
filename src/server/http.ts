@@ -232,7 +232,7 @@ export function createHandler(d: Deps) {
     try {
       let r: { id: string; url: string | null; error?: string | null };
       if (channel === "fb") r = await d.publishers!.fb!.publish(message, link, mode === "draft", imageUrl);
-      else if (channel === "threads") r = await d.publishers!.threads!.publish(parts, link, imageUrl);
+      else if (channel === "threads") r = await d.publishers!.threads!.publish(parts, link, imageUrl, typeof b.replyTo === "string" && /^\d+$/.test(b.replyTo) ? b.replyTo : null);
       else r = await d.publishers!.ig!.publish(imageUrl!, message);
       const status = r.error ? "partial" : mode === "draft" ? "draft" : "published";
       const item = await s.addSocial({ ...base, extId: r.id, url: r.url, status, error: r.error ?? "" }, now());

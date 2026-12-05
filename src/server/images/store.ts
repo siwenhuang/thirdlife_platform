@@ -80,6 +80,26 @@ export interface ImgStyle {
   updatedAt: number;
 }
 
+/** 記帳的一筆：image 產一張圖（Gemini，估計值）、review 審一組（Claude）、draft 起草（Claude）。 */
+export type LedgerKind = "image" | "review" | "draft";
+export interface LedgerRow {
+  id: number;
+  at: number;
+  project: string;
+  batchId: number | null;
+  batch: string;
+  kind: LedgerKind;
+  model: string;
+  input: number;
+  output: number;
+  images: number;
+  usd: number;
+  estimated: boolean; // true＝照價目表估的（Gemini），以 GCP 帳單為準
+  by: string;
+  note: string;
+}
+const toLedger = (r: any): LedgerRow => ({ id: n(r.id), at: ms(r.at)!, project: r.project, batchId: r.batch_id == null ? null : n(r.batch_id), batch: r.batch, kind: r.kind, model: r.model, input: n(r.input_tokens), output: n(r.output_tokens), images: n(r.images), usd: Number(r.usd), estimated: r.estimated, by: r.by_who, note: r.note });
+
 const toBatch = (r: any): ImgBatch => ({ id: n(r.id), project: r.project, name: r.name, purpose: r.purpose, spec: J(r.spec, null), review: r.review, autoPick: r.auto_pick, maxRounds: n(r.max_rounds), createdBy: r.created_by, createdAt: ms(r.created_at)!, usage: J(r.usage, {}), images: n(r.images) });
 const toJob = (r: any): ImgJob => ({ batchId: n(r.batch_id), jobId: r.job_id, name: r.name, prompt: r.prompt, aspect: r.aspect, size: r.size, n: n(r.n), refs: J(r.refs, []), firstRound: n(r.first_round), round: n(r.round), status: r.status, summary: r.summary, updatedAt: ms(r.updated_at)! });
 const toItem = (r: any): ImgItem => ({
@@ -120,6 +140,8 @@ export function createImgStore(db: Q) {
         `create table if not exists tl_img_jobs (batch_id bigint not null, job_id text not null, name text not null default '', prompt text not null, aspect text not null, size text not null, n integer not null, refs text not null default '[]', first_round integer not null default 1, round integer not null default 1, status text not null, summary text not null default '', updated_at timestamptz not null, primary key (batch_id, job_id))`,
         `create table if not exists tl_img_items (id bigserial primary key, batch_id bigint not null, job_id text not null, round integer not null, k integer not null, file text not null, prompt text not null, status text not null default 'queued', error text not null default '', attempts integer not null default 0, blob text not null default '', thumb text not null default '', mime text not null default '', bytes integer not null default 0, width integer not null default 0, height integer not null default 0, ai_score integer, ai_pass boolean, ai_note text not null default '', ai_best boolean not null default false, decision text not null default '', decision_note text not null default '', decided_by text not null default '', decided_at timestamptz, created_at timestamptz not null, done_at timestamptz)`,
         `create index if not exists tl_img_items_job on tl_img_items (batch_id, job_id, round)`,
+        `create table if not exists tl_img_ledger (id bigserial primary key, at timestamptz not null, project text not null, batch_id bigint, batch text not null default '', kind text not null, model text not null, input_tokens integer not null default 0, output_tokens integer not null default 0, images integer not null default 0, usd double precision not null default 0, estimated boolean not null default false, by_who text not null default '', note text not null default '')`,
+        `create index if not exists tl_img_ledger_at on tl_img_ledger (at)`,
         `create table if not exists tl_img_styles (project text primary key, guide text not null default '', defaults text not null default '{}', updated_at timestamptz not null)`,
       ];
       for (const s of sql) await db.query(s);
@@ -210,6 +232,17 @@ export function createImgStore(db: Q) {
     },
     async decide(id: number, decision: Decision, note: string, by: string, now: number): Promise<void> {
       await db.query(`update tl_img_items set decision = $2, decision_note = $3, decided_by = $4, decided_at = $5 where id = $1`, [id, decision, note.slice(0, 300), decision ? by : "", decision ? new Date(now) : null]);
+    },
+
+    async addLedger(r: Omit<LedgerRow, "id" | "at">, now: number): Promise<void> {
+      await db.query(`insert into tl_img_ledger (at, project, batch_id, batch, kind, model, input_tokens, output_tokens, images, usd, estimated, by_who, note) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`, [new Date(now), r.project, r.batchId, r.batch, r.kind, r.model, Math.round(r.input), Math.round(r.output), r.images, Math.round(r.usd * 1e6) / 1e6, r.estimated, r.by, r.note.slice(0, 300)]);
+    },
+    /** [from, to) 之間的帳，舊的在前。 */
+    async ledger(from: number, to: number, project = ""): Promise<LedgerRow[]> {
+      const { rows } = project
+        ? await db.query(`select * from tl_img_ledger where at >= $1 and at < $2 and project = $3 order by at, id`, [new Date(from), new Date(to), project])
+        : await db.query(`select * from tl_img_ledger where at >= $1 and at < $2 order by at, id`, [new Date(from), new Date(to)]);
+      return rows.map(toLedger);
     },
 
     async style(project: string): Promise<ImgStyle | null> {

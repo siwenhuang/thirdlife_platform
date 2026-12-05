@@ -139,9 +139,14 @@ export function oidcVerifier(o: { audience: string; serviceAccount: string }) {
 
 // ── 產圖：Vertex AI 的 Gemini 圖片模型 ──
 export class GenError extends Error {
-  constructor(message: string, public transient: boolean) {
+  constructor(message: string, public transient: boolean, public usage?: GenUsage) {
     super(message);
   }
+}
+/** Vertex AI 回的 token 數（usageMetadata）：input 是 prompt 加參考圖，output 是產出的圖與文字。 */
+export interface GenUsage {
+  input: number;
+  output: number;
 }
 export interface GenRequest {
   prompt: string;
@@ -153,6 +158,7 @@ export interface GenResult {
   data: Buffer;
   mime: string;
   text: string;
+  usage?: GenUsage;
 }
 export interface Generator {
   model: string;
@@ -179,15 +185,17 @@ export function geminiGenerator(o: { project: string; location: string; model: s
         const msg = `Vertex AI 回應錯誤（${r.status}）：${String(j?.error?.message ?? "").slice(0, 300)}`;
         throw new GenError(msg, r.status === 429 || r.status >= 500);
       }
+      const um = j?.usageMetadata;
+      const usage: GenUsage | undefined = um ? { input: Number(um.promptTokenCount ?? 0), output: Number(um.candidatesTokenCount ?? 0) + Number(um.thoughtsTokenCount ?? 0) } : undefined;
       const cand = j?.candidates?.[0];
       const out = (cand?.content?.parts ?? []) as any[];
       const img = out.find((p) => p.inlineData?.data);
       const text = out.filter((p) => typeof p.text === "string").map((p) => p.text).join("\n").slice(0, 2000);
       if (!img) {
         const why = cand?.finishReason || j?.promptFeedback?.blockReason || "沒有回圖";
-        throw new GenError(`Gemini 沒有產出圖片（${why}）${text ? `：${text.slice(0, 200)}` : ""}`, false);
+        throw new GenError(`Gemini 沒有產出圖片（${why}）${text ? `：${text.slice(0, 200)}` : ""}`, false, usage);
       }
-      return { data: Buffer.from(img.inlineData.data, "base64"), mime: img.inlineData.mimeType || "image/png", text };
+      return { data: Buffer.from(img.inlineData.data, "base64"), mime: img.inlineData.mimeType || "image/png", text, usage };
     },
   };
 }

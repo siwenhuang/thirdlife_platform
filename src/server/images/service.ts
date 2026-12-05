@@ -2,10 +2,10 @@
 // 一組（job）的這一輪都產完 → Claude 審圖、挑首選 → 批次設了 autoPick 就直接選用；全部不合格就改寫 prompt 重產（有上限）。
 // 人（後台）和 AI 代理都可以選圖、重產；選圖紀錄照 ai-image-studio 的 decisions.json 格式匯出。核心 platform/IMAGE_GEN.md。
 import sharp from "sharp";
-import type { Blobs, Generator, ImgTask, Queue } from "./gcp.ts";
+import type { Blobs, GenUsage, Generator, ImgTask, Queue } from "./gcp.ts";
 import { GenError } from "./gcp.ts";
 import { ClaudeError, type Claude } from "./claude.ts";
-import type { Decision, ImgBatch, ImgItem, ImgJob, ImgStore } from "./store.ts";
+import type { Decision, ImgBatch, ImgItem, ImgJob, ImgStore, LedgerRow } from "./store.ts";
 import { ASPECTS, BATCH, MAX_N, PROJECT, SIZES, SpecError, cleanRef, itemFile, mimeOf, outBlob, parseSpec, refBlob, thumbBlob } from "./spec.ts";
 
 export class ImgError extends Error {
@@ -20,6 +20,42 @@ const GEN_ATTEMPTS = 3;
 const REVIEW_ATTEMPTS = 3;
 const REF_MAX = 8_000_000;
 
+/**
+ * Gemini 的估價（美元）：input 是每百萬輸入 token（prompt 與參考圖），image 是每張產出的圖照尺寸。
+ * 預設照 Google 2026-12 的價目（輸出圖每百萬 token 60 美元：1K 約 1120 token ≈ 0.067）。可以用環境變數 IMG_GEMINI_PRICE（JSON）改。
+ * 只是估計，實際以 GCP 帳單為準。
+ */
+export interface GeminiPrice {
+  input: number;
+  image: Record<string, number>;
+}
+export const GEMINI_PRICE: GeminiPrice = { input: 0.5, image: { "1K": 0.067, "2K": 0.101, "4K": 0.15 } };
+export function parseGeminiPrice(v: string | undefined): GeminiPrice {
+  if (!v) return GEMINI_PRICE;
+  try {
+    const j = JSON.parse(v);
+    const input = Number.isFinite(Number(j.input)) ? Number(j.input) : GEMINI_PRICE.input;
+    const image = { ...GEMINI_PRICE.image };
+    for (const [k, x] of Object.entries(j.image ?? {})) if (Number.isFinite(Number(x))) image[k] = Number(x);
+    return { input, image };
+  } catch {
+    console.warn("IMG_GEMINI_PRICE 不是 JSON，用預設價目");
+    return GEMINI_PRICE;
+  }
+}
+export const geminiCost = (p: GeminiPrice, size: string, images: number, u?: GenUsage) => images * (p.image[size] ?? p.image["1K"] ?? 0) + ((u?.input ?? 0) * p.input) / 1e6;
+
+/** 台灣時間的月份：YYYY-MM → [起, 迄)（毫秒）。 */
+const TZ = 8 * 3600_000;
+export function monthRange(month: string): [number, number] {
+  const m = /^(\d{4})-(\d{2})$/.exec(month);
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) throw new ImgError(400, "月份要寫 YYYY-MM");
+  return [Date.UTC(Number(m[1]), Number(m[2]) - 1, 1) - TZ, Date.UTC(Number(m[1]), Number(m[2]), 1) - TZ];
+}
+export const taipeiMonth = (t: number) => new Date(t + TZ).toISOString().slice(0, 7);
+const taipeiDay = (t: number) => new Date(t + TZ).toISOString().slice(0, 10);
+const r4 = (x: number) => Math.round(x * 10000) / 10000;
+
 export interface ImagesDeps {
   store: ImgStore;
   blobs: Blobs;
@@ -27,6 +63,7 @@ export interface ImagesDeps {
   claude: Claude | null; // 沒設 ANTHROPIC_API_KEY 時是 null：不審圖、不起草
   queue: Queue;
   now?: () => number;
+  prices?: GeminiPrice;
 }
 
 async function thumb(data: Buffer): Promise<{ webp: Buffer; width: number; height: number }> {
@@ -41,6 +78,11 @@ const preview = (data: Buffer, size = 1024) => sharp(data).resize(size, size, { 
 export function createImages(d: ImagesDeps) {
   const s = d.store;
   const now = d.now ?? (() => Date.now());
+  const prices = d.prices ?? GEMINI_PRICE;
+
+  async function bookImage(b: ImgBatch, j: ImgJob, it: ImgItem, images: number, u: GenUsage | undefined, note: string) {
+    await s.addLedger({ project: b.project, batchId: b.id, batch: b.name, kind: "image", model: d.gen?.model ?? "", input: u?.input ?? 0, output: u?.output ?? 0, images, usd: geminiCost(prices, j.size, images, u), estimated: true, by: b.createdBy, note: `${it.file}（${j.size}）${note}` }, now());
+  }
 
   async function mustBatch(id: unknown): Promise<ImgBatch> {
     const b = await s.batch(Number(id));
@@ -93,10 +135,13 @@ export function createImages(d: ImagesDeps) {
       await d.blobs.put(blob, out.data, out.mime);
       await d.blobs.put(tb, t.webp, "image/webp");
       await s.finishItem(it.id, { file, blob, thumb: tb, mime: out.mime, bytes: out.data.length, width: t.width, height: t.height }, now());
+      await bookImage(b, j, it, 1, out.usage, "");
     } catch (e) {
       const transient = e instanceof GenError ? e.transient : true;
       const msg = e instanceof Error ? e.message : String(e);
       if (!(e instanceof GenError)) console.error("產圖出錯", e);
+      // 沒產出圖但 Vertex AI 有算 token（例如被擋）：輸入的部分照樣記帳
+      if (e instanceof GenError && e.usage) await bookImage(b, j, it, 0, e.usage, `沒有產出：${msg.slice(0, 100)}`);
       const final = !transient || attempt + 1 >= GEN_ATTEMPTS;
       await s.failItem(it.id, msg, final, now());
       if (!final) throw new RetryLater(msg);
@@ -149,6 +194,7 @@ export function createImages(d: ImagesDeps) {
       return;
     }
     await s.addUsage(batchId, r.usage);
+    await s.addLedger({ project: b.project, batchId, batch: b.name, kind: "review", model: r.usage.model, input: r.usage.input, output: r.usage.output, images: items.length, usd: r.usage.usd, estimated: false, by: b.createdBy, note: `${jobId} 第 ${j.round} 輪` }, now());
     for (const it of items) {
       const x = r.items.find((y) => y.file === it.file);
       if (x) await s.scoreItem(it.id, { score: x.score, pass: x.pass, note: x.issues, best: x.file === r.best });
@@ -361,7 +407,7 @@ export function createImages(d: ImagesDeps) {
     },
 
     /** Claude 起草批次檔（不送出，回傳讓人或 AI 看過再送）。 */
-    async draft(b: any) {
+    async draft(b: any, by = "") {
       if (!d.claude) throw new ImgError(503, "平台還沒設定 Claude（ANTHROPIC_API_KEY）");
       const project = String(b.project ?? "");
       if (!PROJECT.test(project)) throw new ImgError(400, "專案代號不對");
@@ -379,8 +425,58 @@ export function createImages(d: ImagesDeps) {
         throw e;
       }
       const batch = typeof b.batch === "string" && BATCH.test(b.batch) ? b.batch : "";
+      await s.addLedger({ project, batchId: null, batch, kind: "draft", model: r.usage.model, input: r.usage.input, output: r.usage.output, images: 0, usd: r.usage.usd, estimated: false, by, note: brief.slice(0, 120) }, now());
       const spec = { batch, purpose: r.purpose, labels: { project }, defaults: { aspect_ratio: aspect, image_size: st?.defaults.image_size ?? "1K", n, refs: st?.defaults.refs ?? [] }, jobs: r.jobs.map((j) => ({ id: j.id, name: j.name, round: 1, prompt: j.prompt, ...(j.aspect_ratio !== aspect ? { aspect_ratio: j.aspect_ratio } : {}) })) };
       return { spec, usage: r.usage };
+    },
+
+    /** 記帳：一個月（台灣時間）的花費，依專案、模型、種類、日期加總，加上明細。 */
+    async ledger(o: { month?: string; project?: string }) {
+      const month = o.month || taipeiMonth(now());
+      const project = String(o.project ?? "");
+      if (project && !PROJECT.test(project)) throw new ImgError(400, "專案代號不對");
+      const [from, to] = monthRange(month);
+      const rows = await s.ledger(from, to, project);
+      const sum = (key: (r: LedgerRow) => string) => {
+        const m = new Map<string, { usd: number; estimatedUsd: number; images: number; input: number; output: number; entries: number }>();
+        for (const r of rows) {
+          const k = key(r);
+          const x = m.get(k) ?? { usd: 0, estimatedUsd: 0, images: 0, input: 0, output: 0, entries: 0 };
+          x.usd += r.usd;
+          if (r.estimated) x.estimatedUsd += r.usd;
+          x.images += r.kind === "image" ? r.images : 0;
+          x.input += r.input;
+          x.output += r.output;
+          x.entries++;
+          m.set(k, x);
+        }
+        return [...m.entries()].map(([k, x]) => ({ key: k, ...x, usd: r4(x.usd), estimatedUsd: r4(x.estimatedUsd) })).sort((a, b) => b.usd - a.usd);
+      };
+      const total = sum(() => "total")[0] ?? { key: "total", usd: 0, estimatedUsd: 0, images: 0, input: 0, output: 0, entries: 0 };
+      return {
+        month,
+        project,
+        total,
+        byProject: sum((r) => r.project),
+        byModel: sum((r) => r.model),
+        byKind: sum((r) => r.kind),
+        byDay: sum((r) => taipeiDay(r.at)).sort((a, b) => a.key.localeCompare(b.key)),
+        byBatch: sum((r) => (r.batch ? `${r.project}/${r.batch}` : `${r.project}/（起草）`)),
+        entries: rows,
+        prices,
+        note: "Claude 照 token 與官方價目算；Gemini 是估計值（照圖的尺寸與輸入 token），實際以 GCP 帳單為準。",
+      };
+    },
+    /** 記帳明細的 CSV（Excel 打得開：前面加 BOM）。 */
+    async ledgerCsv(o: { month?: string; project?: string }) {
+      const r = await this.ledger(o);
+      const esc = (v: unknown) => {
+        const t = String(v ?? "");
+        return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+      };
+      const head = ["時間", "專案", "批號", "種類", "模型", "輸入token", "輸出token", "張數", "美元", "估計", "誰", "說明"];
+      const lines = r.entries.map((e) => [new Date(e.at + TZ).toISOString().slice(0, 19).replace("T", " "), e.project, e.batch, e.kind, e.model, e.input, e.output, e.images, e.usd, e.estimated ? "是" : "", e.by, e.note].map(esc).join(","));
+      return { name: `img-ledger-${r.month}${r.project ? `-${r.project}` : ""}.csv`, csv: "\ufeff" + [head.join(","), ...lines].join("\r\n") + "\r\n" };
     },
   };
 }

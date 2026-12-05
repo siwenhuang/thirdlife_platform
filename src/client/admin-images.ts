@@ -1,5 +1,5 @@
 // 後台「產圖」分頁：批次列表、新批次（貼 jobs.json 或請 Claude 起草）、審圖（AI 分數與首選、選用／不要／重產）、
-// 專案風格說明與參考圖。伺服器 API 是 /api/admin/img-*，和 AI 代理同一套（核心 platform/IMAGE_GEN.md）。
+// 專案風格說明與參考圖、記帳（Gemini 估計、Claude 實算的花費）。伺服器 API 是 /api/admin/img-*，和 AI 代理同一套（核心 platform/IMAGE_GEN.md）。
 import { api, apiBlobUrl, esc } from "./session.ts";
 
 const ASPECTS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"];
@@ -7,12 +7,15 @@ const STATUS: Record<string, string> = { generating: "產圖中", reviewing: "AI
 const DEC: Record<string, string> = { approve: "已選用", reject: "不要" };
 
 let el: HTMLElement;
-let view = "list"; // list | new | styles | <批次編號>
+let view = "list"; // list | new | styles | ledger | <批次編號>
 let st: any = null; // img-status
 let batches: any[] = [];
 let one: any = null; // 正在看的那一批
 let draft = ""; // 新批次的 JSON
 let timer: number | undefined;
+let ledger: any = null; // img-ledger
+let ledgerMonth = "";
+let ledgerProject = "";
 const blobs = new Map<string, string>();
 
 const fmt = (t: number | null) => (t ? new Date(t).toLocaleString("zh-TW", { hour12: false }) : "");
@@ -45,6 +48,7 @@ async function load() {
   try {
     st = await api("/api/admin/img-status");
     if (view === "list") batches = (await api("/api/admin/img-batches")).batches;
+    else if (view === "ledger") ledger = await api(`/api/admin/img-ledger?${ledgerQuery()}`);
     else if (/^\d+$/.test(view)) one = await api(`/api/admin/img-batch?id=${view}`);
     render();
   } catch (x: any) {
@@ -57,7 +61,7 @@ async function load() {
 
 function header(): string {
   const warn = [!st.generate ? "還不能產圖（沒有設定 IMG_BUCKET）" : "", !st.claude ? "沒有設定 Claude（ANTHROPIC_API_KEY）：不會審圖、不能起草" : ""].filter(Boolean);
-  return `<div class="tbtns"><button class="btn${view === "list" ? " primary" : ""}" data-iv="list">批次</button> <button class="btn${view === "new" ? " primary" : ""}" data-iv="new">新批次</button> <button class="btn${view === "styles" ? " primary" : ""}" data-iv="styles">風格說明與參考圖</button></div>
+  return `<div class="tbtns"><button class="btn${view === "list" ? " primary" : ""}" data-iv="list">批次</button> <button class="btn${view === "new" ? " primary" : ""}" data-iv="new">新批次</button> <button class="btn${view === "styles" ? " primary" : ""}" data-iv="styles">風格說明與參考圖</button> <button class="btn${view === "ledger" ? " primary" : ""}" data-iv="ledger">記帳</button></div>
   <p class="note">產圖：${esc(st.model ?? "未設定")}　審圖：${esc(st.reviewModel ?? "未設定")}　起草：${esc(st.draftModel ?? "未設定")}</p>${warn.map((w) => `<p class="err">${esc(w)}</p>`).join("")}`;
 }
 
@@ -143,8 +147,36 @@ function jobView(j: any): string {
     <label>張數 <input name="n" type="number" min="1" max="8" value="${j.n}" style="width:60px"></label> <button class="btn"${busy ? " disabled" : ""}>用這個 prompt 重產一輪</button></form></details></section>`;
 }
 
+const ledgerQuery = () => new URLSearchParams({ ...(ledgerMonth ? { month: ledgerMonth } : {}), ...(ledgerProject ? { project: ledgerProject } : {}) }).toString();
+const usd = (x: number) => `US$${x.toFixed(x && x < 0.01 ? 4 : x < 10 ? 3 : 2)}`;
+const KIND: Record<string, string> = { image: "產圖", review: "審圖", draft: "起草" };
+
+function sumTable(title: string, rows: any[], label: (k: string) => string = (k) => k): string {
+  if (!rows.length) return "";
+  const tr = rows.map((r) => `<tr><td>${esc(label(r.key))}</td><td>${usd(r.usd)}${r.estimatedUsd ? `<span class="note">（估 ${usd(r.estimatedUsd)}）</span>` : ""}</td><td>${r.images || ""}</td><td>${r.input.toLocaleString()}</td><td>${r.output.toLocaleString()}</td><td>${r.entries}</td></tr>`).join("");
+  return `<h3>${esc(title)}</h3><table class="tbl"><tr><th></th><th>花費</th><th>產圖張數</th><th>輸入 token</th><th>輸出 token</th><th>筆數</th></tr>${tr}</table>`;
+}
+
+function ledgerView(): string {
+  const L = ledger;
+  if (!L) return "";
+  const projects = [...new Set([...(st.styles as any[]).map((s) => s.project), ...L.byProject.map((r: any) => r.key), "wulin-rpg", "wulin-guanzhu"])];
+  const t = L.total;
+  const entries = [...L.entries]
+    .reverse()
+    .slice(0, 300)
+    .map((e: any) => `<tr><td class="note">${fmt(e.at)}</td><td>${esc(e.project)}${e.batch ? ` / ${esc(e.batch)}` : ""}</td><td>${KIND[e.kind] ?? esc(e.kind)}</td><td class="note">${esc(e.model)}</td><td>${e.images || ""}</td><td>${usd(e.usd)}${e.estimated ? '<span class="note">估</span>' : ""}</td><td class="note">${esc(e.by)}</td><td class="note">${esc(e.note)}</td></tr>`)
+    .join("");
+  return `<form class="box" id="img-ledger"><label>月份 <input name="month" type="month" value="${esc(L.month)}"></label> <label>專案 <select name="project"><option value="">全部</option>${projects.map((p) => `<option${p === L.project ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label> <button class="btn">查詢</button> <button class="btn" type="button" data-csv="1">下載 CSV</button></form>
+  <div class="box"><h3>${esc(L.month)}${L.project ? `　${esc(L.project)}` : ""} 合計 ${usd(t.usd)}</h3>
+  <p>產圖 ${t.images} 張，其中 Gemini 估計 ${usd(t.estimatedUsd)}、Claude ${usd(t.usd - t.estimatedUsd)}，共 ${t.entries} 筆。</p>
+  <p class="note">${esc(L.note)}　Gemini 估價：每張 ${Object.entries(L.prices.image).map(([k, v]) => `${k} ${usd(Number(v))}`).join("、")}，輸入每百萬 token ${usd(L.prices.input)}（環境變數 IMG_GEMINI_PRICE 可以改）。</p></div>
+  ${sumTable("依專案", L.byProject)}${sumTable("依模型", L.byModel)}${sumTable("依種類", L.byKind, (k) => KIND[k] ?? k)}${sumTable("依批次", L.byBatch)}${sumTable("依日期", L.byDay)}
+  <h3>明細（新的在前${L.entries.length > 300 ? "，只列 300 筆，全部請下載 CSV" : ""}）</h3>${entries ? `<table class="tbl"><tr><th>時間</th><th>批次</th><th>種類</th><th>模型</th><th>張數</th><th>花費</th><th>誰</th><th>說明</th></tr>${entries}</table>` : '<p class="note">這個月還沒有花費。</p>'}`;
+}
+
 function render() {
-  el.innerHTML = `${header()}${view === "list" ? listView() : view === "new" ? newView() : view === "styles" ? stylesView() : batchView()}`;
+  el.innerHTML = `${header()}${view === "list" ? listView() : view === "new" ? newView() : view === "styles" ? stylesView() : view === "ledger" ? ledgerView() : batchView()}`;
   // 縮圖帶權杖下載
   el.querySelectorAll<HTMLImageElement>("img[data-src]").forEach((img) => {
     const src = img.dataset.src!;
@@ -176,12 +208,22 @@ function onClick(e: Event) {
     void apiBlobUrl(img.dataset.full!).then((u) => (w ? (w.location.href = u) : window.open(u, "_blank")));
     return;
   }
-  const b = t.closest<HTMLElement>("[data-iv],[data-pick],[data-accept],[data-decisions],[data-reload],[data-refs]");
+  const b = t.closest<HTMLElement>("[data-iv],[data-pick],[data-accept],[data-decisions],[data-reload],[data-refs],[data-csv]");
   if (t.id === "img-auto") return void act(() => api("/api/admin/img-flags", { batch: one.batch.id, autoPick: (t as HTMLInputElement).checked }), "已更新");
   if (!b) return;
   e.preventDefault();
   if (b.dataset.iv) return go(b.dataset.iv);
   if (b.dataset.reload) return void load();
+  if (b.dataset.csv)
+    return void apiBlobUrl(`/api/admin/img-ledger?${ledgerQuery()}&format=csv`).then(
+      (u) => {
+        const a = document.createElement("a");
+        a.href = u;
+        a.download = `img-ledger-${ledger?.month ?? ""}${ledgerProject ? `-${ledgerProject}` : ""}.csv`;
+        a.click();
+      },
+      (x) => say("", x.message),
+    );
   if (b.dataset.pick) {
     const [id, decision] = b.dataset.pick.split(":");
     return void act(() => api("/api/admin/img-pick", { batch: one.batch.id, picks: [{ item: Number(id), decision }] }), decision === "approve" ? "已選用" : decision ? "已標記不要" : "已清除");
@@ -208,6 +250,11 @@ function onSubmit(e: Event) {
   const f = e.target as HTMLFormElement;
   e.preventDefault();
   const fd = new FormData(f);
+  if (f.id === "img-ledger") {
+    ledgerMonth = String(fd.get("month") ?? "");
+    ledgerProject = String(fd.get("project") ?? "");
+    return void load();
+  }
   if (f.id === "img-draft")
     return void (async () => {
       say("Claude 起草中…（大約半分鐘）");

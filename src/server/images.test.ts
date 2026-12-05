@@ -7,7 +7,7 @@ import { createStore } from "./store.ts";
 import { createAuth } from "./auth.ts";
 import { createHandler } from "./http.ts";
 import { createImgStore } from "./images/store.ts";
-import { createImages } from "./images/service.ts";
+import { createImages, geminiCost, parseGeminiPrice } from "./images/service.ts";
 import { createClaude, type ClaudeClient } from "./images/claude.ts";
 import { GenError, geminiGenerator, inlineQueue, memoryBlobs, type GenRequest, type Generator } from "./images/gcp.ts";
 import { parseSpec, SpecError } from "./images/spec.ts";
@@ -321,4 +321,66 @@ test("Gemini 的 REST 請求：參考圖在前、比例與尺寸、權杖放標�
   assert.equal(seen[0].body.contents[0].parts[0].inlineData.data, Buffer.from("REF").toString("base64"));
   assert.equal(seen[0].body.contents[0].parts[1].text, "hello");
   await assert.rejects(g.generate({ prompt: "x", refs: [], aspect: "1:1", size: "1K" }), (e: any) => e instanceof GenError && !e.transient && /IMAGE_SAFETY/.test(e.message));
+});
+
+test("記帳：每張圖（Gemini 估計）、每次審圖與起草（Claude）都記一筆；依月份、專案加總，可以下載 CSV", async () => {
+  const { claude } = fakeClaude(passSecond);
+  let n = 0;
+  const gen: Generator = {
+    model: "gemini-test",
+    async generate() {
+      n++;
+      if (n === 3) throw new GenError("Gemini 沒有產出圖片（IMAGE_SAFETY）", false, { input: 2000, output: 0 });
+      return { data: await png("#c63"), mime: "image/png", text: "", usage: { input: 2000, output: 1290 } };
+    },
+  };
+  const { agent, call, idle, close } = await boot({ gen, claude });
+  const r = await agent("img-batch", { spec: spec() });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  await idle();
+  await agent("img-draft", { project: "wulin-rpg", brief: "林曉在夜市" });
+  const L = (await agent("img-ledger")).data;
+  // 兩張成功：每張 1K 0.067 加輸入 2000 token × 0.5/百萬；一張被擋：只有輸入
+  const img = L.byKind.find((x: any) => x.key === "image");
+  assert.equal(img.images, 2);
+  assert.equal(img.entries, 3);
+  assert.equal(img.usd, Math.round((2 * 0.067 + (3 * 2000 * 0.5) / 1e6) * 10000) / 10000);
+  assert.equal(img.estimatedUsd, img.usd);
+  const rv = L.byKind.find((x: any) => x.key === "review");
+  const dr = L.byKind.find((x: any) => x.key === "draft");
+  assert.ok(rv.usd > 0 && dr.usd > 0);
+  assert.equal(rv.estimatedUsd, 0);
+  assert.equal(L.total.entries, 5);
+  assert.equal(L.total.usd, Math.round((img.usd + rv.usd + dr.usd) * 10000) / 10000);
+  assert.deepEqual(L.byProject.map((x: any) => x.key).sort(), ["wulin-guanzhu", "wulin-rpg"]);
+  assert.deepEqual(L.byModel.map((x: any) => x.key).sort(), ["claude-opus-5-5", "claude-sonnet-5-5", "gemini-test"]);
+  assert.ok(L.entries.find((e: any) => e.kind === "draft").by === "agent:claude");
+  assert.match(L.entries.find((e: any) => e.kind === "image" && e.images === 0).note, /沒有產出/);
+  // 批次頁的 Claude 花費和記帳一致
+  assert.equal((await agent(`img-batch?id=${r.data.batch.id}`)).data.batch.claudeUsd, rv.usd);
+  // 只看一個專案、別的月份
+  assert.equal((await agent("img-ledger?project=wulin-rpg")).data.total.entries, 1);
+  assert.equal((await agent("img-ledger?month=2001-01")).data.total.entries, 0);
+  assert.equal((await agent("img-ledger?month=2001-13")).status, 400);
+  // 後台下載 CSV（Excel 用的 BOM）
+  const csv = await call("/api/admin/img-ledger?format=csv", { as: "boss" });
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get("content-type") ?? "", /text\/csv/);
+  const text = csv.data.toString("utf8");
+  assert.ok(text.startsWith("﻿時間,專案,批號,種類"));
+  assert.equal(text.trim().split("\r\n").length, 6);
+  assert.equal((await call("/api/admin/img-ledger", { as: "someone" })).status, 403);
+  close();
+});
+
+test("Gemini 的 token 數照 usageMetadata 回報；估價可以用環境變數改", async () => {
+  const f = (async () => new Response(JSON.stringify({ usageMetadata: { promptTokenCount: 1500, candidatesTokenCount: 1130 }, candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: "QQ==" } }] } }] }))) as unknown as typeof fetch;
+  const g = geminiGenerator({ project: "p", location: "global", model: "m", token: async () => "T", fetch: f });
+  assert.deepEqual((await g.generate({ prompt: "x", refs: [], aspect: "1:1", size: "1K" })).usage, { input: 1500, output: 1130 });
+  const p = parseGeminiPrice('{"input":1,"image":{"2K":0.2}}');
+  assert.equal(p.input, 1);
+  assert.equal(p.image["2K"], 0.2);
+  assert.equal(p.image["1K"], 0.067);
+  assert.equal(geminiCost(p, "2K", 1, { input: 1e6, output: 0 }), 1.2);
+  assert.equal(parseGeminiPrice("壞掉"), parseGeminiPrice(undefined));
 });

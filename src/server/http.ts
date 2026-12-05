@@ -465,6 +465,14 @@ export function createHandler(d: Deps) {
       if (op === "img-decisions") return json(res, 200, await im.decisions(q.get("id")));
       if (op === "img-refs") return json(res, 200, { refs: await im.refs(q.get("project")) });
       if (op === "img-styles") return json(res, 200, { styles: await im.styles() });
+      if (op === "img-ledger") {
+        const o = { month: q.get("month") ?? "", project: q.get("project") ?? "" };
+        if (q.get("format") === "csv") {
+          const c = await im.ledgerCsv(o);
+          return send(res, 200, c.csv, "text/csv; charset=utf-8", { "content-disposition": `attachment; filename="${c.name}"` });
+        }
+        return json(res, 200, await im.ledger(o));
+      }
       throw new HttpError(404, "沒有這個操作");
     }
     if (op === "img-ref") {
@@ -479,7 +487,7 @@ export function createHandler(d: Deps) {
     }
     if (op === "img-pick") return json(res, 200, await im.pick(b.batch, b, by));
     if (op === "img-retry") return json(res, 200, await im.retry(b.batch, b.job, b, by));
-    if (op === "img-draft") return json(res, 200, await im.draft(b));
+    if (op === "img-draft") return json(res, 200, await im.draft(b, by));
     if (op === "img-style") return json(res, 200, { style: await im.saveStyle(b) });
     if (op === "img-flags") {
       await im.setFlags(b.batch, b);

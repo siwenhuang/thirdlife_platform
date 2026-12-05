@@ -46,6 +46,7 @@ export const AGENT_OPS: AgentOp[] = [
   { method: "POST", op: "img-retry", args: "batch, job, prompt?, n?", does: "重產一組（新的一輪），可以換 prompt" },
   { method: "POST", op: "img-flags", args: "batch, autoPick?, review?", does: "改一批的設定（之後審完的組直接選用 AI 首選等）" },
   { method: "POST", op: "img-draft", args: "project, brief, n?, aspect_ratio?, batch?", does: "Claude 照專案風格說明起草批次檔（不送出，回 spec）" },
+  { method: "GET", op: "img-ledger", args: "month?（YYYY-MM，台灣時間，預設本月）, project?, format? (csv)", does: "產圖記帳：Gemini 產圖（估計值）、Claude 審圖與起草的花費，依專案、模型、種類、日期、批次加總與明細" },
   { method: "POST", op: "img-style", args: "project, guide, defaults? {aspect_ratio, image_size, n, refs}", does: "設定專案的風格說明（起草時 Claude 照做）與預設值" },
   { method: "GET", op: "logs", args: "via (web|admin|agent|script), q, before, limit", does: "系統紀錄（新的在前）" },
 ];

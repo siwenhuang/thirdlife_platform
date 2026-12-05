@@ -6,7 +6,8 @@
 // 社群直接發文：FB_PAGE_ID、FB_PAGE_TOKEN、IG_USER_ID（IG_TOKEN，沒設用 FB_PAGE_TOKEN）、THREADS_USER_ID、THREADS_TOKEN（核心 platform/SOCIAL.md）。
 // 產圖（核心 platform/IMAGE_GEN.md）：IMG_BUCKET（放圖的 bucket，沒設就不能產圖）、GCP_PROJECT、IMG_MODEL、IMG_LOCATION、
 // IMG_QUEUE、IMG_QUEUE_LOCATION、IMG_TASK_SA（Cloud Tasks；沒設 IMG_QUEUE 就在同一個程序裡跑，只限本機）、
-// ANTHROPIC_API_KEY（Claude 審圖與起草）、IMG_REVIEW_MODEL、IMG_DRAFT_MODEL、GCP_ACCESS_TOKEN（只限本機）、IMG_FAKE=1（只限 DEV_AUTH：假的產圖，試後台畫面）。
+// ANTHROPIC_API_KEY（Claude 審圖與起草）、IMG_REVIEW_MODEL、IMG_DRAFT_MODEL、GCP_ACCESS_TOKEN（只限本機）、IMG_FAKE=1（只限 DEV_AUTH：假的產圖，試後台畫面）、
+// IMG_GEMINI_PRICE（記帳用的 Gemini 估價，JSON：{"input":每百萬輸入 token 美元,"image":{"1K":每張美元,…}}）。
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,7 +19,7 @@ import { loadLore } from "./lore.ts";
 import { loadWorlds } from "./worlds.ts";
 import { publishersFromEnv } from "./meta.ts";
 import { createImgStore } from "./images/store.ts";
-import { createImages } from "./images/service.ts";
+import { createImages, parseGeminiPrice } from "./images/service.ts";
 import { createClaude } from "./images/claude.ts";
 import { cloudTasksQueue, fakeGenerator, gcsBlobs, geminiGenerator, inlineQueue, memoryBlobs, oidcVerifier, tokenSource, type Queue } from "./images/gcp.ts";
 
@@ -56,6 +57,7 @@ const images = createImages({
   store: imgStore,
   blobs: env.IMG_BUCKET ? gcsBlobs({ bucket: env.IMG_BUCKET, token }) : memoryBlobs(),
   gen: devAuth && env.IMG_FAKE === "1" ? fakeGenerator() : env.IMG_BUCKET ? geminiGenerator({ project: gcpProject, location: env.IMG_LOCATION ?? "global", model: env.IMG_MODEL ?? "gemini-3.1-flash-image", token }) : null,
+  prices: parseGeminiPrice(env.IMG_GEMINI_PRICE),
   claude: env.ANTHROPIC_API_KEY ? createClaude({ apiKey: env.ANTHROPIC_API_KEY, reviewModel: env.IMG_REVIEW_MODEL ?? "claude-sonnet-5-5", draftModel: env.IMG_DRAFT_MODEL ?? "claude-opus-5-5" }) : null,
   queue,
 });

@@ -42,3 +42,19 @@ export const httpGranter: Granter = async (w, who) => {
     return { ok: false, reason: `連不上遊戲：${e?.message ?? e}`.slice(0, 200) };
   }
 };
+
+/**
+ * 稱號（使用者 2026-12-06：稱號、成就放平台帳號層，純外觀、不加能力）。後台「匯入稱號」時平台用同一把金鑰問各遊戲：
+ * GET {origin}/api/platform/titles → { ok: true, titles: [{ uid, title }] }。平台只加不減，可以重複匯入。
+ */
+export type TitleFetcher = (w: World) => Promise<{ uid: string; title: string }[]>;
+export const httpTitles: TitleFetcher = async (w) => {
+  if (!w.key) throw new Error("平台還沒設定這個遊戲的開通金鑰");
+  const r = await fetch(`${w.origin}/api/platform/titles`, { headers: { "x-platform-key": w.key }, signal: AbortSignal.timeout(10_000) });
+  if (r.status === 404) return []; // 這個遊戲還沒有稱號
+  const b: any = await r.json().catch(() => ({}));
+  if (!r.ok || !b.ok) throw new Error(String(b.reason ?? `遊戲回應 ${r.status}`).slice(0, 200));
+  return (Array.isArray(b.titles) ? b.titles : [])
+    .filter((x: any) => typeof x?.uid === "string" && typeof x?.title === "string" && x.title.trim() && [...x.title].length <= 20)
+    .map((x: any) => ({ uid: x.uid, title: x.title.trim() }));
+};

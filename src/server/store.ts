@@ -188,6 +188,15 @@ export function createStore(db: Q) {
       const { rows } = await db.query(`select * from tl_accounts where uid = $1`, [uid]);
       return rows[0] ? toAccount(rows[0]) : null;
     },
+    /** 加一個稱號（已經有就不動）。回傳：added 加了、had 本來就有、none 平台沒這個帳號。 */
+    async addTitle(uid: string, title: string): Promise<"added" | "had" | "none"> {
+      const { rows } = await db.query(`select titles from tl_accounts where uid = $1`, [uid]);
+      if (!rows[0]) return "none";
+      const titles: string[] = Array.isArray(rows[0].titles) ? rows[0].titles : JSON.parse(rows[0].titles || "[]");
+      if (titles.includes(title)) return "had";
+      await db.query(`update tl_accounts set titles = $2 where uid = $1`, [uid, JSON.stringify([...titles, title])]);
+      return "added";
+    },
     async nicknameTaken(nickname: string, exceptUid = ""): Promise<boolean> {
       const { rows } = await db.query(`select uid from tl_accounts where lower(nickname) = lower($1) and uid <> $2`, [nickname, exceptUid]);
       return rows.length > 0;

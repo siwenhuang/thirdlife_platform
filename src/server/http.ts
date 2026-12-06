@@ -8,7 +8,7 @@ import type { AuthResult } from "./auth.ts";
 import type { LoreEntry } from "./lore.ts";
 import { gamesIndex } from "./games/index-page.ts";
 import { tabletopHtml } from "./games/tabletop-pages.ts";
-import { httpGranter, type Granter, type World } from "./worlds.ts";
+import { httpGranter, httpTitles, type Granter, type TitleFetcher, type World } from "./worlds.ts";
 import { page as pageWrap } from "./pages.ts";
 import * as P from "./pages.ts";
 import { BODY_MAX, DUP_WINDOW_MS, TITLE_MAX, checkNickname, checkText, floodCheck, muted, parseChapter } from "./rules.ts";
@@ -34,6 +34,7 @@ export interface Deps {
   /** 開放申請的遊戲，與放行時呼叫遊戲開通 API 的函式（測試可換掉）。 */
   worlds?: World[];
   grant?: Granter;
+  titles?: TitleFetcher;
   /** 直接發文到 FB、Threads、IG 的工具；沒設的平台是複製模式。 */
   publishers?: Publishers;
   /** AI 代理的金鑰（AGENT_API_KEY）；空字串＝不開。 */
@@ -92,6 +93,7 @@ export function createHandler(d: Deps) {
   const s = d.store;
   const worlds = d.worlds ?? [];
   const grant = d.grant ?? httpGranter;
+  const fetchTitles = d.titles ?? httpTitles;
   /** 只留下開放中的遊戲代號、去重。 */
   const cleanGames = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : []).map(String))].filter((g) => worlds.some((w) => w.id === g));
   const ctxs = new WeakMap<IncomingMessage, Ctx>();
@@ -600,6 +602,23 @@ export function createHandler(d: Deps) {
       return json(res, 200, { results });
     }
     if (op === "import-guanzhu") return json(res, 200, await s.importGuanzhu(now()));
+    // 匯入稱號：逐一問各遊戲要送的稱號名單，加進帳號層（只加不減、可重複按）；一個遊戲失敗不影響另一個。
+    if (op === "import-titles") {
+      const results: { game: string; added: number; had: number; missing: number; error?: string }[] = [];
+      for (const w of worlds) {
+        const r = { game: w.id, added: 0, had: 0, missing: 0 } as (typeof results)[number];
+        try {
+          for (const x of await fetchTitles(w)) {
+            const out = await s.addTitle(x.uid, x.title);
+            if (out === "added") r.added++; else if (out === "had") r.had++; else r.missing++;
+          }
+        } catch (e: any) {
+          r.error = String(e?.message ?? e).slice(0, 200);
+        }
+        results.push(r);
+      }
+      return json(res, 200, { results });
+    }
     if (op === "ban") {
       await s.setBan(String(b.uid), !!b.banned, String(b.reason ?? "").slice(0, 100));
       return json(res, 200, { ok: true });

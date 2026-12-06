@@ -167,6 +167,7 @@ function accountsTab(): string {
       <td>${a.banned ? `<span class="err">停用：${esc(a.banReason)}</span> <button class="btn" data-ban="${esc(a.uid)}:0">恢復</button>` : `<button class="btn" data-ban="${esc(a.uid)}:1">停用</button>`} <button class="btn" data-mute="${esc(a.uid)}">禁言</button></td></tr>`)
     .join("");
   return `<div class="box"><h3>匯入館主玩家</h3><p class="note">把《我是館主》已經取了暱稱的玩家搬進平台帳號，他們不用再註冊一次。已經在平台的會跳過；暱稱和平台上別人撞名的也跳過，那些人要自己到平台取暱稱。可以重複按。</p><button class="btn" data-import="guanzhu">匯入</button><p class="note" id="import-out"></p></div>
+  <div class="box"><h3>匯入稱號</h3><p class="note">向各遊戲要「該送的稱號」名單，加進玩家的平台帳號（帳號頁看得到）。純外觀、不加能力；只加不減，可以重複按。例：刀劍神遊單機封測進過 3 天以上的人拿「封測先行者」——封測結束再按。</p><button class="btn" id="import-titles">匯入稱號</button><p class="note" id="titles-out"></p></div>
   <p class="note">共 ${data.accounts.length} 個帳號（最多列 200 個）。</p><input type="text" id="acc-q" placeholder="搜尋暱稱或 Email" value="${esc(accQ)}"><div class="tblw"><table class="tbl"><tr><th>暱稱</th><th>Email</th><th>註冊</th><th>最近</th><th></th></tr>${rows}</table></div>`;
 }
 
@@ -417,6 +418,14 @@ root.addEventListener("click", (e) => {
     const uids = Array.from(root.querySelectorAll<HTMLInputElement>(".gsel:checked")).map((x) => x.value);
     if (uids.length) grantMany(uids);
     return;
+  }
+  if (b.id === "import-titles") {
+    return void act(async () => {
+      const r = await api("/api/admin/import-titles", {});
+      const names = new Map<string, string>(data.worlds.map((w: any) => [w.id, w.name]));
+      const out = r.results.map((x: any) => `${names.get(x.game) ?? x.game}：${x.error ? `失敗（${x.error}）` : `新加 ${x.added}、本來就有 ${x.had}${x.missing ? `、平台沒帳號 ${x.missing}` : ""}`}`).join("；");
+      setTimeout(() => (document.getElementById("titles-out")!.textContent = out || "沒有開放中的遊戲"));
+    }, "匯入完成");
   }
   if (b.dataset.import) {
     return void act(async () => {

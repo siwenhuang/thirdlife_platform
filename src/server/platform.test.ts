@@ -7,11 +7,11 @@ import { createAuth } from "./auth.ts";
 import { createHandler } from "./http.ts";
 import { checkNickname, parseChapter, floodCheck, POSTS_PER_DAY } from "./rules.ts";
 import { renderMd } from "./md.ts";
-import type { Granter, World } from "./worlds.ts";
+import type { Granter, TitleFetcher, World } from "./worlds.ts";
 
 const GUANZHU: World = { id: "guanzhu", name: "我是館主", origin: "https://g.example", key: "k" };
 
-async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexistent", grant?: Granter, worlds: World[] = [GUANZHU]) {
+async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexistent", grant?: Granter, worlds: World[] = [GUANZHU], titles?: TitleFetcher) {
   const { Pool } = newDb().adapters.createPg();
   const store = createStore(new Pool() as any);
   await store.init();
@@ -27,6 +27,7 @@ async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexist
     corsOrigins: /^https:\/\/([a-z0-9-]+\.)?thirdlifegame\.app$/,
     worlds,
     grant,
+    titles,
     now,
   });
   const server: Server = createServer((q, r) => void handle(q, r));
@@ -273,6 +274,29 @@ test("多個遊戲：註冊勾兩個、一次放行逐一呼叫，一個失敗�
     r = await t.call("/api/admin/grant", { as: "boss", body: { uid: bob, games: ["sao"] } });
     assert.deepEqual(r.data.results, [{ game: "sao", ok: true }]);
     assert.deepEqual((await t.store.gameRequests(bob)).map((x) => [x.game, x.status]).sort(), [["guanzhu", "pending"], ["sao", "granted"]]);
+  } finally {
+    t.close();
+  }
+});
+
+test("匯入稱號：問各遊戲要名單、只加不減、可重複；平台沒帳號的跳過；一個遊戲失敗不影響另一個", async () => {
+  const worlds: World[] = [GUANZHU, { id: "sao", name: "刀劍神遊", origin: "https://s.example", key: "s" }];
+  let amy = "";
+  const t = await boot(undefined, undefined, undefined, worlds, async (w) => {
+    if (w.id === "guanzhu") throw new Error("遊戲回應 500");
+    return [{ uid: amy, title: "封測先行者" }, { uid: "ghost", title: "封測先行者" }];
+  });
+  try {
+    amy = (await t.call("/api/me", { as: "amy", body: { nickname: "阿美" } })).data.account.uid;
+    assert.equal((await t.call("/api/admin/import-titles", { as: "amy", body: {} })).status, 403);
+    let r = await t.call("/api/admin/import-titles", { as: "boss", body: {} });
+    assert.deepEqual(r.data.results, [
+      { game: "guanzhu", added: 0, had: 0, missing: 0, error: "遊戲回應 500" },
+      { game: "sao", added: 1, had: 0, missing: 1 },
+    ]);
+    r = await t.call("/api/admin/import-titles", { as: "boss", body: {} });
+    assert.equal(r.data.results[1].had, 1);
+    assert.deepEqual((await t.call("/api/me", { as: "amy" })).data.account.titles, ["封測先行者"]);
   } finally {
     t.close();
   }

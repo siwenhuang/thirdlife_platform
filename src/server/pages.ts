@@ -86,7 +86,7 @@ ${main}
 <footer>
   <div class="wrap">
     <div class="links">
-      <a href="/lore">設定集</a><a href="/novel">原著小說</a><a href="/forum">討論區</a><a href="/games">小遊戲</a>
+      <a href="/lore">設定集</a><a href="/novel">原著小說</a><a href="/forum">討論區</a><a href="/games">小遊戲</a><a href="/updates">更新說明</a>
       <a href="${FB_PAGE}" target="_blank" rel="noopener">Facebook 粉專</a>
       <a href="mailto:siwengame999@gmail.com">聯絡我們</a>
     </div>
@@ -186,4 +186,10 @@ export function adminPage(): string {
 }
 export function notFound(): string {
   return page("", `<h1>找不到這一頁</h1><p><a href="/">回首頁</a></p>`);
+}
+
+// ── 更新說明（content/updates.md）──
+export function updatesPage(src: string): string {
+  const body = src.replace(/^#\s+.*\n?/, "");
+  return page("", `<article class="prose"><h1>更新說明</h1>${body.trim() ? renderMd(body, { links: true, minHeading: 2 }) : '<p class="note">整理中。</p>'}</article>`);
 }

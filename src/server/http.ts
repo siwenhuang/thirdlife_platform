@@ -28,6 +28,8 @@ export interface Deps {
   novelKey: string;
   publicDir: string;
   homeHtml: string;
+  /** 更新說明（content/updates.md，第一行 # 標題）；沒有就顯示「整理中」。 */
+  updates?: string;
   lore: LoreEntry[];
   /** 可以跨網域讀帳號層 API 的來源（各世界官網）。 */
   corsOrigins: RegExp;
@@ -634,6 +636,7 @@ export function createHandler(d: Deps) {
       return html(res, 200, { title: "一頁江湖：武俠桌遊", path, desc: "一顆 d20、紙筆就能玩的武俠桌遊：一頁規則加五個預製角色與一個單場劇本，可列印、可下載 PDF，2～5 人，一場 20～30 分鐘。" }, pageWrap(`<a href="/games">小遊戲</a> ／ 一頁江湖`, tabletopHtml("zh")));
     if (path === "/games/tabletop/en")
       return html(res, 200, { title: "One-Page Jianghu: a wuxia tabletop game", path, lang: "en", desc: "A free one-page wuxia tabletop game: one d20, pencil and paper, five ready-made characters and a one-shot scenario. Printable, with PDF downloads. 2 to 5 players, 20 to 30 minutes." }, pageWrap(`<a href="/games">小遊戲</a> ／ One-Page Jianghu`, tabletopHtml("en")));
+    if (path === "/updates") return html(res, 200, { title: "更新說明", path, desc: "第三人生平台的更新說明，新的在最上面。" }, P.updatesPage(d.updates ?? ""));
     if (path === "/lore") return html(res, 200, { title: "設定集", path, desc: "第三人生的世界觀、勢力與武學，不劇透。" }, P.loreIndex(d.lore));
     if ((mm = /^\/lore\/([\w-]+)$/.exec(path))) {
       const e = d.lore.find((x) => x.slug === mm![1]);

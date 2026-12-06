@@ -10,7 +10,7 @@
 // ANTHROPIC_API_KEY（Claude 審圖與起草）、IMG_REVIEW_MODEL、IMG_DRAFT_MODEL、GCP_ACCESS_TOKEN（只限本機）、IMG_FAKE=1（只限 DEV_AUTH：假的產圖，試後台畫面）、
 // IMG_GEMINI_PRICE（記帳用的 Gemini 估價，JSON：{"input":每百萬輸入 token 美元,"image":{"1K":每張美元,…}}）。
 import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import pg from "pg";
 import { createAuth } from "./auth.ts";
@@ -76,6 +76,7 @@ const handle = createHandler({
   novelKey: env.NOVEL_API_KEY ?? "",
   publicDir: join(ROOT, "dist", "public"),
   homeHtml: readFileSync(join(ROOT, "content", "home.html"), "utf8"),
+  updates: existsSync(join(ROOT, "content", "updates.md")) ? readFileSync(join(ROOT, "content", "updates.md"), "utf8") : "",
   lore: loadLore(join(ROOT, "content", "lore")),
   worlds: loadWorlds(env),
   publishers: publishersFromEnv(env),

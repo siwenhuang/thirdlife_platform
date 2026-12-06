@@ -23,6 +23,7 @@ async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexist
     novelKey: "k123",
     publicDir,
     homeHtml: "<main>home</main>",
+    updates: "# 更新說明\n\n## 2026-12-07\n\n- 第一條 [連結](https://sao.thirdlifegame.app/trial)",
     lore: [{ slug: "world", title: "世界", summary: "s", order: 1, body: "## 規矩\n\n一行。\n第二行。" }],
     corsOrigins: /^https:\/\/([a-z0-9-]+\.)?thirdlifegame\.app$/,
     worlds,
@@ -297,6 +298,20 @@ test("匯入稱號：問各遊戲要名單、只加不減、可重複；平台�
     r = await t.call("/api/admin/import-titles", { as: "boss", body: {} });
     assert.equal(r.data.results[1].had, 1);
     assert.deepEqual((await t.call("/api/me", { as: "amy" })).data.account.titles, ["封測先行者"]);
+  } finally {
+    t.close();
+  }
+});
+
+test("更新說明頁：讀 content/updates.md、頁尾有連結", async () => {
+  const t = await boot();
+  try {
+    const r = await t.call("/updates");
+    assert.equal(r.status, 200);
+    assert.match(r.data, /<h1>更新說明<\/h1>/);
+    assert.match(r.data, /2026-12-07/);
+    assert.match(r.data, /href="https:\/\/sao\.thirdlifegame\.app\/trial"/);
+    assert.match(r.data, /href="\/updates"/);
   } finally {
     t.close();
   }

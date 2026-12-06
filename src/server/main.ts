@@ -2,6 +2,7 @@
 // 環境變數：DATABASE_URL（和館主同一個資料庫，放 Secret Manager）、FIREBASE_PROJECT_ID、FIREBASE_API_KEY、
 // ADMIN_EMAILS（後台帳號，逗號分隔）、NOVEL_API_KEY（小說送稿金鑰）、GA_ID、SITE_ORIGIN、DEV_AUTH（只限本機）、
 // GUANZHU_ORIGIN、GUANZHU_GRANT_KEY（和館主共用的開通金鑰）、
+// SAO_ORIGIN、SAO_GRANT_KEY（和刀劍神遊共用的開通金鑰，Secret Manager 的 sao-grant-key）、
 // AGENT_API_KEY（AI 代理金鑰）、AGENT_AS（AI 代理發文用的平台帳號 Email）、
 // 社群直接發文：FB_PAGE_ID、FB_PAGE_TOKEN、IG_USER_ID（IG_TOKEN，沒設用 FB_PAGE_TOKEN）、THREADS_USER_ID、THREADS_TOKEN（核心 platform/SOCIAL.md）。
 // 產圖（核心 platform/IMAGE_GEN.md）：IMG_BUCKET（放圖的 bucket，沒設就不能產圖）、GCP_PROJECT、IMG_MODEL、IMG_LOCATION、

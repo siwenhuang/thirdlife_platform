@@ -42,8 +42,13 @@ if gcloud storage buckets describe "gs://$IMG_BUCKET" --project "$PROJECT" >/dev
   IMG_ENV="|IMG_BUCKET=${IMG_BUCKET}|IMG_QUEUE=${IMG_QUEUE:-thirdlife-img}|IMG_QUEUE_LOCATION=${REGION}|IMG_TASK_SA=${SA}|GCP_PROJECT=${PROJECT}|IMG_MODEL=${IMG_MODEL:-gemini-3.1-flash-image}"
 fi
 
+# 遊戲開通金鑰（核心 platform/GAMES_ACCESS.md）：有建 secret 才帶，沒建的遊戲放行時會回「還沒設定開通金鑰」
 if gcloud secrets describe thirdlife-grant-guanzhu --project "$PROJECT" >/dev/null 2>&1; then
   SECRETS="$SECRETS,GUANZHU_GRANT_KEY=thirdlife-grant-guanzhu:latest" # 先跑 ./deploy/grant-key.sh 產生
+fi
+# 刀劍神遊：金鑰由刀劍神遊那邊建好（secret 名稱 sao-grant-key），平台的執行身分 $SA 要有 secretAccessor 權限
+if gcloud secrets describe sao-grant-key --project "$PROJECT" >/dev/null 2>&1; then
+  SECRETS="$SECRETS,SAO_GRANT_KEY=sao-grant-key:latest"
 fi
 
 # 自動上版（.github/workflows/deploy.yml）會先建好映像再給 IMAGE；本機沒給就讓 Cloud Build 從原始碼建

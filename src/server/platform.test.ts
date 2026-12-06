@@ -7,9 +7,11 @@ import { createAuth } from "./auth.ts";
 import { createHandler } from "./http.ts";
 import { checkNickname, parseChapter, floodCheck, POSTS_PER_DAY } from "./rules.ts";
 import { renderMd } from "./md.ts";
-import type { Granter } from "./worlds.ts";
+import type { Granter, World } from "./worlds.ts";
 
-async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexistent", grant?: Granter) {
+const GUANZHU: World = { id: "guanzhu", name: "我是館主", origin: "https://g.example", key: "k" };
+
+async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexistent", grant?: Granter, worlds: World[] = [GUANZHU]) {
   const { Pool } = newDb().adapters.createPg();
   const store = createStore(new Pool() as any);
   await store.init();
@@ -23,7 +25,7 @@ async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexist
     homeHtml: "<main>home</main>",
     lore: [{ slug: "world", title: "世界", summary: "s", order: 1, body: "## 規矩\n\n一行。\n第二行。" }],
     corsOrigins: /^https:\/\/([a-z0-9-]+\.)?thirdlifegame\.app$/,
-    worlds: [{ id: "guanzhu", name: "我是館主", origin: "https://g.example", key: "k" }],
+    worlds,
     grant,
     now,
   });
@@ -233,6 +235,44 @@ test("註冊時申請遊戲權限，後台一次放行（呼叫遊戲 API，失�
     assert.deepEqual(calls, [`guanzhu:${amy}:阿美`, `guanzhu:${amy}:阿美`]);
     await t.call("/api/me/games", { as: "bob", body: { games: ["guanzhu"] } }); // 之後補申請
     assert.equal((await t.store.gameRequests()).filter((x) => x.status === "pending").length, 1);
+  } finally {
+    t.close();
+  }
+});
+
+test("多個遊戲：註冊勾兩個、一次放行逐一呼叫，一個失敗不影響另一個，可以只重試失敗的", async () => {
+  const calls: string[] = [];
+  let saoDown = true;
+  const worlds: World[] = [GUANZHU, { id: "sao", name: "刀劍神遊", origin: "https://s.example", key: "s" }];
+  const t = await boot(undefined, undefined, async (w, who) => {
+    calls.push(`${w.id}:${who.nickname}`);
+    return w.id === "sao" && saoDown ? { ok: false, reason: "連不上遊戲" } : { ok: true };
+  }, worlds);
+  try {
+    let r = await t.call("/api/me/games", { as: "amy" });
+    assert.deepEqual(r.data.worlds, [{ id: "guanzhu", name: "我是館主" }, { id: "sao", name: "刀劍神遊" }]);
+    r = await t.call("/api/me", { as: "amy", body: { nickname: "阿美", games: ["sao", "guanzhu", "sao"] } });
+    const amy = r.data.account.uid;
+    r = await t.call("/api/me/games", { as: "amy" });
+    assert.deepEqual(r.data.requests.map((x: any) => x.game).sort(), ["guanzhu", "sao"]);
+    const ov = (await t.call("/api/admin/overview", { as: "boss" })).data;
+    assert.deepEqual(ov.worlds.map((w: any) => w.id), ["guanzhu", "sao"]);
+    r = await t.call("/api/admin/grant", { as: "boss", body: { uid: amy } });
+    const byGame = Object.fromEntries(r.data.results.map((x: any) => [x.game, x]));
+    assert.equal(byGame.guanzhu.ok, true);
+    assert.deepEqual(byGame.sao, { game: "sao", ok: false, reason: "連不上遊戲" });
+    saoDown = false;
+    r = await t.call("/api/admin/grant", { as: "boss", body: { uid: amy } }); // 只重試失敗的那個
+    assert.deepEqual(r.data.results, [{ game: "sao", ok: true }]);
+    assert.deepEqual(calls.sort(), ["guanzhu:阿美", "sao:阿美", "sao:阿美"]);
+    assert.deepEqual((await t.store.gameRequests(amy)).map((x) => x.status), ["granted", "granted"]);
+    // 已註冊的人之後只補申請刀劍神遊，放行時也可以指定只放行某個遊戲
+    await t.call("/api/me", { as: "bob", body: { nickname: "阿伯" } });
+    await t.call("/api/me/games", { as: "bob", body: { games: ["guanzhu", "sao"] } });
+    const bob = (await t.call("/api/me", { as: "bob" })).data.account.uid;
+    r = await t.call("/api/admin/grant", { as: "boss", body: { uid: bob, games: ["sao"] } });
+    assert.deepEqual(r.data.results, [{ game: "sao", ok: true }]);
+    assert.deepEqual((await t.store.gameRequests(bob)).map((x) => [x.game, x.status]).sort(), [["guanzhu", "pending"], ["sao", "granted"]]);
   } finally {
     t.close();
   }

@@ -15,9 +15,15 @@ export interface GrantTarget {
 export type GrantResult = { ok: true } | { ok: false; reason: string };
 export type Granter = (w: World, who: GrantTarget) => Promise<GrantResult>;
 
-/** 要開放申請的遊戲。沒有開通 API 的世界（大俠、刀劍神遊）還不列在這裡，等它們做好 API 再加一筆。 */
+/**
+ * 要開放申請的遊戲。館主、刀劍神遊都已做好開通 API（金鑰各自放 Secret Manager，由 deploy/deploy.sh 掛成環境變數）。
+ * 大俠還沒有開通 API，不列在這裡，等它做好再加一筆。金鑰沒設的遊戲仍會列出，但放行時會回「還沒設定開通金鑰」。
+ */
 export function loadWorlds(env: Record<string, string | undefined>): World[] {
-  return [{ id: "guanzhu", name: "我是館主", origin: env.GUANZHU_ORIGIN ?? "https://guanzhu.thirdlifegame.app", key: env.GUANZHU_GRANT_KEY ?? "" }];
+  return [
+    { id: "guanzhu", name: "我是館主", origin: env.GUANZHU_ORIGIN ?? "https://guanzhu.thirdlifegame.app", key: env.GUANZHU_GRANT_KEY ?? "" },
+    { id: "sao", name: "刀劍神遊", origin: env.SAO_ORIGIN ?? "https://sao-server-4cv5p4d54q-de.a.run.app", key: env.SAO_GRANT_KEY ?? "" },
+  ];
 }
 
 export const httpGranter: Granter = async (w, who) => {

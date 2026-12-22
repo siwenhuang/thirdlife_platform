@@ -110,9 +110,107 @@ body {
 			<div id="status-notice"></div>
 		</div>
 
-		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":42366260,"index.wasm":39509339},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+/* ====================================================================
+   Godot 網頁版的雲端橋（第 8 期）：Firebase 的動作照網頁版 src/cloud.js 的 GATE_API，一個字不改規則。
+   匯出網頁版時放進 HTML 的 <head>（export_presets.cfg 的 html/head_include 會 <script src> 這個檔），
+   Godot 端（scripts/app/cloud.gd）用 JavaScriptBridge 呼叫：
+     WR_GATE.env()                       → JSON 字串 {gateOn, admin, prod, host}
+     WR_GATE.dispatch(名稱, 參數JSON, cb)     → 完成時 cb(JSON 字串 {ok:true, v} 或 {ok:false, err, code})
+     WR_GATE.onAuth(cb)                  → 登入狀態改變時 cb(JSON 字串：使用者或 null)
+   帳號、邀請碼、申請、管理員都和《我是大俠》共用（Firebase 專案 wulinsurvivor）；規則在 wulin_game 的 firestore.rules。
+   雲端存檔放在 users/{uid}/saves/rpg。
+   ==================================================================== */
+(function () {
+  const FBV = '10.12.2', SLOT = 'rpg';
+  const CL = { api: null, p: null };
+  const host = () => location.hostname;
+  // 正式網址：Firebase 網站，以及 itch.io 嵌入遊戲的網域（itch.io 版，docs/GODOT.md「itch.io」）
+  const platform = () => host() === "thirdlifegame.app";
+  const isProd = () => platform() || /\.(web\.app|firebaseapp\.com)$/.test(host()) || host() === 'html-classic.itch.zone';
+  const gateOn = () => /[?&]gate=1(&|$)/.test(location.search) || isProd();
+  const wantAdmin = () => /[?&]admin=1(&|$)/.test(location.search);
+  const ms = (t) => (t && t.toMillis ? t.toMillis() : typeof t === 'number' ? t : 0);
+  const userOf = (u) => (u ? { uid: u.uid, email: u.email || '', displayName: u.displayName || '' } : null);
+
+  function init(cfg) { return CL.p || (CL.p = init0(cfg)); }
+  async function init0(cfg) {
+    if (!cfg || !cfg.apiKey) return false;
+    try {
+      const base = 'https://www.gstatic.com/firebasejs/' + FBV + '/';
+      const [A, U, F] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
+      const app = A.initializeApp(cfg);
+      CL.api = { U, F, auth: U.getAuth(app), db: F.getFirestore(app) };
+      return true;
+    } catch (e) { CL.p = null; return false; }
+  }
+  const memberDoc = (u, extra) => { const d = Object.assign({}, extra, { at: CL.api.F.serverTimestamp() }); if (u.displayName) d.name = String(u.displayName).slice(0, 60); if (u.email) d.email = u.email; return d; };
+
+  const API = {
+    init,
+    async signIn() {
+      const { U, auth } = CL.api, p = new U.GoogleAuthProvider();
+      try { await U.signInWithPopup(auth, p); } catch (e) { if (e && /popup/.test(e.code || '')) await U.signInWithRedirect(auth, p); else throw e; }
+      return true;
+    },
+    async signOut() { await CL.api.U.signOut(CL.api.auth); return true; },
+    async memberGet(uid) { const F = CL.api.F, s = await F.getDoc(F.doc(CL.api.db, 'members', uid)); return s.exists() ? Object.assign({}, s.data(), { at: ms(s.data().at) }) : null; },
+    async legacyClaim(u) { const F = CL.api.F; try { await F.setDoc(F.doc(CL.api.db, 'members', u.uid), memberDoc(u, { via: 'legacy' })); return true; } catch (e) { if (e && e.code === 'permission-denied') return false; throw e; } },
+    async redeem(u, code) {
+      const F = CL.api.F, db = CL.api.db, ref = F.doc(db, 'invites', code); let s;
+      try { s = await F.getDoc(ref); } catch (e) { return 'denied'; }
+      if (!s.exists()) return 'notfound';
+      if (s.data().usedBy) return 'used';
+      const b = F.writeBatch(db);   // 規則要求「用掉碼」和「建立自己的 members」同一次寫入
+      b.update(ref, { usedBy: u.uid, usedAt: F.serverTimestamp() });
+      b.set(F.doc(db, 'members', u.uid), memberDoc(u, { via: 'invite', code }));
+      try { await b.commit(); } catch (e) { return 'denied'; }
+      return 'ok';
+    },
+    async requestGet(uid) { const F = CL.api.F, s = await F.getDoc(F.doc(CL.api.db, 'requests', uid)); if (!s.exists()) return null; const d = s.data(); return { uid, msg: d.msg || '', at: ms(d.at), status: d.status === 'rejected' ? 'rejected' : 'pending' }; },
+    async requestSend(u, msg) { const F = CL.api.F, d = { msg: String(msg || ''), at: F.serverTimestamp() }; if (u.displayName) d.name = String(u.displayName).slice(0, 60); if (u.email) d.email = u.email; await F.setDoc(F.doc(CL.api.db, 'requests', u.uid), d); return true; },
+    async isAdmin(uid) { const F = CL.api.F, s = await F.getDoc(F.doc(CL.api.db, 'admins', uid)); return s.exists(); },
+    async adminList(col) {
+      const F = CL.api.F, q = await F.getDocs(F.collection(CL.api.db, col)), L = [];
+      q.forEach((s) => { const d = s.data(); L.push(Object.assign({ id: s.id }, d, { at: ms(d.at), createdAt: ms(d.createdAt), usedAt: ms(d.usedAt), statusAt: ms(d.statusAt), revokedAt: ms(d.revokedAt) })); });
+      return L;
+    },
+    async adminCreateInvites(codes, note) {
+      const F = CL.api.F, db = CL.api.db, uid = CL.api.auth.currentUser.uid, b = F.writeBatch(db);
+      codes.forEach((c) => b.set(F.doc(db, 'invites', c), { note: String(note || '').slice(0, 80), createdAt: F.serverTimestamp(), by: uid, usedBy: null, usedAt: null }));
+      await b.commit(); return true;
+    },
+    async adminDeleteInvite(code) { const F = CL.api.F; await F.deleteDoc(F.doc(CL.api.db, 'invites', code)); return true; },
+    async adminApprove(r) {
+      const F = CL.api.F, db = CL.api.db, b = F.writeBatch(db), d = { via: 'approve', at: F.serverTimestamp(), by: CL.api.auth.currentUser.uid };
+      if (r.name) d.name = String(r.name).slice(0, 60); if (r.email) d.email = r.email;
+      b.set(F.doc(db, 'members', r.id), d); b.delete(F.doc(db, 'requests', r.id)); await b.commit(); return true;
+    },
+    async adminReject(uid) { const F = CL.api.F; await F.updateDoc(F.doc(CL.api.db, 'requests', uid), { status: 'rejected', statusAt: F.serverTimestamp(), statusBy: CL.api.auth.currentUser.uid }); return true; },
+    async adminDeleteRequest(uid) { const F = CL.api.F; await F.deleteDoc(F.doc(CL.api.db, 'requests', uid)); return true; },
+    async adminRevoke(uid, revoked) { const F = CL.api.F; await F.updateDoc(F.doc(CL.api.db, 'members', uid), { revoked: !!revoked, revokedAt: F.serverTimestamp() }); return true; },
+    async savePeek(uid) { const F = CL.api.F, s = await F.getDoc(F.doc(CL.api.db, 'users', uid, 'saves', SLOT)); if (!s.exists()) return null; const d = s.data(); return Object.assign({}, d, { savedAt: ms(d.savedAt) }); },
+    async saveWrite(uid, doc) { const F = CL.api.F; await F.setDoc(F.doc(CL.api.db, 'users', uid, 'saves', SLOT), Object.assign({}, doc, { savedAt: F.serverTimestamp() })); return true; },
+  };
+
+  window.WR_GATE = {
+    env() { return JSON.stringify({ manual: platform(), gateOn: gateOn(), admin: wantAdmin(), prod: isProd(), host: host() }); },
+    dispatch(name, argsJson, cb) {
+      let args = []; try { args = JSON.parse(argsJson || '[]'); } catch (e) { args = []; }
+      Promise.resolve().then(() => API[name](...args))
+        .then((v) => cb(JSON.stringify({ ok: true, v: v === undefined ? null : v })))
+        .catch((e) => cb(JSON.stringify({ ok: false, err: String((e && e.message) || e), code: String((e && e.code) || '') })));
+    },
+    onAuth(cb) { const { U, auth } = CL.api; U.onAuthStateChanged(auth, (u) => cb(JSON.stringify(userOf(u)))); },
+    copy(text) { try { navigator.clipboard.writeText(text); return true; } catch (e) { return false; } },
+    leaveAdmin() { try { const u = new URL(location.href); u.searchParams.delete('admin'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) { /* */ } },
+  };
+})();
+
+</script>
+<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":42366308,"index.wasm":39509339},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 

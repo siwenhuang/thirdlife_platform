@@ -19,12 +19,13 @@ await build({
 });
 
 await build({
-  entryPoints: ["src/client/account.ts", "src/client/forum.ts", "src/client/admin.ts"],
+  entryPoints: ["src/survivor/view.js", "src/client/account.ts", "src/client/forum.ts", "src/client/admin.ts"],
   bundle: true,
   platform: "browser",
   format: "esm",
   target: "es2020",
   outdir: "dist/public/js",
+  entryNames: "[name]",
   splitting: true,
   chunkNames: "chunk-[hash]",
   minify: true,

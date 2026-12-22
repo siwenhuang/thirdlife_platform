@@ -4,6 +4,8 @@ import { readFile, stat } from "node:fs/promises";
 import { timingSafeEqual } from "node:crypto";
 import { extname, join, normalize } from "node:path";
 import type { Store, Account } from "./store.ts";
+import { gamePage } from "../survivor/index.ts";
+import { replay } from "../survivor/sim.js";
 import type { AuthResult } from "./auth.ts";
 import type { LoreEntry } from "./lore.ts";
 import { gamesIndex } from "./games/index-page.ts";
@@ -261,6 +263,17 @@ export function createHandler(d: Deps) {
   async function api(req: IncomingMessage, res: ServerResponse, path: string, url: URL) {
     const m = req.method ?? "GET";
 
+    if (path === "/api/survivor" && (m === "GET" || m === "POST")) {
+      const a = await member(req);
+      const day = Math.floor((now() + 8 * 3600_000) / 86400_000);
+      if (m === "GET") return json(res, 200, { day, nickname: a.nickname });
+      const b = await readJson(req, 32000);
+      ctx(req).body = { day: b?.day, weapon: b?.weapon };
+      if (b?.day !== day && b?.day !== day - 1) throw new HttpError(400, "挑戰已過期");
+      const result = replay(b.day, b.weapon, b.moves);
+      if (!result) throw new HttpError(400, "無法重現這場戰鬥");
+      return json(res, 200, result);
+    }
     // ── 帳號 ──
     if (path === "/api/me" && m === "GET") {
       const w = await who(req);
@@ -672,6 +685,7 @@ export function createHandler(d: Deps) {
       const b = t && !t.deleted ? await s.board(t.boardId) : null;
       if (t && b && !b.hidden) return html(res, 200, { title: t.title, path, scripts: ["forum"] }, P.forumThread(b, t, await s.posts(t.id)));
     }
+    if (path === "/survivor") return send(res, 200, gamePage.replace("__CONFIG__", () => JSON.stringify(d.site.client).replace(/</g, "\\u003c")), "text/html; charset=utf-8", {"cache-control":"no-cache"});
     if (path === "/account") return html(res, 200, { title: "帳號", path }, P.accountPage());
     if (path === "/admin") return html(res, 200, { title: "後台", path, scripts: ["admin"] }, P.adminPage());
     return html(res, 404, { title: "找不到", path }, P.notFound());

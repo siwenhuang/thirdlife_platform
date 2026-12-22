@@ -316,3 +316,22 @@ test("更新說明頁：讀 content/updates.md、頁尾有連結", async () => {
     t.close();
   }
 });
+
+test("北原倖存者只接受會員的完整操作，伺服器自行計算擊殺", async () => {
+  const t = await boot();
+  try {
+    const path = "/api/survivor";
+    assert.equal((await t.call(path)).status, 401);
+    const as = "amy";
+    assert.equal((await t.call(path, { as })).status, 403);
+    await t.call("/api/me", { as, body: { nickname: "阿美" } });
+    const { day } = (await t.call(path, { as })).data;
+    const submit = (moves: number[]) => t.call(path, { as, body: { day, weapon: "spear", moves, kills: 9999 } });
+    assert.equal((await submit([20200])).status, 400);
+    assert.equal((await submit([-1])).status, 400);
+    const moves = Array(1015).fill(20200);
+    for (const [at, option] of [[903, 0], [607, 3], [372, 2], [168, 0]]) moves.splice(at, 0, option);
+    assert.deepEqual((await submit(moves)).data, { phase: "dead", t: 1015, kills: 45 });
+    assert.equal((await submit([...moves, 20200])).status, 400);
+  } finally { t.close(); }
+});

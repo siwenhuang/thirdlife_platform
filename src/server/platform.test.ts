@@ -335,3 +335,20 @@ test("北原倖存者只接受會員的完整操作，伺服器自行計算擊�
     assert.equal((await submit([...moves, 20200])).status, 400);
   } finally { t.close(); }
 });
+
+test("平台直接提供大俠 Web 遊戲、壓縮資產與快取驗證", async () => {
+  const { call, close } = await boot(undefined, "site");
+  try {
+    const page = await call("/rpg/");
+    assert.equal(page.status, 200);
+    assert.match(page.data, /index\.js/);
+    for (const name of ["index.wasm", "index.pck"]) {
+      const asset = await call("/rpg/" + name, { method: "HEAD", headers: { "accept-encoding": "gzip" } });
+      assert.equal(asset.status, 200);
+      assert.equal(asset.headers.get("content-encoding"), "gzip");
+      assert.equal(asset.headers.get("content-type"), name.endsWith("wasm") ? "application/wasm" : "application/octet-stream");
+      assert.equal((await call("/rpg/" + name, { headers: { "if-none-match": asset.headers.get("etag")! } })).status, 304);
+    }
+    assert.equal((await call("/rpg/unknown.js")).status, 404);
+  } finally { close(); }
+});

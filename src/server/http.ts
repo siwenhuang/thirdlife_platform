@@ -1,5 +1,8 @@
 // 路由：頁面、靜態檔、API。
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createReadStream } from "node:fs";
+import { createGunzip } from "node:zlib";
+import { pipeline } from "node:stream/promises";
 import { readFile, stat } from "node:fs/promises";
 import { timingSafeEqual } from "node:crypto";
 import { extname, join, normalize } from "node:path";
@@ -72,6 +75,8 @@ export function summarize(body: unknown): string {
 }
 
 const TYPES: Record<string, string> = {
+  ".wasm": "application/wasm",
+  ".webmanifest": "application/manifest+json",
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -696,6 +701,35 @@ export function createHandler(d: Deps) {
     const path = url.pathname.replace(/\/+$/, "") || "/";
     let mm: RegExpExecArray | null;
     try {
+      // Godot uses relative URLs. Keep the trailing slash and stream the large game files.
+      if (path === "/rpg" && url.pathname !== "/rpg/") {
+        return send(res, 308, "", "text/plain", { location: "/rpg/" + url.search });
+      }
+      if (path === "/rpg" || path.startsWith("/rpg/")) {
+        const name = path === "/rpg" ? "index.html" : path.slice(5);
+        if (!/^index[.a-zA-Z0-9_-]*\.(html|js|wasm|pck|png|json|webmanifest|ico)$/.test(name))
+          return send(res, 404, "", "text/plain");
+        const packed = /\.(wasm|pck)$/.test(name);
+        const file = join(d.publicDir, "rpg", name + (packed ? ".gz" : ""));
+        const info = await stat(file).catch(() => null);
+        if (!info?.isFile()) return send(res, 404, "", "text/plain");
+        const gzip = packed && /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers["accept-encoding"] ?? "");
+        const tag = 'W/"' + info.size + "-" + Math.trunc(info.mtimeMs) + '"';
+        res.setHeader("cache-control", "public, no-cache");
+        res.setHeader("etag", tag);
+        if (packed) res.setHeader("vary", "Accept-Encoding");
+        if (req.headers["if-none-match"] === tag) { res.writeHead(304); res.end(); return; }
+        res.setHeader("content-type", TYPES[extname(name)] || "application/octet-stream");
+        res.setHeader("x-content-type-options", "nosniff");
+        if (gzip) res.setHeader("content-encoding", "gzip");
+        if (req.method === "HEAD") { res.end(); return; }
+        const input = createReadStream(file);
+        try {
+          if (packed && !gzip) await pipeline(input, createGunzip(), res);
+          else await pipeline(input, res);
+        } catch { res.destroy(); }
+        return;
+      }
       if (path === "/healthz") return send(res, 200, "ok", "text/plain");
       if (path === "/favicon.ico") return send(res, 301, "", "text/plain", { location: "/assets/favicon.svg" });
       if (path.startsWith("/api/")) return await api(req, res, path, url);

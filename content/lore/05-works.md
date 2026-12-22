@@ -13,7 +13,7 @@ summary: 同一個宇宙，很多部作品
 
 ## 《第三人生之我是大俠》（RPG）
 
-小說的遊戲版。你陪林曉走過他的高中三年。可以先玩[網頁試玩](https://wulin-rpg.web.app)，Android 即將上架。
+小說的遊戲版。你陪林曉走過他的高中三年。可以先玩[網頁試玩](https://thirdlifegame.app/rpg/)，Android 即將上架。
 
 ## 《第三人生之我是館主》（連線戰略）
 

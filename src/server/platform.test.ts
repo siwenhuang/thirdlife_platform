@@ -1,3 +1,4 @@
+import {generateKeyPairSync, sign} from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -11,13 +12,15 @@ import type { Granter, TitleFetcher, World } from "./worlds.ts";
 
 const GUANZHU: World = { id: "guanzhu", name: "我是館主", origin: "https://g.example", key: "k" };
 
-async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexistent", grant?: Granter, worlds: World[] = [GUANZHU], titles?: TitleFetcher) {
+async function boot(now = () => Date.UTC(2026, 11, 5, 4), publicDir = "/nonexistent", grant?: Granter, worlds: World[] = [GUANZHU], titles?: TitleFetcher, playMock = false) {
   const { Pool } = newDb().adapters.createPg();
   const store = createStore(new Pool() as any);
   await store.init();
   const handle = createHandler({
     store,
-    auth: createAuth({ projectId: "", devAuth: true }),
+    auth: playMock ? async h => h === "Bearer dev:a" || h === "Bearer dev:b"
+      ? {ok:true,uid:h.slice(-1),name:"Test",email:h.slice(-1)+"@example.com",google:true}
+      : {ok:false,status:401,reason:"login"} : createAuth({ projectId: "", devAuth: true }),
     site: { origin: "https://thirdlifegame.app", gaId: "", client: { firebase: null, dev: true } },
     adminEmails: ["boss"],
     novelKey: "k123",
@@ -351,4 +354,55 @@ test("平台直接提供大俠 Web 遊戲、壓縮資產與快取驗證", async 
     }
     assert.equal((await call("/rpg/unknown.js")).status, 404);
   } finally { close(); }
+});
+
+test("Play 買斷驗證、一次綁定、重播、撤銷與期限", async t => {
+  const old = process.env.RPG_PLAY_PUBLIC_KEY;
+  delete process.env.RPG_PLAY_PUBLIC_KEY;
+  let time = Date.now();
+  const {call,close} = await boot(()=>time,undefined,undefined,undefined,undefined,true);
+  t.after(()=>{
+    close();
+    if (old===undefined) delete process.env.RPG_PLAY_PUBLIC_KEY;
+    else process.env.RPG_PLAY_PUBLIC_KEY=old;
+  });
+  const url="/api/rpg/play/";
+  const challenge = () => call(url+"challenge",{body:{}});
+  assert.equal((await challenge()).status,503);
+  const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+  process.env.RPG_PLAY_PUBLIC_KEY=publicKey.export({format:"der",type:"spki"}).toString("base64");
+  const status = (as?:string)=>call(url+"status",{as});
+  const bind = (claim:string,as?:string)=>call(url+"bind",{body:{claim,email:as+"@example.com"},as});
+  const proof = async (code=0,pkg="com.siwen.wulinrpg",offset=0)=>{
+    const {data:{id,nonce}}=await challenge();
+    const data=[code,nonce,pkg,144,"test-user",++time+offset].join("|")+":VT=123";
+    return {id,data,signature:sign("RSA-SHA1",Buffer.from(data),privateKey).toString("base64"),link:true};
+  };
+  const verify = (body:unknown)=>call(url+"verify",{body});
+  assert.equal((await status()).status,401);
+  assert.equal((await status("a")).data.owned,false);
+  assert.equal((await verify(await proof(0,"other.app"))).status,403);
+  assert.equal((await verify(await proof(0,undefined,-400000))).status,403);
+  const input=await proof();
+  assert.equal((await verify({...input,data:input.data+"!"})).status,403);
+  assert.equal((await verify({...input,id:(await proof()).id})).status,403);
+  const first=await verify(input);
+  assert.equal(first.data.owned,true);
+  assert.equal((await verify(input)).status,403);
+  assert.equal((await bind(first.data.claim)).status,401);
+  assert.equal((await call(url+"bind",{body:{claim:first.data.claim,email:"b@example.com"},as:"a"})).status,409);
+  assert.equal((await bind(first.data.claim,"a")).data.owned,true);
+  assert.equal((await bind(first.data.claim,"a")).status,409);
+  const again=await verify(await proof());
+  assert.equal((await bind(again.data.claim,"b")).status,409);
+  assert.equal((await status("a")).data.owned,true);
+  assert.equal((await status("b")).data.owned,false);
+  assert.equal((await verify(await proof(1))).data.owned,false);
+  assert.equal((await status("a")).data.owned,false);
+  const renewed=await verify(await proof());
+  assert.equal((await status("a")).data.owned,true);
+  time+=610000;
+  assert.equal((await bind(renewed.data.claim,"a")).status,409);
+  time+=31*86400000;
+  assert.equal((await status("a")).data.owned,false);
 });

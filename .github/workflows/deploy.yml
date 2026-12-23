@@ -62,6 +62,8 @@ jobs:
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
       - name: 部署
+        env:
+          RPG_PLAY_PUBLIC_KEY: ${{ vars.RPG_PLAY_PUBLIC_KEY }}
         run: ./deploy/deploy.sh
       - name: 確認服務活著
         run: |

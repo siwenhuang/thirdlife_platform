@@ -42,7 +42,8 @@ export function layout(cfg: SiteConfig, o: LayoutOpts, main: string): string {
   const og = o.ogImage ?? `${cfg.origin}/assets/promo/og.png`;
   // GA_ID 可以是 GA4 評估 ID（G-）或 Google 代碼／代碼管理工具的容器 ID（GTM-）
   const gid = esc(cfg.gaId);
-  const ga = !cfg.gaId
+  // Account URLs may carry a one-use Play claim in the fragment.
+  const ga = !cfg.gaId || o.path === "/account"
     ? ""
     : cfg.gaId.startsWith("GTM-")
       ? `<script async src="https://www.googletagmanager.com/gtm.js?id=${gid}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());</script>`

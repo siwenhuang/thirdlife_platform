@@ -41,6 +41,7 @@ function backUrl(): string | null {
 }
 
 async function renderAccount(root: HTMLElement) {
+  const claim = location.hash.match(/^#rpg-play=([0-9a-f]{64})$/)?.[1];
   const m = await me();
   if (!m) {
     root.innerHTML = `<p>用 Google 帳號登入，就完成註冊。帳號和《我是大俠》《我是館主》共用。</p>
@@ -50,7 +51,32 @@ async function renderAccount(root: HTMLElement) {
     return;
   }
   const a = m.account;
+  if (claim) {
+    root.innerHTML = `<section class="box"><h2>大俠 RPG・綁定完整版</h2>
+      <p>目前的 Google 帳號為 <strong id="play-user"></strong>。</p>
+      <p>只有在你剛從自己的 Android 遊戲開啟此頁時才確認。每份授權只能綁定一個帳號，無須再次付款。請勿分享此連結。</p>
+      <button class="btn primary" id="bind-play">確認綁定</button> <button class="btn" id="switch-play">切換帳號</button>
+      <p id="play-feedback" role="status"></p></section>`;
+    const info = await api("/api/rpg/play/status").catch(()=>null);
+    document.getElementById("play-user")!.textContent = info?.email || m.googleName;
+    document.getElementById("switch-play")!.onclick = () => void signOut();
+    const btn = document.getElementById("bind-play") as HTMLButtonElement;
+    btn.disabled = !info?.email;
+    const msg = document.getElementById("play-feedback")!;
+    if (btn.disabled) msg.textContent = "無法確認帳號，請重新登入。";
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try {
+        const result = await api("/api/rpg/play/bind",{claim,email:info.email});
+        if (!result.owned) throw Error("請重新驗證");
+        history.replaceState(null,"",location.pathname);
+        root.innerHTML = '<h2>已解鎖大俠 RPG 完整版</h2><a class="btn primary" href="/rpg/">進入網頁版</a>';
+      } catch (e:any) { msg.textContent = e.message; btn.disabled=false; }
+    };
+    return;
+  }
   const g: GameInfo | null = await api("/api/me/games").catch(() => null);
+  const play = await api("/api/rpg/play/status").catch(()=>null);
   const back = backUrl();
   root.innerHTML = `${a && back && !a.banned ? `<div class="box"><p>註冊好了，現在可以回到遊戲開通。</p><a class="btn primary" href="${esc(back)}">回到遊戲</a></div>` : ""}${
     a
@@ -59,7 +85,7 @@ async function renderAccount(root: HTMLElement) {
         <p>稱號：${a.titles.length ? a.titles.map((t) => `<span class="chip">${esc(t)}</span>`).join("") : '<span class="note">還沒有稱號，到各個世界去拿吧。</span>'}</p>
         <p class="note">前世紀錄：還沒有。角色在任何世界結束一段人生，都會記在這裡。</p></div>`
       : `<p>歡迎，${esc(m.googleName || "旅人")}。最後一步：</p>`
-  }${a ? gameStatus(g) : ""}${nickForm(m, "", g)}
+  }${play?.owned ? '<section class="box"><h3>大俠 RPG・已綁定 Google Play</h3><a class="btn" href="/rpg/">進入完整版</a></section>' : ""}${a ? gameStatus(g) : ""}${nickForm(m, "", g)}
   <p style="margin-top:24px">${m.admin ? '<a href="/admin">進入後台</a>　' : ""}<a href="#" id="logout">登出</a></p>`;
   document.getElementById("logout")!.addEventListener("click", (e) => {
     e.preventDefault();

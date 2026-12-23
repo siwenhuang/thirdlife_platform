@@ -1,3 +1,4 @@
+import { checkPlay, digest, nonce, playKey, ticket, tokenOK } from "./play.ts";
 // 路由：頁面、靜態檔、API。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createReadStream } from "node:fs";
@@ -112,7 +113,7 @@ export function createHandler(d: Deps) {
     return c;
   };
 
-  async function readJson(req: IncomingMessage, max = 1_000_000): Promise<any> {
+  async function readJson(req: IncomingMessage, max = 1_000_000, privateBody = false): Promise<any> {
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const c of req) {
@@ -123,7 +124,7 @@ export function createHandler(d: Deps) {
     if (!size) return {};
     try {
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      ctx(req).body = body;
+      if (!privateBody) ctx(req).body = body;
       return body;
     } catch {
       throw new HttpError(400, "格式不對");
@@ -268,6 +269,34 @@ export function createHandler(d: Deps) {
   async function api(req: IncomingMessage, res: ServerResponse, path: string, url: URL) {
     const m = req.method ?? "GET";
 
+    if (path === "/api/rpg/play/challenge" && m === "POST") {
+      if (!playKey()) throw new HttpError(503,"尚未設定 Google Play 授權公鑰");
+      const id = ticket(), challenge = nonce();
+      await s.playChallenge(digest(id),challenge,now());
+      return json(res,200,{id,nonce:challenge});
+    }
+    if (path === "/api/rpg/play/verify" && m === "POST") {
+      const b = await readJson(req,16384,true);
+      const proof = checkPlay(b?.data,b?.signature,now());
+      const claim = b?.link===true && proof?.owned ? ticket() : null;
+      if (!proof || !tokenOK(b?.id) || !await s.playProof(digest(b.id),proof,claim && digest(claim),now()))
+        throw new HttpError(403,"授權無效或已過期，請重新驗證");
+      return json(res,200,{owned:proof.owned,claim});
+    }
+    if ((path === "/api/rpg/play/bind" && m==="POST") || (path === "/api/rpg/play/status" && m==="GET")) {
+      const w = await who(req);
+      if (!w.google || !w.email) throw new HttpError(403,"請使用 Google 帳號登入");
+      const a = await s.account(w.uid);
+      if (a?.banned) throw new HttpError(403,"帳號已停用");
+      if (m==="POST") {
+        const body = await readJson(req,1024,true);
+        if (body?.email !== w.email) throw new HttpError(409,"登入帳號已變更，請重新整理後確認");
+        const claim = body?.claim;
+        if (!tokenOK(claim) || !await s.playBind(w.uid,digest(claim),now()))
+          throw new HttpError(409,"連結已使用、過期或授權已綁定其他帳號。請回 Android 版重新驗證。");
+      }
+      return json(res,200,{email:w.email,owned:await s.playOwned(w.uid,now())});
+    }
     if (path === "/api/survivor" && (m === "GET" || m === "POST")) {
       const a = await member(req);
       const day = Math.floor((now() + 8 * 3600_000) / 86400_000);

@@ -6,6 +6,7 @@ export interface AuthConfig {
   devAuth: boolean; // 本機開發用：接受 "dev:名字" 當作登入，正式環境一定要關
 }
 export interface Who {
+  google?: boolean;
   uid: string;
   email: string;
   name: string;
@@ -30,7 +31,7 @@ export function createAuth(cfg: AuthConfig, keys?: JWTVerifyGetKey) {
       const { payload } = await jwtVerify(token, jwks, { issuer: `https://securetoken.google.com/${cfg.projectId}`, audience: cfg.projectId, algorithms: ["RS256"] });
       if (typeof payload.sub !== "string" || !payload.sub) return { ok: false, status: 401, reason: "登入無效" };
       const email = typeof payload.email === "string" && payload.email_verified === true ? payload.email.toLowerCase() : "";
-      return { ok: true, uid: payload.sub, email, name: typeof payload.name === "string" ? payload.name : "" };
+      return { ok: true, google: (payload.firebase as any)?.sign_in_provider === "google.com", uid: payload.sub, email, name: typeof payload.name === "string" ? payload.name : "" };
     } catch {
       return { ok: false, status: 401, reason: "登入過期，請重新登入" };
     }

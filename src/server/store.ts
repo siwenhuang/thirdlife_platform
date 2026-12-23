@@ -148,6 +148,8 @@ export function createStore(db: Q) {
   return {
     async init() {
       const sql = [
+        `create table if not exists tl_rpg_challenges (id text primary key, nonce integer unique not null, expires bigint not null)`,
+        `create table if not exists tl_rpg_play (owner text primary key, uid text unique, issued bigint not null, active boolean not null, claim text unique, expires bigint)`,
         `create table if not exists tl_accounts (uid text primary key, email text not null default '', nickname text not null, avatar text not null default '', titles text not null default '[]', created_at timestamptz not null, last_at timestamptz not null, banned boolean not null default false, ban_reason text not null default '')`,
         `create unique index if not exists tl_accounts_nick on tl_accounts (lower(nickname))`,
         `create table if not exists tl_boards (id bigserial primary key, name text not null, descr text not null default '', sort integer not null default 0, hidden boolean not null default false)`,
@@ -184,6 +186,34 @@ export function createStore(db: Q) {
     },
 
     // ── 帳號 ──
+    async playChallenge(id:string, nonce:number, now:number) {
+      await db.query("delete from tl_rpg_challenges where expires <= $1",[now]);
+      await db.query("insert into tl_rpg_challenges values ($1,$2,$3)",[id,nonce,now+300000]);
+    },
+    async playProof(id:string, proof:{challenge:number;owner:string;owned:boolean;issued:number}, claim:string|null, now:number) {
+      const used = await db.query("delete from tl_rpg_challenges where id=$1 and nonce=$2 and expires>$3 returning id",[id,proof.challenge,now]);
+      if (!used.rows.length) return false;
+      // Never reassign a UID when refreshing or revoking a Play license.
+      const result = await db.query(`insert into tl_rpg_play(owner,issued,active,claim,expires) values($1,$2,$3,$4,$5)
+        on conflict(owner) do update set issued=excluded.issued,active=excluded.active,claim=excluded.claim,expires=excluded.expires
+        where tl_rpg_play.issued < excluded.issued returning owner`,
+        [proof.owner,proof.issued,proof.owned,proof.owned ? claim : null,now+600000]);
+      return result.rows.length === 1;
+    },
+    async playBind(uid:string, claim:string, now:number) {
+      try {
+        const r = await db.query(`update tl_rpg_play set uid=$1,claim=null where claim=$2 and expires>$3
+          and active=true and (uid is null or uid=$1) returning owner`,[uid,claim,now]);
+        return r.rows.length === 1;
+      } catch (err:any) {
+        if (err.code==="23505") return false;
+        throw err;
+      }
+    },
+    async playOwned(uid:string, now:number) {
+      const r = await db.query("select owner from tl_rpg_play where uid=$1 and active=true and issued>$2",[uid,now-30*86400000]);
+      return r.rows.length > 0;
+    },
     async account(uid: string): Promise<Account | null> {
       const { rows } = await db.query(`select * from tl_accounts where uid = $1`, [uid]);
       return rows[0] ? toAccount(rows[0]) : null;

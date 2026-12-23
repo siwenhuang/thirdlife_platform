@@ -31,7 +31,7 @@ AGENT_AS="${AGENT_AS:-siwen0205@gmail.com}" # AI 代理在討論區發文用的�
 # 帳號編號不是密碼，放環境變數：FB 粉專、Threads 使用者、IG 商業帳號（沒給就是空的＝複製模式）
 # 沒給的就不動（自動上版不會帶這些變數，不能把雲端上已經設好的洗成空的）
 SOCIAL_IDS=""
-for kv in FB_PAGE_ID THREADS_USER_ID IG_USER_ID; do
+for kv in RPG_PLAY_PUBLIC_KEY FB_PAGE_ID THREADS_USER_ID IG_USER_ID; do
   if [ -n "${!kv:-}" ]; then SOCIAL_IDS="${SOCIAL_IDS}|${kv}=${!kv}"; fi
 done
 

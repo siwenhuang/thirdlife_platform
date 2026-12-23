@@ -154,7 +154,20 @@ body {
       return true;
     },
     async signOut() { await CL.api.U.signOut(CL.api.auth); return true; },
-    async memberGet(uid) { const F = CL.api.F, s = await F.getDoc(F.doc(CL.api.db, 'members', uid)); return s.exists() ? Object.assign({}, s.data(), { at: ms(s.data().at) }) : null; },
+    async memberGet(uid) {
+      const { F, auth, db } = CL.api;
+      const s = await F.getDoc(F.doc(db, 'members', uid));
+      if (s.exists()) return Object.assign({}, s.data(), { at: ms(s.data().at) });
+      if (!platform() || auth.currentUser?.uid !== uid) return null;
+      const token = await auth.currentUser.getIdToken();
+      const response = await fetch('/api/rpg/play/status', {
+        headers: { authorization: 'Bearer ' + token }, cache: 'no-store', redirect: 'error'
+      });
+      if (response.status === 403 || response.status === 404) return null;
+      if (!response.ok) throw Error('無法確認 Play 授權');
+      const status = await response.json();
+      return status.owned === true && auth.currentUser?.uid === uid ? { via: 'play' } : null;
+    },
     async legacyClaim(u) { const F = CL.api.F; try { await F.setDoc(F.doc(CL.api.db, 'members', u.uid), memberDoc(u, { via: 'legacy' })); return true; } catch (e) { if (e && e.code === 'permission-denied') return false; throw e; } },
     async redeem(u, code) {
       const F = CL.api.F, db = CL.api.db, ref = F.doc(db, 'invites', code); let s;

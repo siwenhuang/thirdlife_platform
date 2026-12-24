@@ -1,0 +1,751 @@
+extends RefCounted
+# Pure court model. Positions use metres on X/Z. Rendering does not decide possession.
+const Contest = preload("res://src/contest.gd")
+const Feet = preload("res://src/footwork.gd")
+enum Phase { LIVE, PASS, SHOT, BOARD, RESET, FINAL }
+const RIM = Vector2(0,1.45)
+const ARC = 6.55
+const OFFENSE = [Vector2(0,8.9),Vector2(-6.22,5.4),Vector2(4.3,3.75)]
+const DEFENSE = [Vector2(1.6,5.6),Vector2(-3.9,3.1),Vector2(2.0,2.05)]
+const SPEEDS = [4.9,4.42,4.55,4.22,3.97]
+const GOAL = 11
+var profile
+var online=false
+var roster=[]
+var ball_target=-1
+var opening=0
+
+# Six independent controllers. "active" is the local view only.
+func human(i):
+	return online or i==0
+
+func direction_of(i):
+	return actors[i].intent if online else aim
+
+func guarding_at(i):
+	return actors[i].guard if online else (i==0 and guarding)
+
+func boxing_at(i):
+	return actors[i].box if online else (box_target if i==0 else -1)
+
+func defending(i):
+	return (i<3)!=(team==0)
+
+func configure(players,local_seat,first=0):
+	assert(players.size()==6)
+	online=true
+	roster=players.duplicate(true)
+	active=local_seat
+	opening=first
+	for i in 6:
+		actors[i].number=roster[i].number
+		actors[i].role=roster[i].role
+	setup(first)
+var rng = RandomNumberGenerator.new()
+var actors = []
+var phase = Phase.LIVE
+var scores = [0,0]
+var stats = {"shots":0,"hits":0,"steals":0,"blocks":0,"boards":0}
+var clock = 120.0
+var possession = 18.0
+var overtime = false
+var team = 0
+var active = 0
+var owner = 0
+var receiver = 0
+var assister=-1
+var assist_until=0
+var elapsed = 0.0
+var duration = 0.0
+var age = 0.0
+var aim = Vector2.ZERO
+# All control windows in seconds, simulation at 60 Hz.
+const FAKE = 0.15
+const RELEASE = 0.32
+var tick=0
+var release_tick=-1000
+var shot_kind=0
+var block_frame=-1
+var block_by=-1
+var released_mark=-1
+var personal_boards=0
+var resolved_boards=0
+var moves={"brake":0,"cross":0,"fake":0,"contact":0,"box":0,"catch":0}
+var box_target=-1
+var box_credit=0.0
+var stop_window=0.0
+var pull_up=false
+var release_pos=Vector2.ZERO
+var block_hint=""
+var last_pressure=0.0
+var release_pressure=0.0
+var last_rate=0.0
+var hand_side=1.0
+var catch_press=false
+var catch_window=0.0
+var drill=-1
+var guarding = false
+var call_lock = 0.0
+var fake_time = 0.0
+var charge = -1.0
+var ai_wait = 0.0
+var wind = 0.0
+var passes = 0
+var pts = 0
+var good = false
+var dunk = false
+var cooldown = 0.0
+var used = false
+var origin = Vector3.ZERO
+var landing = Vector2.ZERO
+var notice = ""
+var ttl = 0.0
+var next_team = 0
+var last_shot_hit = false
+
+class Athlete:
+	var intent=Vector2.ZERO
+	var guard=false
+	var box=-1
+	var credit=0.0
+	var cd=0.0
+	var called=0.0
+	var used_skill=false
+	var pressure_at_release=0.0
+	var points=0
+	var rebounds=0
+	var blocks=0
+	var steals=0
+	var assists=0
+	var block_tick=-1000
+	var enabled=true
+	var rebounding=false
+	var cut_used=false
+	var cut_time=0.0
+	var lean=0.0
+	var pos = Vector2.ZERO
+	var velocity = Vector2.ZERO
+	var jump = 0.0
+	var hand = 0.0
+	var dash = 0.0
+	var burst = Vector2.ZERO
+	var freeze = 0.0
+	var rest = 0.0
+	var role = 0
+	var stride = 0.0
+	var number = 0
+	func _init(r,n):
+		role = r
+		number = n
+
+func _init(career, game_seed = 0):
+	profile = career
+	if game_seed:
+		rng.seed = game_seed
+	else:
+		rng.randomize()
+	for i in 6:
+		actors.append(Athlete.new([profile.role,1,4,0,1,4][i],[profile.number,11,35,4,23,15][i]))
+	setup(0)
+
+func setup(t):
+	team = t
+	block_by=-1
+	block_frame=-1
+	release_tick=-1000
+	box_target=-1
+	box_credit=0.0
+	stop_window=0.0
+	block_hint=""
+	catch_press=false
+	catch_window=0.0
+	pull_up=false
+	hand_side=1.0
+	dunk=false
+	guarding = false
+	call_lock=0.0
+	fake_time=0.0
+	if not online: active = 0
+	assister=-1
+	owner = t*3
+	phase = Phase.LIVE
+	charge = -1.0
+	wind = 0.0
+	age = 0.0
+	passes = 0
+	possession = 18.0
+	ai_wait = 1.85
+	last_shot_hit = false
+	for i in 6:
+		var p = actors[i]
+		p.pos = OFFENSE[i%3] if (i < 3) == (team == 0) else DEFENSE[i%3]
+		p.velocity = Vector2.ZERO
+		p.guard=false
+		p.box=-1
+		p.credit=0.0
+		p.called=0.0
+		p.dash = 0.0
+		p.rebounding=false
+		p.block_tick=-1000
+		p.lean=0.0
+		p.freeze = 0.0
+		p.jump = 0.0
+		p.hand = 0.0
+		p.rest = 0.0
+
+func msg(s, seconds = 0.88):
+	notice = s
+	ttl = seconds
+
+func transition(new_phase, seconds):
+	phase = new_phase
+	duration = seconds
+	elapsed = 0.0
+	charge = -1.0
+	wind = 0.0
+
+func check_end():
+	if scores.max() >= GOAL or (clock <= 0 and scores[0] != scores[1]):
+		transition(Phase.FINAL,0)
+		return true
+	if clock <= 0 and not overtime:
+		overtime = true
+		msg("延長賽・下一球決勝",1.6)
+	return false
+
+func exchange(t):
+	next_team = t
+	guarding=false
+	box_target=-1
+	catch_press=false
+	transition(Phase.RESET,1.18)
+
+func nearest(pos, side, skip = -1):
+	var chosen = -1
+	var best = INF
+	for j in range(side*3,side*3+3):
+		if j == skip or not actors[j].enabled:
+			continue
+		var d = pos.distance_squared_to(actors[j].pos)
+		if d < best:
+			best = d
+			chosen = j
+	return chosen
+
+func gap(i):
+	var p = actors[i].pos
+	var n=nearest(p,1 if i<3 else 0)
+	return p.distance_to(actors[n].pos) if n>=0 else 100.0
+
+func target():
+	var best = -INF
+	var to = -1
+	for j in range(3*team,3*team+3):
+		if j == owner or not actors[j].enabled:
+			continue
+		var value = gap(j) - actors[j].pos.distance_to(RIM)*0.13
+		if human(owner):
+			value += 6.0*direction_of(owner).dot(actors[owner].pos.direction_to(actors[j].pos))
+		if online and actors[j].called>0: value+=2.4
+		if value > best:
+			best = value
+			to = j
+	return to
+
+func ball_at(v,h):
+	return Vector3(v.x,h,v.y)
+
+func ball_position():
+	var p = actors[owner]
+	var t = clampf(elapsed/maxf(duration,0.01),0,1)
+	if phase == Phase.PASS:
+		return origin.lerp(ball_at(actors[receiver].pos,1.2),t)+Vector3.UP*0.35*sin(PI*t)
+	if phase == Phase.SHOT:
+		var dest = ball_at(RIM,3.06)
+		if not good:
+			dest.x += 0.29 if landing.x>0 else -0.29
+		# The drive and ball travel share the same F0 as the blocking window.
+		if shot_kind==Contest.Kind.SLAM:
+			var u=clampf((tick-release_tick)/18.0,0,1)
+			return origin.lerp(dest,u)+Vector3.UP*0.39*4*u*(1-u)
+		if shot_kind==Contest.Kind.LAYUP:
+			var u=clampf((tick-release_tick-3)/maxf(1,duration*60-3),0,1)
+			return origin.lerp(dest,u)+Vector3.UP*0.98*4*u*(1-u)
+		return origin.lerp(dest,t)+Vector3.UP*1.56*4*t*(1-t)
+	if phase == Phase.BOARD:
+		return origin.lerp(ball_at(landing,0.4),t)+Vector3.UP*3.1*t*(1-t)
+	if phase == Phase.RESET and last_shot_hit:
+		return ball_at(RIM,maxf(0.23,3.05-7*elapsed*elapsed))
+	if charge>=0 or wind>0 or (fake_time>0 and human(owner)):
+		var lift=0.92*sin(PI*p.jump/0.64)
+		if wind>0: lift=clampf((0.18-wind)/0.18,0,1)*0.70
+		return ball_at(p.pos,2.05+lift)+Vector3(0.18,0,0)
+	var hand=hand_side if human(owner) else 1.0
+	var rhythm=0.24+absf(sin(age*7.5))*0.89
+	if p.lean>0.0:
+		hand*=1.0-2.0*p.lean/0.2
+		rhythm=0.26+0.72*absf(hand)
+	return ball_at(p.pos,rhythm)+Vector3(hand*0.5,0,0)
+
+func give(to):
+	if to<0: return
+	assister=owner
+	fake_time=0.0
+	catch_window=0.0
+	actors[to].called=0.0
+	stop_window=0
+	pull_up=false
+	catch_press=false
+	origin = ball_at(actors[owner].pos,1.2)
+	receiver = to
+	passes += 1
+	transition(Phase.PASS,clampf(actors[to].pos.distance_to(actors[owner].pos)/17,0.18,0.57))
+
+func shoot(strength, special = -1):
+	var p = actors[owner]
+	var d = p.pos.distance_to(RIM)
+	released_mark=Contest.primary(self,owner)
+	var tight=Contest.pressure(self,owner,released_mark) if released_mark>=0 else 0.0
+	release_tick=tick
+	block_by=-1
+	block_frame=-1
+	last_pressure=tight
+	release_pressure=Contest.pressure(self,owner,0) if team==1 else tight
+	if online:
+		for j in 6:
+			actors[j].pressure_at_release=Contest.pressure(self,owner,j) if defending(j) else tight
+	release_pos=p.pos
+	block_hint=""
+	box_credit=0.0
+	var perfect = strength>=0.68
+	pts = 3 if d>ARC else 2
+	dunk = special==2 or (perfect and d<1.82 and p.role>=3)
+	shot_kind=Contest.kind(d,dunk)
+	var rate = 0.61 if pts==3 else (0.94 if d<2.0 else 0.77)
+	if (p.role==1 and pts==3) or (p.role==2 and pts==2) or (p.role>=3 and d<2):
+		rate += 0.12
+	rate -= tight*0.35 + maxf(0,d-7.5)*0.11
+	if team==0:
+		stats.shots += 1
+	if human(owner):
+		rate += 0.09 if perfect else -0.08
+		if special==1 and tight<=0.0 and d<8.4:
+			rate = 1.0
+		var label=Contest.DESCRIPTIONS[Contest.band(tight)]
+		if pull_up and special<0 and d>=2:
+			rate+=0.09*(1.0-tight)
+			moves.brake+=1
+			label="急停跳投・"+label
+		if catch_window>0 and special<0:
+			rate+=0.065*(1.0-tight)
+			moves["catch"]+=1
+			label="接球即投"
+		msg(label,0.61)
+	else:
+		rate -= 0.05
+	pull_up=false
+	last_rate=1.0-tight*0.16 if dunk else clampf(rate,0.035,1.0)
+	good = rng.randf()<last_rate
+	p.jump = 0.48 if charge>0 or not human(owner) else 0.64
+	p.dash = 0.0
+	origin = ball_at(p.pos,2.75 if p.jump<0.6 else 2.12)
+	landing = Vector2(rng.randf_range(-3.2,3.2),rng.randf_range(2.6,4.3))
+	transition(Phase.SHOT,0.30 if dunk else (0.66 if d<3 else 0.86))
+	if dunk:
+		msg("灌籃！",0.46)
+func begin_block(i):
+	var p=actors[i]
+	p.block_tick=tick
+	p.jump=0.64
+	p.dash=0.0
+	p.rebounding=false
+	if not online and i==0 and phase==Phase.SHOT:
+		var offset_frames=Contest.offset(shot_kind,tick-release_tick)
+		if offset_frames>0:
+			block_hint=Contest.timing_hint(shot_kind,offset_frames)
+			msg(block_hint,0.72)
+
+func check_blocks():
+	var frame=tick-release_tick
+	var w=Contest.WINDOWS[shot_kind]
+	if frame>w.y: return
+	for i in range(3*(1-team),3*(1-team)+3):
+		var p=actors[i]
+		if not p.enabled or p.block_tick<0 or tick-p.block_tick>60: continue
+		var hand_frame=tick-p.block_tick
+		if not Contest.in_window(shot_kind,frame,hand_frame):
+			if not online and i==0 and frame==0:
+				var err=Contest.offset(shot_kind,p.block_tick-release_tick)
+				if err<0:
+					block_hint=Contest.timing_hint(shot_kind,err)
+					msg(block_hint,0.58)
+			continue
+		var reason=Contest.geometry(self,i)
+		if reason!="":
+			if not online and i==0:
+				block_hint=reason
+				msg(reason,0.46)
+			continue
+		deflect(i)
+		break
+
+func deflect(i):
+	block_by=i
+	actors[i].blocks+=1
+	block_frame=tick-release_tick
+	block_hint=""
+	origin = ball_position()
+	landing = actors[owner].pos + Vector2(rng.randf_range(-1.8,1.8),2.1)
+	landing = landing.clamp(Vector2(-7,0.7),Vector2(7,10.4))
+	transition(Phase.BOARD,0.52)
+	if i<3:
+		stats.blocks += 1
+	msg(roster[i].nick+"  火鍋！" if online else ("火鍋！" if i<3 else "出手被封阻"))
+
+func sprint(i, direction, fast = false):
+	var p = actors[i]
+	p.cut_time=0.0
+	p.cut_used=false
+	p.dash = 0.37 if fast else 0.265
+	p.burst = direction.normalized() if direction.length()>0.1 else p.pos.direction_to(RIM)
+	p.rest = 0.45 if fast else 2.4
+	if human(i) and owner==i:
+		hand_side=signf(p.burst.x) if absf(p.burst.x)>0.2 else hand_side
+		if fake_time>0:
+			var mark=nearest(p.pos,1-team)
+			if direction_of(i).length()<0.2 and mark>=0:
+				var side=1 if actors[mark].pos.x<=p.pos.x else -1
+				p.burst=(p.pos.direction_to(RIM)+Vector2(0.82*side,0)).normalized()
+			p.dash+=0.047
+			moves.fake+=1
+			msg("假投真切",0.47)
+			fake_time=0.0
+
+func steal(i):
+	var p = actors[i]
+	p.rest = 1.8
+	p.hand=0.28
+	if p.pos.distance_to(actors[owner].pos)<1.5 and actors[owner].dash<=0 and wind<=0 and rng.randf()<(0.64 if human(i) else 0.24):
+		if i<3:
+			stats.steals += 1
+		p.steals+=1
+		msg(roster[i].nick+"  抄截！" if online else ("抄截成功！" if i<3 else "被抄截了"))
+		exchange(1-team)
+	elif human(i):
+		p.freeze = 0.23
+		if not online: msg("抄截落空",0.47)
+
+func action(key, down = true):
+	control(active,key,down)
+
+func control(i,key,down=true):
+	var p=actors[i]
+	var stick=direction_of(i)
+	var defense=defending(i)
+	if not down:
+		if key=="pass":
+			if online: p.guard=false
+			else: guarding=false
+		if key=="shot" and receiver==i: catch_press=false
+		if key=="shot" and owner==i and charge>=0 and charge<FAKE and phase==Phase.LIVE:
+			charge=-1.0
+			fake_time=Feet.COUNTER_WINDOW
+			var idx=nearest(p.pos,1-team)
+			var mark=actors[idx] if idx>=0 else null
+			if not online and mark!=null and mark.enabled and mark.pos.distance_to(p.pos)<2.15 and mark.jump<=0 and (drill==1 or rng.randf()<0.54):
+				mark.jump=0.53
+				mark.freeze=0.73
+			if not online: msg("假投",0.28)
+		return
+	if phase in [Phase.FINAL,Phase.RESET]:
+		return
+	if drill>=0 and phase==Phase.LIVE and team==0 and key=="pass": return
+	if phase==Phase.PASS and key!="pass" and key!="shot": return
+	if phase==Phase.SHOT and key not in ["pass","shot"]: return
+	if key=="pass" and (defense or phase in [Phase.SHOT,Phase.BOARD]):
+		if online: p.guard=true
+		else: guarding=true
+		return
+	if key=="shot" and phase==Phase.PASS and receiver==i:
+		catch_press=true
+		return
+	if p.jump>0 or p.freeze>0:
+		return
+	if phase==Phase.BOARD:
+		if key=="shot":
+			p.jump=0.64
+			p.rebounding=true
+			if (p.credit if online else box_credit)>0:
+				moves.box+=1
+				msg("卡位起跳",0.37)
+			p.pos=p.pos.move_toward(landing,0.32)
+		return
+	if defense:
+		if key=="shot" and phase in [Phase.LIVE,Phase.SHOT]:
+			begin_block(i)
+		if key=="dash" and phase==Phase.LIVE and p.rest<=0:
+			steal(i)
+		if key=="skill" and p.rest<=0:
+			sprint(i,stick if stick.length()>0.1 else actors[owner].pos-p.pos)
+		return
+	if phase!=Phase.LIVE or charge>=0:
+		return
+	if owner!=i:
+		if online and key=="pass":
+			p.called=1.05
+			return
+		if key=="pass" and call_lock<=0 and wind<=0 and possession>0.6:
+			give(0)
+			call_lock=0.75
+			msg("要球！",0.36)
+		if key=="dash" and p.rest<=0:
+			sprint(i,stick)
+		return
+	match key:
+		"pass":
+			give(target())
+			call_lock=0.65
+		"shot":
+			pull_up=stop_window>0 or p.dash>0 or (stick.length()<0.16 and p.velocity.length()>3.0)
+			p.dash=0.0
+			p.velocity=Vector2.ZERO
+			fake_time=0.0
+			charge=0.0
+		"dash":
+			if p.rest<=0:
+				sprint(i,stick)
+		"skill":
+			if (p.cd if online else cooldown)>0:
+				return
+			var s = roster[i].skill if online else profile.skill
+			var d = p.pos.distance_to(RIM)
+			if s==1 and d<=ARC:
+				if not online: msg("退到三分線外")
+				return
+			if s==2 and d>2.6:
+				if not online: msg("再靠近籃框")
+				return
+			if s==0:
+				sprint(i,stick,true)
+			else:
+				shoot(0.72,s)
+			if online:
+				p.cd=16.0-2*roster[i].rank
+				p.used_skill=true
+			else:
+				cooldown = 16.0-2*profile.mastery[s]
+				used = true
+			msg(profile.SKILLS[s],0.65)
+
+func think(dt):
+	if wind>0:
+		wind -= dt
+		if wind<=0:
+			shoot(0.72)
+		return
+	ai_wait -= dt
+	if ai_wait>0 and possession>1.5:
+		return
+	var to = target()
+	if to>=0 and possession>3 and passes<2 and (gap(to)>gap(owner)+0.6 or rng.randf()<0.36):
+		give(to)
+	elif possession>3 and actors[owner].rest<=0 and actors[owner].pos.distance_to(RIM)>3.5 and rng.randf()<0.46:
+		sprint(owner,Vector2.ZERO)
+		ai_wait = 0.74
+	else:
+		wind = 0.46
+		msg("準備投籃" if team else "隊友出手",0.24)
+
+func walk(i,dt):
+	var p = actors[i]
+	var speed = SPEEDS[p.role]
+	var prior=p.velocity
+	p.velocity = Vector2.ZERO
+	for k in ["dash","freeze","rest","jump","hand","lean","cd","credit","called"]:
+		p.set(k,maxf(0,p.get(k)-dt))
+	if p.jump<=0: p.rebounding=false
+	if not p.enabled or p.jump>0.08 or p.freeze>0:
+		return
+	if p.dash>0:
+		if human(i) and owner==i and phase==Phase.LIVE:
+			var changed=p.cut_used
+			Feet.read_cut(self,p,dt)
+			if not changed and p.cut_used:
+				hand_side=-hand_side
+		p.velocity = p.burst*10.7
+	elif human(i):
+		var intent=direction_of(i)
+		if guarding_at(i) and defending(i) and phase in [Phase.LIVE,Phase.PASS]:
+			var handler=actors[receiver if phase==Phase.PASS else owner].pos
+			var spot=handler.move_toward(RIM,1.02)
+			intent=((spot-p.pos)*2.4+intent*0.62).limit_length(1)
+		if owner==i and phase==Phase.LIVE and charge<0 and intent.length()<0.18 and prior.length()>3.0:
+			stop_window=Feet.BRAKE_WINDOW
+		var desired=intent*speed*(0.1 if owner==i and charge>=0 else 1.0)
+		var decel=desired.length()<0.25 or prior.dot(desired)<0
+		p.velocity=prior.move_toward(desired,(95.0 if decel else 65.0)*dt)
+	else:
+		var dest = p.pos
+		var attack = (i<3)==(team==0)
+		if drill==2 and phase==Phase.LIVE:
+			dest=p.pos
+		elif phase==Phase.BOARD:
+			dest = landing
+		elif phase==Phase.SHOT:
+			dest = Vector2((i%3-1)*1.75,2.35 if attack else 3.05)
+		elif attack:
+			if owner==i:
+				if wind<=0 and phase==Phase.LIVE:
+					dest = Vector2(p.pos.x*0.4+sin(age*1.7)*1.3,2.0)
+					speed *= 0.36 if p.role==1 else 0.62
+			elif not (phase==Phase.PASS and receiver==i):
+				dest = OFFENSE[i%3]+Vector2(sin(age*1.8+i),cos(age*1.25+i))*1.2
+				if i%3==2 and sin(age*1.32)>0.28 and actors[owner].pos.x<2.6:
+					dest = Vector2(1.4,2.2)
+				if dest.distance_to(actors[owner].pos)<2.4:
+					dest = Vector2(-actors[owner].pos.x,5.8)
+		else:
+			var mark = team*3+i%3
+			var opponent = actors[mark].pos
+			dest = opponent.move_toward(RIM,1.29 if mark==owner else 2.25)
+			speed *= 0.92 if mark==owner else 0.66
+			if phase==Phase.LIVE and mark==owner and p.pos.distance_to(opponent)<1.47 and p.rest<=0:
+				if ((wind>0 and wind<0.19) or (charge>0.18 and owner==0)) and rng.randf()<dt*2.3:
+					begin_block(i)
+				elif drill<0 and charge<0 and wind<=0 and rng.randf()<dt*0.41:
+					steal(i)
+		p.velocity = ((dest-p.pos)/dt).limit_length(speed*0.86)
+	p.pos += p.velocity*dt
+	p.stride += p.velocity.length()*dt*3.7
+
+func move_all(dt):
+	for i in 6:
+		walk(i,dt)
+		if phase==Phase.RESET:
+			return
+	if online:
+		for j in 6:
+			actors[j].box=-1
+			if phase in [Phase.BOARD,Phase.SHOT]:
+				Feet.set_screen(self,j)
+	elif phase in [Phase.BOARD,Phase.SHOT]:
+		Feet.set_screen(self)
+	else:
+		box_target=-1
+	Feet.separate(self)
+
+func resolve():
+	match phase:
+		Phase.PASS:
+			owner = receiver
+			assist_until=tick+180
+			if human(owner):
+				catch_window=0.48
+				if catch_press:
+					charge=0.0
+					catch_press=false
+			ai_wait = rng.randf_range(1.0,1.95)
+			phase = Phase.LIVE
+		Phase.SHOT:
+			if good:
+				scores[team] += pts
+				actors[owner].points+=pts
+				if assister>=0 and assister!=owner and tick<=assist_until:
+					actors[assister].assists+=1
+				last_shot_hit = true
+				if team==0:
+					stats.hits += 1
+				msg(("海風" if team==0 else "赤焰")+"  +"+str(pts)+("  三分！" if pts==3 else ("  灌籃！" if dunk else "  命中！")),1.1)
+				if not check_end():
+					exchange(1-team)
+			elif not check_end():
+				origin = ball_position()
+				transition(Phase.BOARD,0.69)
+		Phase.BOARD:
+			var best = INF
+			for j in 6:
+				if not actors[j].enabled: continue
+				var val = Feet.rebound_cost(self,j)
+				if val<best:
+					best = val
+					owner = j
+			guarding=false
+			box_target=-1
+			resolved_boards+=1
+			assister=-1
+			actors[owner].rebounds+=1
+			if online:
+				for p in actors:
+					p.guard=false
+					p.box=-1
+					p.credit=0
+			if owner==0: personal_boards+=1
+			if owner<3:
+				stats.boards += 1
+			msg("海風籃板" if owner<3 else "赤焰籃板")
+			if (team==0)!=(owner<3):
+				exchange(1-team)
+			else:
+				phase = Phase.LIVE
+				possession = 18.0
+				passes = 0
+				ai_wait = 1.2
+
+# Exactly one physics step. All animation and input frames share this clock.
+func step(dt,direction):
+	if phase==Phase.FINAL or dt<=0:
+		return
+	tick+=1
+	aim = direction.limit_length(1.0)
+	ttl = maxf(0,ttl-dt)
+	cooldown = maxf(0,cooldown-dt)
+	if phase==Phase.RESET:
+		elapsed += dt
+		if elapsed>=duration:
+			setup(next_team)
+		return
+	age += dt
+	clock = maxf(0,clock-dt)
+	if clock<=0 and not overtime and phase!=Phase.SHOT and check_end():
+		return
+	if phase in [Phase.LIVE,Phase.PASS]:
+		possession = maxf(0,possession-dt)
+		if possession<=0:
+			msg("進攻超時・交換球權")
+			exchange(1-team)
+			return
+	stop_window=maxf(0,stop_window-dt)
+	catch_window=maxf(0,catch_window-dt)
+	box_credit=maxf(0,box_credit-dt)
+	call_lock=maxf(0,call_lock-dt)
+	fake_time=maxf(0,fake_time-dt)
+	if charge>=0:
+		var was = charge
+		charge += dt
+		if was<FAKE and charge>=FAKE:
+			actors[owner].jump=0.65
+			actors[owner].dash=0
+		if charge>=RELEASE:
+			shoot(0.72)
+	if phase==Phase.LIVE and not human(owner):
+		if drill==2:
+			ai_wait-=dt
+			if ai_wait<=0 and wind<=0:
+				wind=0.46
+				msg("出手準備",0.42)
+			if wind>0:
+				wind-=dt
+				if wind<=0: shoot(0.72)
+		else:
+			think(dt)
+	move_all(dt)
+	if phase==Phase.SHOT:
+		elapsed=(tick-release_tick)/60.0
+		check_blocks()
+		if phase==Phase.SHOT and elapsed>=duration:
+			resolve()
+		return
+	if phase in [Phase.PASS,Phase.BOARD]:
+		elapsed += dt
+		if elapsed>=duration:
+			resolve()

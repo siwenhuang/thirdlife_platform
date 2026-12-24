@@ -16,8 +16,8 @@ export const MINI_GAMES: MiniGame[] = [
     id: "baseball",
     name: { zh: "三人上場", en: "Diamond Duel" },
     desc: {
-      zh: "培養你的球員，邀朋友分紅藍兩隊打五球拚總分。也能單人練習或同機輪流投打，觸身球還會引發 12 秒單挑。",
-      en: "Train a player and challenge friends in a five-pitch online team contest. Solo and local modes feature a 12-second duel on a hit by pitch.",
+      zh: "培養自己的球員，邀好友 3 對 3 輪流投打。觸身球一出，六人衝進球場即時亂鬥！也能玩五球打擊賽、單人練習和同機對戰。",
+      en: "Pitch and bat in online 3v3. A hit by pitch starts a six-player brawl. Also includes five-pitch team play, solo practice and local duels.",
     },
     tags: [
       { zh: "棒球試玩版", en: "Baseball demo" },

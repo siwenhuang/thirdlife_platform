@@ -1,13 +1,15 @@
 // 私人打擊賽。每房一列，使用版本號避免跨 Cloud Run 執行個體互相覆寫。
+import {BallError,advance,control,firstDuel,grade,publicDuel,type Duel} from "./showdown.ts";
+export {BallError};
 import type pg from "pg";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { checkNickname } from "../rules.ts";
 
 type Card = { name: string; number: number; level: number; skills: number[] };
-type Seat = Card & { key: string; departed?: boolean; previous?: {id:string; scores:(number|null)[]}; seat: number; ready: boolean; seen: number; scores: (number | null)[] };
+type Seat = Card & { played?:boolean;walks?:number; key: string; departed?: boolean; previous?: {played?:boolean;walks?:number;id:string; scores:(number|null)[]}; seat: number; ready: boolean; seen: number; scores: (number | null)[] };
 type Pitch = { kind: number; x: number; y: number; start: number };
-type Match = { id: string; pitches: Pitch[]; end: number };
-type Room = { players: Seat[]; match: Match | null };
+type Match = { duel?:Duel; id: string; pitches: Pitch[]; end: number };
+type Room = { versus?:boolean; players: Seat[]; match: Match | null };
 const expiry = 30 * 60_000;
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const times = [785, 870, 1000];
@@ -17,9 +19,6 @@ const roll = () => Array.from({length:6},()=>alphabet[randomInt(alphabet.length)
 const blank = (): (number|null)[] => Array(5).fill(null);
 const finished = (r: Room, now: number) => !!r.match && now >= r.match.end;
 
-export class BallError extends Error {
-  constructor(message: string, public status = 400) { super(message); }
-}
 function card(b: any): Card {
   const nick = checkNickname(b?.name);
   if (!nick.ok) throw new BallError(nick.reason);
@@ -39,10 +38,7 @@ function swing(p:Seat, m:Match, b:any, now:number) {
   if (p.scores[n]!==null) return false;
   const pitch=m.pitches[n], lag=now-pitch.start-t;
   if (now<pitch.start || t<0 || t>1400 || lag < -220 || lag > 1800 || now>=m.end) throw new BallError("出棒逾時，這球不計分");
-  const [contact,power,timing]=p.skills;
-  const q=1-Math.hypot((t-times[pitch.kind])/((strong?114:156)+timing*5),
-    Math.hypot((x-pitch.x)*.86,y-pitch.y)/((strong?.44:.67)+.021*contact));
-  p.scores[n]=q<.18?0:q<.45?100:q<(strong?.61:.82)-power*.022?200:500;
+  p.scores[n]=grade(p.skills,pitch,{x,y,t,strong}).points;
   return true;
 }
 function kickoff(r:Room, now:number) {
@@ -51,6 +47,11 @@ function kickoff(r:Room, now:number) {
     if(r.players.some(p=>p.seat===seat))continue;
     r.players.push({key:"",seat,name:cpuNames[seat],number:80+seat,level:1,skills:[1,1,1],seen:now,ready:true,
       scores:Array.from({length:5},()=>[0,0,0,100,100,100,200,200,500][randomInt(9)])});
+  }
+  if(r.versus){
+    for(const p of r.players){p.scores=[null,null];p.walks=0;p.played=false}
+    r.match={id:randomUUID(),pitches:[],duel:firstDuel(r.players,now),end:Number.MAX_SAFE_INTEGER};
+    return;
   }
   const pitches=Array.from({length:5},(_,i)=>({kind:i?randomInt(3):0,x:i?randomInt(-77,78)/100:0,
     y:i?randomInt(-77,78)/100:0,start:now+6300+i*5200}));
@@ -63,10 +64,11 @@ function retire(r:Room,p:Seat){
 }
 function view(r:Room, code:string, key:string, rev:number, now:number) {
   const m=r.match;
-  return {code, rev, now, match:m, finished:finished(r,now),
+  return {code, rev, now, versus:!!r.versus,
+    match:m?.duel?{...m,duel:publicDuel(m.duel,r.players,now)}:m, finished:finished(r,now),
     players:r.players.map(({key:k,seen,scores,previous,...p},i)=>({
       ...p,me:k===key,host:i===0,bot:!k&&!p.departed,previous:k===key?previous:undefined,online:!k||now-seen<32_000,
-      scores:scores.map((v,j)=>!k && m && now<m.pitches[j].start+times[m.pitches[j].kind]?null:v)
+      scores:scores.map((v,j)=>!k && m && !m.duel && now<m.pitches[j].start+times[m.pitches[j].kind]?null:v)
     }))};
 }
 export function baseballRooms(db: Pick<pg.Pool,"query">) {
@@ -75,7 +77,7 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
     const key=createHash("sha256").update(secret).digest("hex"),op=b?.op;
     const now=clock();
     if(op==="create"){
-      const r:Room={players:[player(key,0,b.card,now)],match:null};
+      const r:Room={versus:b.versus===true,players:[player(key,0,b.card,now)],match:null};
       await db.query("delete from tl_baseball_rooms where touched < $1",[now-expiry]);
       const recent=await db.query("select code from tl_baseball_rooms where creator=$1 and touched>$2 limit 8",[key,now-60000]);
       if(recent.rows.length>=8)throw new BallError("請稍後再開房",429);
@@ -101,13 +103,14 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
       let p=r.players.find(p=>p.key===key);
       if(op==="join"&&!p){
         if(r.match)throw new BallError("球賽已開始，請等房主重開");
-        const side=b.side===1?1:0;
+        const side=r.versus?Number(r.players.filter(q=>q.seat<3).length>r.players.length/2):b.side===1?1:0;
         const seat=free(r,side)??free(r,1-side);
         if(seat===undefined)throw new BallError("六個位置都滿了");
         p=player(key,seat,b.card,now);r.players.push(p);dirty=true;
       }
       if(!p)throw new BallError("已離開球房，請重新加入",403);
       if(now-p.seen>=12000){p.seen=now;dirty=true}
+      if(r.match?.duel)dirty=advance(r.match,r.players,now)||dirty;
       if(op==="leave"){
         if(r.match&&!finished(r,now))throw new BallError("比賽中請留在球場");
         retire(r,p);dirty=true;
@@ -120,11 +123,13 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
         }else{
           if(!r.match||!finished(r,now)||r.match.id!==b.match)throw new BallError("比賽尚未結束");
           r.players=r.players.filter(q=>q.key);
-          for(const q of r.players){q.previous={id:r.match.id,scores:q.scores};q.ready=false;q.scores=blank()}
+          for(const q of r.players){q.previous={id:r.match.id,scores:q.scores,walks:q.walks,played:q.played};q.walks=0;delete q.played;q.ready=false;q.scores=blank()}
           r.match=null;
         }
         dirty=true;
-      }else if(op==="swing"&&r.match){
+      }else if(r.match?.duel&&["cheer","throw","bat","strike"].includes(op)){
+        dirty=control(r.match,r.players,p,b,now)||dirty;
+      }else if(op==="swing"&&r.match&&!r.match.duel){
         dirty=swing(p,r.match,b,now)||dirty;
       }else if(op==="ready"||op==="switch"||op==="profile"){
         if(r.match)throw new BallError("已開賽，球員資料已鎖定");

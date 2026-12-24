@@ -95,3 +95,80 @@
 @media(max-width:740px){#hud.online .logo{display:none}#hud.online #teamClock{left:50%;right:auto;transform:translateX(-50%);top:12px}}
 @media(max-height:530px){#hud.online .logo{display:none}}
 @media(max-width:380px){#hud .logo svg{display:none}#hud .logo{font-size:16px}#hud .logo small{letter-spacing:0}nav{gap:3px}#friend,#clubEntry{padding:0 6px}}
+/* 連線投打與亂鬥 */
+#versus{position:absolute;inset:0;pointer-events:none;color:white;--navy:#071d3df2;--yellow:#ffe041;--stroke:1px solid #b7deff66}
+#vHead,#vPrompt,#vControls{position:absolute;left:50%;transform:translateX(-50%);text-align:center}
+#vHead{top:max(12px,env(safe-area-inset-top));border:var(--stroke);background:var(--navy);border-radius:16px;overflow:hidden;box-shadow:0 4px 0 #07204a88;width:min(460px,94vw)}
+#versus .vScore{display:grid;grid-template-columns:1fr 86px 1fr;align-items:center;font-size:clamp(18px,3vh,26px);font-weight:1000;line-height:1.1}
+.vScore span{padding:10px 3px}
+.vScore b{font-size:16px;color:var(--yellow)}
+.vScore .sky{background:linear-gradient(110deg,#307bff,#1644a1);clip-path:polygon(0 0,100% 0,90% 100%,0 100%)}
+.vScore .ruby{background:linear-gradient(110deg,#ac1333,#f5464f);clip-path:polygon(10% 0,100% 0,100% 100%,0 100%)}
+.vPair{padding:8px;font-size:15px;display:flex;align-items:center;justify-content:center;gap:10px}
+.vPair span{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.vPair i{color:#fff;font:italic 900 15px Arial}
+.vPair em{font-size:12px;color:#c3d2e9;flex-shrink:0;font-style:normal}
+.vPair .sky{color:#96d4ff}.vPair .ruby{color:#ff98a0}
+#vPrompt{top:max(108px,calc(97px + env(safe-area-inset-top)));white-space:nowrap;font-size:clamp(14px,2vw,18px);background:var(--navy);border-radius:11px;padding:8px 16px;box-shadow:0 3px 0 #05214855}
+#vPrompt b,#vPrompt strong{color:var(--yellow)}
+#vPrompt strong{font-size:clamp(20px,3.5vh,29px);font-weight:1000;font-style:italic}
+#vControls{bottom:max(4vh,env(safe-area-inset-bottom));display:flex;align-items:center;gap:8px}
+#vControls button{pointer-events:auto;touch-action:none;min-height:44px;background:var(--navy);border:var(--stroke);font-weight:850}
+#vControls button.selected,#vControls .go{color:#121d39;background:linear-gradient(#fff37c,#ffc520);border-color:#fff4b4}
+#vControls .go{font-size:21px;min-width:130px;height:56px}
+#vControls button:disabled{opacity:.68}
+#vControls button.danger{background:#ab1833;color:#fff}
+#vControls button.danger.selected{background:#ff4640;box-shadow:0 0 0 3px #ffe874}
+#versus.throwing #vControls{right:3%;left:auto;transform:none;flex-direction:column;align-items:stretch;width:min(32vw,338px)}
+.vPad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;background:#031737c9;border-radius:18px;padding:7px;border:var(--stroke)}
+#vControls .vPad button{padding:0 2px;gap:3px;border-radius:11px;font-size:clamp(12px,1.35vw,16px)}
+.vPad small{font-size:17px;color:#80d6ff}
+#vControls .vPad button.skill:not(.selected){background:linear-gradient(130deg,#6639b3,#2b226c)}
+#vControls .vPad button.skill:disabled{opacity:.4}
+.vPad button.skill small{color:#ffdd5e}.vPad button.selected small{color:#052057}
+.vPitch,.vTargets,.vMoves{display:flex;align-items:center;justify-content:center;gap:7px}
+.vPitch>*{flex:1}
+#versus.melee #vHead{width:min(400px,93vw)}
+#versus.melee #vPrompt{top:max(70px,calc(59px + env(safe-area-inset-top)));padding:5px 12px;font-size:15px}
+#versus.melee #vControls{flex-direction:column;bottom:max(2.8vh,env(safe-area-inset-bottom))}
+#vControls .vTargets button{height:34px;min-height:34px;border-radius:10px;padding:0 12px;font-size:14px}
+#vControls .vMoves button{font-size:18px;min-width:105px}
+#vControls button.move0{background:#c32c3d}#vControls button.move1{background:#8a349e}
+#vControls button.move2{background:#0953af}#vControls button.move3{background:#126568}
+@media(max-width:900px) and (orientation:portrait){
+ #versus.throwing #vControls{right:auto;left:50%;transform:translateX(-50%);width:min(94vw,410px);bottom:max(10px,env(safe-area-inset-bottom))}
+ #vControls .vPad button{font-size:14px;height:40px;min-height:38px}
+ #vControls .vPitch button{height:44px;min-height:40px}
+}
+@media(max-width:600px){
+ .vPair{font-size:13px;gap:6px}.vPair i{font-size:12px}
+ #vControls button{padding:0 12px}
+ #vControls .go{font-size:17px;min-width:110px;height:46px}
+ #vControls .vMoves button{font-size:16px;min-width:0;width:21vw;padding:0 4px}
+ #vControls .vTargets button{padding:2px 6px;font-size:12px;max-width:30vw;overflow:hidden}
+ #vPrompt{top:max(98px,calc(84px + env(safe-area-inset-top)));padding:6px 8px}
+}
+@media(max-height:650px){
+ #vHead{top:5px;width:min(330px,92vw)}
+ #versus .vScore{font-size:17px}.vScore span{padding:5px}.vPair{padding:4px;font-size:12px}
+ #vPrompt{top:65px;font-size:14px;padding:4px 7px}
+ #versus.melee #vHead{width:235px;left:2%;transform:none}
+ #versus.melee #vPrompt{top:5px;right:2%;left:auto;transform:none;font-size:13px}
+ #versus.melee #vControls{flex-direction:row;bottom:6px;gap:6px}
+ #vControls .vPad button,#vControls .vPitch button,#vControls .vMoves button{font-size:13px;min-height:32px;height:34px;padding:0 5px;min-width:0}
+ #vControls .vTargets button{font-size:11px;padding:0 4px}
+ #vControls .vPad small{display:none}
+ .vPad{padding:4px;gap:3px}
+ #vControls .vPitch .go{min-width:0}
+}
+@media(max-width:720px) and (orientation:landscape){
+ #versus.throwing #vControls{right:1%;width:33vw}
+ #vControls .vPad button{font-size:11px;letter-spacing:-.5px}
+ #vControls .vMoves button{width:11vw}
+ #vControls .vTargets button{max-width:13vw}
+}
+@media(max-width:540px) and (max-height:650px){
+ #versus.melee #vHead{left:50%;transform:translateX(-50%)}
+ #versus.melee #vPrompt{top:40px;right:auto;left:50%;transform:translateX(-50%)}
+ #versus.melee #vControls{flex-direction:column}
+}

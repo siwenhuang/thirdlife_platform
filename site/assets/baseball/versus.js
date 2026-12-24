@@ -1,0 +1,191 @@
+// 真人投打與六人亂鬥。使用伺服器時間繪製每個席位的動作。
+const Versus=(()=>{
+ const el=id=>document.getElementById(id);
+ const root=el('versus'),head=el('vHead'),prompt=el('vPrompt'),controls=el('vControls');
+ const side=i=>Math.floor(i/3),team=i=>side(i)?'紅':'藍',other=i=>3*(1-side(i));
+ const text=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+ const descriptions=['正面速攻','向外橫移','慢速下沉','大弧度斜墜','近壘急墜','反向下沉','極速上飄','末段暴墜','左右飄移'];
+ const icons=['↑','→','↓','↘','⇣','↙','✦','✦','✦'];
+ const moves=['快拳','重拳','防禦','閃避'];
+ let d=null,players=[],mine=-1,time=0,turn=-1,target=-1,hbp=false,busy=false,shot=false,seen=false;
+ let lastHead='',lastTools='',lastTip='',lastTurn='',skew=0;
+ function open(){
+  root.hidden=false;el('hud').hidden=true;turn=-1;d=null;
+  head.innerHTML=prompt.innerHTML=controls.innerHTML='';lastHead=lastTools=lastTip=lastTurn='';
+ }
+ function close(){
+  if(root.hidden)return;
+  root.hidden=true;el('hud').hidden=false;d=null;turn=-1;kind=0;inside=false;
+ }
+ function batting(){return mine===d?.batter}
+ function pitching(){return mine===d?.pitcher}
+ function marked(){return pitching()&&!d.ball&&hbp}
+ function aiming(){return !!d&&!d.play&&(batting()||pitching()&&!d.ball)}
+ function redBat(){return d?.batter>=3}
+ function button(cmd,name,on=false,off=false,style=''){
+  return '<button data-cmd="'+cmd+'" class="'+style+(on?' selected':'')+'" '+(off?'disabled':'')+'>'+name+'</button>'
+ }
+ function label(i){
+  const u=players[i];return '<span class="'+(side(i)?'ruby':'sky')+'">'+(i===mine?'你':text(u.name.slice(0,7)))+' <i>#'+u.number+'</i></span>'
+ }
+ function bars(tip,tools,top){
+  if(top!==lastHead){head.innerHTML=top;lastHead=top}
+  if(tip!==lastTip){prompt.innerHTML=tip;lastTip=tip}
+  if(tools!==lastTools){controls.innerHTML=tools;lastTools=tools}
+ }
+ async function send(op,data){
+  if(busy||!d)return;
+  busy=true;const id=lastTurn;
+  try{await Club.command(op,{...data,turn})}finally{if(id===lastTurn)busy=false}
+ }
+ function action(fromCanvas=false){
+  if(!d||busy||d.fight||d.play)return;
+  if(!d.ball){
+   if(fromCanvas)return;
+   if(pitching())send('throw',{kind,...aim,hbp});
+   else if(!batting()&&!d.support.includes(mine))send('cheer',{});
+  }else if(batting()&&!shot&&!d.ball.hbp){
+   const t=Date.now()+skew-d.ball.start;
+   if(t<0||t>types[d.ball.kind].ms+180)return;
+   shot=true;swung=Date.now();send('bat',{...aim,strong,t})
+  }
+ }
+ function choose(cmd){
+  if(!d)return;
+  if(d.fight){
+   const f=d.fight,me=f.fighters[mine],e=Date.now()+skew-f.start;
+   if(cmd[0]==='t'){const n=Number(cmd.slice(1));if(f.fighters[n]?.hp)target=n;return}
+   if(cmd[0]==='m'&&me.hp&&!f.done&&e>=me.next&&e<f.end)send('strike',{target,move:Number(cmd.slice(1))});
+   return
+  }
+  if(cmd==='go')action();
+  if(cmd==='hbp'&&pitching()&&!d.ball&&!d.used[side(mine)]){hbp=!hbp;if(hbp&&kind>=6)kind=0}
+  if(cmd[0]==='p'&&pitching()&&!d.ball){
+   const i=Number(cmd.slice(1));
+   if(i>=6&&d.special.includes(mine))return;
+   if(i>=6)hbp=false;
+   kind=i
+  }
+  if(cmd==='contact'||cmd==='power')strong=cmd==='power'
+ }
+ controls.onclick=e=>{const b=e.target.closest('button[data-cmd]');if(b)choose(b.dataset.cmd)};
+ function key(e){
+  if(!d)return true;
+  const n=Number(e.code.replace('Digit',''))-1;
+  if(d.fight){
+   const i=['KeyJ','KeyK','KeyL','KeyI'].indexOf(e.code);
+   if(!e.repeat){
+    if(i>=0)choose('m'+i);
+    if(n>=0&&n<3)choose('t'+(other(mine)+n));
+    if(e.code==='Space')choose('m0')
+   }
+   if(e.code==='Space'||i>=0)e.preventDefault();
+   return true
+  }
+  if(e.code==='Space'){e.preventDefault();if(!e.repeat)action();return true}
+  if(n>=0&&n<9&&pitching())choose('p'+n);
+  if(batting()&&(n===0||n===1))choose(n?'power':'contact');
+  if(e.code==='KeyH'&&!e.repeat)choose('hbp');
+  return !e.key.startsWith('Arrow')
+ }
+ function fieldHUD(error){
+  const totals=[0,0];
+  players.forEach(u=>totals[side(u.seat)]+=u.scores.reduce((n,v)=>n+(v||0),0));
+  const role=pitching()?'投手':batting()?'打者':'應援';
+  const top='<div class="vScore"><span class="sky">藍 '+totals[0]+'</span><b>'+(turn+1)+' / 12</b><span class="ruby">'+totals[1]+' 紅</span></div>'+
+   '<div class="vPair">'+label(d.pitcher)+' <em>投　對　打</em> '+label(d.batter)+'</div>';
+  let tip='',tools='';
+  const seconds=Math.max(0,Math.ceil((d.due-time)/1000));
+  const b=d.ball,used=d.special.includes(mine);
+  if(d.play){
+   tip='<strong>'+d.play.name+(d.play.points?' ＋'+d.play.points:'')+'</strong>　'+(turn===11?'即將結算':'準備換人');
+  }else if(!b&&pitching()){
+   const k=types[kind];
+   tip='<b>你投球 · '+seconds+' 秒</b>　'+(hbp?'瞄準打者，觸發亂鬥':k.name+' '+k.speed+' km/h · '+descriptions[kind]);
+   const pad=[6,0,7,8,4,1,5,2,3].map(n=>button('p'+n,'<small>'+icons[n]+'</small>'+types[n].name,n===kind,used&&n>=6,n>=6?'skill':'')).join('');
+   tools='<div class="vPad">'+pad+'</div><div class="vPitch">'+button('hbp',d.used[side(mine)]?'本隊已用觸身球':hbp?'取消觸身球':'觸身球 H',hbp,d.used[side(mine)],'danger')+button('go',hbp?'投向打者':'投球','',false,'go')+'</div>';
+  }else if(!b&&!batting()){
+   const cheered=d.support.includes(mine);
+   tip='<b>'+team(mine)+'隊應援</b>　'+(side(mine)===side(d.batter)?'擴大出棒時間':'壓縮對手出棒時間')+' · '+seconds+' 秒';
+   tools=button('go',cheered?'已應援':'替隊友應援',false,cheered,'go');
+  }else{
+   const diff=b?time-b.start:-1;
+   const go=b&&diff>=0&&diff<types[b.kind].ms+180&&!shot&&!b.hbp;
+   const title=!b?'等待投球 · '+seconds+' 秒':diff<0?'投手準備中':b.hbp?'內角球！':types[b.kind].name+' · '+types[b.kind].speed+' km/h';
+   tip='<b>'+team(mine)+'隊'+role+'</b>　'+title;
+   if(batting())tools=button('contact','巧打',!strong)+button('power','強打',strong)+button('go',shot?'已出棒':go?'揮棒':'準備打擊',false,!go,'go');
+  }
+  bars(error||tip,tools,top);
+ }
+ function fightHUD(error){
+  const f=d.fight,me=f.fighters[mine],e=time-f.start;
+  if(!f.fighters[target]?.hp)target=f.fighters.find(q=>side(q.seat)!==side(mine)&&q.hp)?.seat??other(mine);
+  const top='<div class="vScore"><span class="sky">藍 '+f.hp[0]+'</span><b>'+Math.max(0,Math.ceil((f.end-Math.max(0,e))/1000))+' 秒</b><span class="ruby">'+f.hp[1]+' 紅</span></div>';
+  let tip='',tools='';
+  if(f.done)tip='<strong>'+(f.winner===-1?'平手':(f.winner?'紅隊':'藍隊')+'拿下亂鬥')+'</strong>　'+(turn===11?'即將結算':'回到球場');
+  else{
+   const wait=e<me.next||e>=f.end||!me.hp;
+   tip=e<0?'<strong>觸身球！全員上場</strong>　打者 ＋100':!me.hp?'你已倒地，替隊友加油！':'<b>'+team(mine)+'隊 · 你 '+me.hp+' HP</b>　'+(e-me.guard<450?'成功化解！':wait?'回氣中':'選對手，出招！');
+   const targets=[0,1,2].map(i=>{const n=other(mine)+i;return button('t'+n,(i+1)+' '+text(players[n].name.slice(0,5))+' '+f.fighters[n].hp,n===target,!f.fighters[n].hp)}).join('');
+   tools='<div class="vTargets">'+targets+'</div><div class="vMoves">'+moves.map((name,i)=>button('m'+i,name+' <kbd>'+'JKLI'[i]+'</kbd>',false,wait,'move'+i)).join('')+'</div>'
+  }
+  bars(error||tip,tools,top)
+ }
+ function melee(){
+  const f=d.fight,e=time-f.start;
+  const unit=Math.min(w/950,h/1250),floor=h*.54;
+  c.save();
+  c.fillStyle='#123e72';c.fillRect(0,0,w,h);
+  if(bg.naturalWidth)c.drawImage(bg,0,0,bg.width,bg.height,0,0,w,h);
+  c.fillStyle='#09255755';c.fillRect(0,0,w,h);
+  const rush=1-(1-clamp((e+1770)/1250))**3;
+  const gap=Math.min(w*.215,255*unit);
+  const lane=Math.min(h*.163,215*unit+14);
+  const rows=f.fighters.map(a=>{
+   const i=a.seat,sign=side(i)?1:-1;
+   const age=e-a.at,wind=a.move===1?580:260;
+   const dash=a.move<0||a.move>1||a.hit>a.at&&a.hit<a.at+wind?0:clamp(1-Math.abs(age-wind)/(age<wind?wind:300));
+   const evade=a.move===3&&age>=0?Math.sin(Math.PI*clamp(age/560)):0;
+   const offset=(i%3-1)*(1-dash)+(a.target%3-1)*dash;
+   const x=w/2+sign*((1-rush)*w*.61+gap+(i%3===1?-20:15)*unit-dash*(gap*2-175*unit)+evade*unit*102);
+   const y=floor+offset*lane+(side(i)?-1:1)*dash*22*unit-Math.abs(Math.sin(e*.018))*(1-rush)*unit*26;
+   return {a,i,x,y,u:unit*(1+offset*.055)};
+  }).sort((a,b)=>a.y-b.y);
+  for(const {a,i,x,y,u} of rows){
+   const chosen=i===target,self=i===mine;
+   if(chosen||self)oval(x,y,100*u,20*u,self?'#ffdb4333':'#ff604033',self?'#ffdf4e':'#fff',3);
+   fighter(x,y,u,side(i),a,e,!a.hp,players[i].number);
+   if(e-a.guard<420)oval(x,y-u*120,92*u,126*u,'#83eaff25','#a0ffff',2);
+  }
+  for(const {a,i,x,y,u} of rows){
+   const self=i===mine,chosen=i===target,bw=Math.max(70,Math.min(w*.25,u*190)),by=y-u*245;
+   c.fillStyle='#071a34f0';c.fillRect(x-bw/2,by-22,bw,26);
+   c.fillStyle=side(i)?'#ff586c':'#49b3ff';c.fillRect(x-bw/2,by-2,bw*a.hp/100,6);
+   c.textAlign='center';c.font='bold '+Math.max(11,Math.min(16,18*u))+'px system-ui';c.fillStyle=self?'#ffdf49':'#fff';
+   c.fillText((self?'▼ 你':(chosen?'◎ ':'')+text(players[i].name.slice(0,5)))+' '+a.hp,x,by-7,bw-4)
+  }
+  c.restore()
+ }
+ function frame(group,t,delta,error){
+  time=t;skew=delta;d=group.match.duel;
+  mine=group.players.find(u=>u.me).seat;
+  players=[...group.players].sort((a,b)=>a.seat-b.seat);
+  const id=group.match.id+'-'+d.turn;
+  if(lastTurn!==id){
+   lastTurn=id;turn=d.turn;target=(mine+3)%6;hbp=shot=seen=busy=false;
+   aim={x:0,y:0};p=null;result=null;fx=swung=0;kind=0;strong=false
+  }
+  const battle=!!d.fight&&time>d.fight.start-1760;
+  const cls=battle?'melee':pitching()&&!d.ball?'throwing':'batting';
+  if(root.className!==cls)root.className=cls;
+  if(battle){p=null;melee();fightHUD(error);return true}
+  if(d.ball&&!d.play&&!p)p={...d.ball,start:d.ball.start-skew,id};
+  if(d.play&&!seen){
+   seen=true;p=null;fx=d.play.at-skew;
+   result={...d.play,x:d.ball.x,y:d.ball.y,pts:d.play.points,kind:d.ball.kind};
+   if(d.play.err!==null&&!shot)swung=fx-100
+  }
+  fieldHUD(error);return false
+ }
+ return {open,close,frame,key,action,batting,marked,aiming,redBat};
+})();

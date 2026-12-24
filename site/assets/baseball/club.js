@@ -51,7 +51,7 @@ const Club=(()=>{
   return '<p class="careerGain">'+award(s.hits[0],s.hr[0])+'</p><button id="trainNow">前往球員養成</button>'
  }
  function stats(){return active?mine().skills:solo?user.skills:[0,0,0]}
- function shirtNo(){return active?mine().number:solo?user.number:7}
+ function shirtNo(){return active&&group.versus?group.players.find(q=>q.seat===group.match.duel.batter).number:active?mine().number:solo?user.number:7}
  function avatar(n){
   return '<svg class="shirt" viewBox="0 0 256 225" aria-hidden="true">'+
   '<defs><linearGradient id="cloth" x2="1" y2="1"><stop stop-color="#f0f7ff"/><stop offset=".48" stop-color="#fff"/><stop offset=".78" stop-color="#d4e3ff"/><stop offset="1" stop-color="#afc7eb"/></linearGradient></defs>'+
@@ -85,7 +85,7 @@ const Club=(()=>{
    frame('我的球員','<div class="spread">'+card()+'<div class="panel">'+
     '<div class="idform"><label>球員暱稱<input id="nick" maxlength="12" autocomplete="off" value="'+clean(draft.name)+'"></label><label>背號<input id="jersey" inputmode="numeric" maxlength="2" value="'+draft.number+'"></label></div>'+
     '<div class="between"><h2>能力訓練</h2><span class="badge" id="available"></span></div><div id="workout"></div>'+
-    '<p class="helptext">完成單人練習或組隊賽可得 100 經驗（組隊需至少出棒一次）。安打再加 10，全壘打另加 10。每 100 經驗升一級，最多 15 點，可免費重配。</p>'+
+    '<p class="helptext">完成單人練習或組隊賽可得 100 經驗（組隊需參與投打或格鬥）。安打再加 10，全壘打另加 10。每 100 經驗升一級，最多 15 點，可免費重配。</p>'+
     '<div class="buttons"><button data-do="reset">重配</button><button class="gold" data-do="save">儲存球員</button></div>'+
     '<p class="helptext">'+(persistent?'進度儲存在此瀏覽器。清除網站資料會移除球員。':'這個瀏覽器無法儲存，關閉分頁後進度會消失。')+'</p></div></div>');
    el('jersey').oninput=()=>{root.querySelector('.shirt').outerHTML=avatar(integer(Number(el('jersey').value),99))};
@@ -94,11 +94,11 @@ const Club=(()=>{
    tab='lobby';if(group){renderRoom(true);return}
    const code=new URLSearchParams(location.search).get('room')||'';
    frame('組隊大廳','<div class="spread">'+card()+'<div class="panel">'+
-    '<div class="between"><h2>3 對 3 打擊賽</h2><span class="badge">好友房</span></div>'+
-    '<p>邀朋友分成紅藍兩隊，各自打相同的 5 顆球。隊伍總分高的獲勝，空位由電腦補上。</p>'+
-    '<div class="buttons"><button class="gold" data-do="create">建立房間</button></div><div class="divider"></div>'+
+    '<div class="between"><h2>3 對 3 真人投打</h2><span class="badge">六人亂鬥</span></div>'+
+    '<p>每人輪流投 2 球、打 2 球，隊友可以應援。每隊能投一次觸身球，兩隊六人一起衝上場對決 12 秒！</p>'+
+    '<div class="buttons"><button class="gold" data-do="versus">建立真人投打房</button><button data-do="create">電腦投球 · 五球賽</button></div><div class="divider"></div>'+
     '<h3>加入好友的房間</h3><div class="joinline"><input id="joinCode" maxlength="6" aria-label="房號" placeholder="輸入六碼房號" autocomplete="off" value="'+clean(code.slice(0,6))+'"><button data-do="join">加入房間</button></div>'+
-    '<p class="helptext">同隊最多 3 人。進房後可換隊，所有真人準備好就能開賽。組隊賽由電腦投球，不會出現觸身球。</p>'+
+    '<p class="helptext">進房後可換隊，空位由電腦補齊。真人投打包含觸身球群架，五球賽只比打擊總分。</p>'+
     '<div class="buttons"><button data-do="field">單人練習</button><button data-do="preview">3 對 3 動畫</button></div></div></div>')
   }
  }
@@ -135,7 +135,7 @@ const Club=(()=>{
   const stamp=group.rev+':'+group.finished+':'+group.players.map(v=>+v.online).join('');
   if(!force&&stamp===lastStamp)return;lastStamp=stamp;
   const ready=group.players.every(v=>v.ready&&v.online),tot=sums();
-  let heading='組隊大廳',actions='',desc='';
+  let heading=group.versus?'3 對 3 真人投打':'組隊大廳',actions='',desc='';
   if(group.finished){
    heading=tot[0]===tot[1]?'平手！':inkTeam[Number(tot[0]<tot[1])]+'獲勝！';
    actions=u.host?'<button class="gold" data-do="again">原班再戰</button>':'<span>等待房主重開</span>';
@@ -145,38 +145,45 @@ const Club=(()=>{
      (u.host?'<button data-do="start" class="gold" '+(ready?'':'disabled')+'>開始比賽</button>':'');
    desc=ready?(u.host?'全員準備完成，可以開賽。':'等待房主開賽。'):'全員準備後由房主開賽。數字依序為擊球、力量、時機。'
   }
-  frame(heading,'<div class="panel"><div class="between"><div><div class="tiny">'+(group.finished?heading:'私人房間')+'</div><div class="roomCode">'+group.code+'</div></div>'+
+  frame(heading,'<div class="panel"><div class="between"><div><div class="tiny">'+(group.finished?heading:group.versus?'真人投打 · 觸身球亂鬥':'五球打擊賽')+'</div><div class="roomCode">'+group.code+'</div></div>'+
   (!group.match?'<button data-do="copy">複製邀請連結</button>':'<h2>'+tot[0]+' 比 '+tot[1]+'</h2>')+'</div>'+
   '<div class="sides">'+roomView(0)+roomView(1)+'</div><div class="tiny">'+desc+'</div>'+
-  '<div class="buttons">'+actions+'</div><div class="liveText" id="signal">'+(latestError||'每人 5 球 · 自動發球 · 依隊伍總分決勝')+'</div></div>')
+  '<div class="buttons">'+actions+'</div><div class="liveText" id="signal">'+(latestError||roomHint())+'</div>'+
+   (group.versus&&!group.finished?'<p class="helptext">投球前拖曳瞄準，選球後按投球。紫色技能球每人限用一顆，觸身球每隊一次。打擊時移動準星，按空白鍵或揮棒。亂鬥時點選對手或按 1～3，再用 J 快拳、K 重拳、L 防禦、I 閃避。快拳可打斷重拳，重拳能破防。</p>':'')+'</div>')
+ }
+ function roomHint(){
+  return group?.versus?'輪流投打共 12 球 · 投手逾時自動投球 · 觸身球加 100 分，群架勝負另計':'每人 5 球 · 自動發球 · 依隊伍總分決勝'
  }
  function payload(profile=user){return {number:profile.number,name:profile.name,level:level(),skills:profile.skills}}
  function resetLink(){
-  epoch++;clearTimeout(pollTimer);group=null;match=null;lastStamp='';bestLag=Infinity;skew=0;locked=false;
+  Versus.close();epoch++;clearTimeout(pollTimer);group=null;match=null;lastStamp='';bestLag=Infinity;skew=0;locked=false;
   active=false;el('hud').classList.remove('online');el('teamClock').hidden=true;latestError='';reward='';tab='';
   history.replaceState(null,'',location.pathname);
  }
- function settle(marks,id){
-  return marks.some(v=>v!==null)?award(marks.filter(v=>v>0).length,marks.filter(v=>v===500).length,id):'本場未出棒，沒有經驗獎勵'
+ function settle(marks,id,member){
+  if(member?.played===false)return '本場未參與投打或格鬥，不計經驗';
+  return marks.some(v=>v!==null)?award(marks.filter(v=>v>0).length-(member?.walks||0),marks.filter(v=>v===500).length,id):'本場未出棒，沒有經驗獎勵'
  }
  function sync(r){
   if(group&&(group.code!==r.code||group.rev>r.rev||group.rev===r.rev&&group.now>r.now))return;
   group=r;
   const prev=mine()?.previous;
-  if(prev&&prev.scores.some(v=>v!==null)&&!user.awards.includes(prev.id))notify(settle(prev.scores,prev.id));
+  if(prev&&prev.scores.some(v=>v!==null)&&!user.awards.includes(prev.id))notify(settle(prev.scores,prev.id,prev));
   if(r.match&&!r.finished){
    if(!active||match?.id!==r.match.id){
     tab='';root.hidden=true;closeBox();init();match=r.match;active=true;
     submitted=shown=-1;el('teamClock').hidden=false;
     el('hud').classList.add('online');el('brush').hidden=true;
-    reward='';lastUI='';strong=false
+    reward='';lastUI='';strong=false;
+    if(r.versus){Versus.open();clearTimeout(pollTimer);pollTimer=setTimeout(poll,160)}
    }
    return
   }
+  if(r.versus)Versus.close();
   if(r.finished){
    if(!match||active||match.id!==r.match.id){
     const marks=mine().scores;
-    reward=settle(marks,r.match.id);
+    reward=settle(marks,r.match.id,mine());
     active=false;el('teamClock').hidden=true;el('hud').classList.remove('online');init();
     match=r.match;tab='lobby';lastStamp='';
    }
@@ -199,8 +206,8 @@ const Club=(()=>{
   }
   if(op==='leave')return;
   const lag=Date.now()-begin;
-  if(!active&&lag<=bestLag){bestLag=lag;skew=r.now-begin-lag/2}
-  latestError='';if(el('signal'))el('signal').textContent='每人 5 球 · 自動發球 · 依隊伍總分決勝';
+  if((!active||group?.versus&&!group.match.duel.ball)&&lag<=bestLag){bestLag=lag;skew=r.now-begin-lag/2}
+  latestError='';if(el('signal'))el('signal').textContent=roomHint();
   const first=!group;
   sync(r);
   if(first){
@@ -215,7 +222,7 @@ const Club=(()=>{
    latestError='連線中斷，正在重試…';
    if(el('signal'))el('signal').textContent=latestError
   }
-  if(seq===epoch&&group)pollTimer=setTimeout(poll,document.hidden?6500:active?1150:2200)
+  if(seq===epoch&&group){clearTimeout(pollTimer);pollTimer=setTimeout(poll,group.versus&&active?(latestError?900:group.match.duel.fight?100:235):document.hidden?6500:active?1150:2200)}
  }
  async function act(action,i){
   if(locked||active)return;
@@ -251,16 +258,17 @@ const Club=(()=>{
     try{await rpc('leave')}catch(err){if(!confirm('目前無法通知房間。要直接離開，等席位自動釋出嗎？'))return}
     resetLink();open('lobby');return
    }
-   if(action==='create'||action==='join'){
+   if(['create','versus','join'].includes(action)){
     const code=el('joinCode').value.trim().toUpperCase();
     if(action==='join'&&!/^[A-Z2-9]{6}$/.test(code))throw Error('請輸入六碼房號');
-    notify(action==='create'?'正在建立房間…':'正在加入房間…');
-    await rpc(action,{code,card:payload()});notice.hidden=true;return
+    notify(action!=='join'?'正在建立房間…':'正在加入房間…');
+    await rpc(action==='versus'?'create':action,{code,versus:action==='versus',card:payload()});notice.hidden=true;return
    }
    if(group)await rpc(action,{ready:!mine().ready,match:match?.id})
   }catch(err){notify(err.message||'無法連線，請再試一次')}finally{locked=false}
  }
  function swing(a){
+  if(group?.versus){Versus.action(true);return}
   if(!p||pending||submitted===shown||Date.now()<p.start)return;
   pending=true;submitted=shown;swung=Date.now();
   const input={...a,t:Math.max(0,swung-p.start)};
@@ -301,5 +309,11 @@ const Club=(()=>{
    open('lobby');if(q.has('room'))act('join')
   }else if(q.has('player'))open('training')
  }
- return {setup,stats,shirtNo,career,swing,tick,scoreboard,open,visible:()=>!root.hidden,playing:()=>active}
+ function live(){return active&&group?.versus}
+ function field(){return Versus.frame(group,matchNow(),skew,latestError)}
+ function command(op,body){
+  if(!live())return Promise.resolve();
+  return rpc(op,{...body,match:group.match.id,turn:group.match.duel.turn}).catch(err=>notify(err.message||'操作未送達'))
+ }
+ return {setup,stats,shirtNo,career,swing,tick,scoreboard,open,live,field,command,visible:()=>!root.hidden,playing:()=>active}
 })();

@@ -17,6 +17,7 @@ async function connect(code,index,token){
     if(kind==="reject"){
       if(c.leaving && (v[0]==="已離開房間" || v[0].startsWith("房主離開"))){
         c.closedByHost=true;
+        ws.close();
         return;
       }
       throw Error("denied: "+v[0]);
@@ -59,6 +60,7 @@ try{
   for(const c of clients)c.leaving=true;
   back.send("leave");
   await until(()=>clients.slice(1,6).every(c=>c.closedByHost),"host closed the room");
+  console.log("PASS: all five guests received the closure notice");
   const solo=await connect("",0);
   await until(()=>solo.members,"practice roster");
   solo.send("ready",solo.epoch,true);

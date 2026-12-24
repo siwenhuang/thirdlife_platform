@@ -43,8 +43,8 @@ func receive(link,text):
 		if create: rooms.erase(code)
 		link.reject(error)
 
-func lost(link):
-	if rooms.has(link.code): rooms[link.code].lost(link)
+func lost(link,voluntary=false):
+	if rooms.has(link.code): rooms[link.code].lost(link,voluntary)
 
 func advance():
 	for code in rooms.keys():

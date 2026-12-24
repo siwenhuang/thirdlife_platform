@@ -12,6 +12,7 @@ class Link:
 	var ping_at=-1
 	var last=Time.get_ticks_msec()
 	var closing=false
+	var drain_until=0
 	var budget=160.0
 	var born=last
 	var samples=[]
@@ -22,13 +23,19 @@ class Link:
 			closing=true
 
 	func reject(reason):
+		if closing: return
 		write(JSON.stringify(["reject",reason]))
+		# Keep polling until the client has read the termination notice. A proxy
+		# can drop the last data frame if the TCP stream is torn down immediately.
 		closing=true
+		drain_until=Time.get_ticks_msec()+3000
 
 	func pump(hub):
 		ws.poll()
 		var now=Time.get_ticks_msec()
-		if closing or ws.get_ready_state() in [WebSocketPeer.STATE_CLOSING,WebSocketPeer.STATE_CLOSED]: return false
+		if ws.get_ready_state()==WebSocketPeer.STATE_CLOSED: return false
+		if closing: return now<drain_until
+		if ws.get_ready_state()==WebSocketPeer.STATE_CLOSING: return now-last<8000
 		if now-last>8000 or (not id and now-born>10000): return false
 		if ws.get_ready_state()!=WebSocketPeer.STATE_OPEN: return true
 		budget=minf(160.0,budget+1.7)
@@ -76,8 +83,9 @@ func _physics_process(_dt):
 	for i in range(sockets.size()-1,-1,-1):
 		var link=sockets[i]
 		if not link.pump(service):
-			service.lost(link)
-			link.ws.close()
+			var left=link.ws.get_ready_state()==WebSocketPeer.STATE_CLOSED and link.ws.get_close_code()==4000
+			service.lost(link,left)
+			if link.ws.get_ready_state()==WebSocketPeer.STATE_OPEN: link.ws.close()
 			sockets.remove_at(i)
 	service.advance()
 	return false

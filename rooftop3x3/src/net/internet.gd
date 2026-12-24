@@ -74,7 +74,8 @@ func close(reason=""):
 	if ws:
 		if ws.get_ready_state()==WebSocketPeer.STATE_OPEN and reason=="":
 			ws.send_text(JSON.stringify(["leave"]))
-		ws.close()
+			ws.close(4000,"leave")
+		else: ws.close()
 		ws=null
 	var db=storage()
 	if db: db.removeItem(CACHE)

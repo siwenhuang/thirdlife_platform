@@ -5,7 +5,12 @@ import { MINI_GAMES } from "./list.ts";
 
 export function gamesIndex(): string {
   const cards = MINI_GAMES.map(
-    (g) => `<div class="tcard"><h2>${esc(g.name.zh)}<small>${esc(g.name.en)}</small></h2><p>${esc(g.desc.zh)}</p><div class="ttags">${g.tags.map((t) => `<span>${esc(t.zh)}</span>`).join("")}</div><div class="tbtns"><a class="btn primary" href="${esc(g.href.zh)}">${"看規則與角色"}</a><a class="btn" href="${esc(g.href.en)}">English</a></div></div>`,
+    (g) => {
+      const extra = g.preview
+        ? `<a class="btn" href="${esc(g.preview.href)}">${esc(g.preview.label)}</a>`
+        : g.href.en ? `<a class="btn" href="${esc(g.href.en)}">English</a>` : "";
+      return `<div class="tcard"><h2>${esc(g.name.zh)}<small>${esc(g.name.en)}</small></h2><p>${esc(g.desc.zh)}</p><div class="ttags">${g.tags.map((t) => `<span>${esc(t.zh)}</span>`).join("")}</div><div class="tbtns"><a class="btn primary" href="${esc(g.href.zh)}">${esc(g.action ?? "看規則與角色")}</a>${extra}</div></div>`;
+    },
   ).join("");
   return page(
     "",

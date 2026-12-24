@@ -197,6 +197,15 @@ test("小遊戲：清單、一頁江湖中英文頁、PDF 下載", async () => {
     assert.equal(idx.status, 200);
     assert.ok(idx.data.includes("一頁江湖") && idx.data.includes('href="/games/tabletop"') && idx.data.includes('href="/games/tabletop/en"'), "小遊戲清單");
     assert.ok(idx.data.includes('href="/games"'), "導覽列有小遊戲");
+    assert.ok(idx.data.includes("三人上場") && idx.data.includes('href="/games/baseball"') && idx.data.includes('href="/games/baseball/preview"'));
+    for (const [url, marker] of [["/games/baseball", "同機對戰"], ["/games/baseball/preview", "3 對 3 觸身球大亂鬥"]]) {
+      const game = await call(url);
+      assert.equal(game.status, 200);
+      assert.match(game.headers.get("content-type") ?? "", /^text\/html/);
+      assert.ok(game.data.includes(marker) && game.data.includes("/assets/baseball/park.webp"));
+    }
+    assert.equal((await call("/assets/baseball/park.webp")).headers.get("content-type"), "image/webp");
+    assert.equal((await call("/games/baseball", { method: "POST" })).status, 405);
     const zh = await call("/games/tabletop");
     assert.ok(zh.data.includes("雷鐵山") && zh.data.includes("客棧夜雨") && zh.data.includes("鬼手") && zh.data.includes("/assets/tabletop/tabletop-cards-zh.pdf") && zh.data.includes("window.print"), "中文頁");
     assert.ok(zh.data.includes("zh-Hant-TW"));

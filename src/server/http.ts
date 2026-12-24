@@ -169,7 +169,7 @@ export function createHandler(d: Deps) {
       return false;
     }
     const ext = extname(file);
-    send(res, 200, await readFile(file), TYPES[ext] || "application/octet-stream", { "cache-control": ext === ".js" || ext === ".css" ? "public, max-age=300" : "public, max-age=86400" });
+    send(res, 200, await readFile(file), TYPES[ext] || "application/octet-stream", { "cache-control": ext === ".html" ? "public, no-cache" : ext === ".js" || ext === ".css" ? "public, max-age=300" : "public, max-age=86400" });
     return true;
   }
 
@@ -767,6 +767,11 @@ export function createHandler(d: Deps) {
         if (data) return send(res, 200, Buffer.from(data, "base64"), "image/jpeg", { "cache-control": "public, max-age=31536000, immutable" });
       }
       if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "", "text/plain");
+      // 試玩與動畫分開，兩個入口都不需要登入或讀取角色。
+      if (path === "/games/baseball" || path === "/games/baseball/preview") {
+        const file = path === "/games/baseball" ? "index.html" : "preview.html";
+        if (await serveStatic(res, "/assets/baseball/" + file)) return;
+      }
       if ((path.startsWith("/assets/") || path.startsWith("/js/")) && (await serveStatic(res, path))) return;
       return await pages(req, res, path, url);
     } catch (e) {

@@ -14,7 +14,13 @@ async function connect(code,index,token){
   ws.onmessage=e=>{
     const [kind,...v]=JSON.parse(e.data);
     if(kind==="ping") ws.send("~"+v[0]);
-    if(kind==="reject") throw Error("denied: "+v[0]);
+    if(kind==="reject"){
+      if(c.leaving && (v[0]==="已離開房間" || v[0].startsWith("房主離開"))){
+        c.closedByHost=true;
+        return;
+      }
+      throw Error("denied: "+v[0]);
+    }
     if(kind==="welcome") [c.code,c.id,c.token]=v;
     if(kind==="room") [c.epoch,c.members,,c.away]=v;
     if(kind==="start"){c.roster=v[1];c.epoch=v[0];c.send("loaded",v[0]);}
@@ -50,7 +56,9 @@ try{
   const back=await connect(host.code,0,host.token);
   await until(()=>back.restored&&back.tick>frozen&&other.tick>frozen,"resume");
   assert.equal(back.id,host.id);
+  for(const c of clients)c.leaving=true;
   back.send("leave");
+  await until(()=>clients.slice(1,6).every(c=>c.closedByHost),"host closed the room");
   const solo=await connect("",0);
   await until(()=>solo.members,"practice roster");
   solo.send("ready",solo.epoch,true);
@@ -58,6 +66,7 @@ try{
   await until(()=>solo.tick>0,"mixed play");
   assert.equal(solo.roster.filter(x=>x.bot).length,5);
   assert.equal(solo.roster[0].id,solo.id);
+  solo.leaving=true;
   solo.send("leave");
   console.log("PASS: optional computer players and one human");
   console.log("PASS: six sockets, remote movement, frozen clock, creator resume at original seat");

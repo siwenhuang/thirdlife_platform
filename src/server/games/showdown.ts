@@ -1,20 +1,21 @@
 // 同房共享投打時間軸。只在出招、投打、換人時寫入，任何執行個體都能重算格鬥狀態。
+import {grade, pitchStats, activate, type Gear, type Usage} from "./ball-skills.ts";
 import {randomInt} from "node:crypto";
 
 export class BallError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
-type Member={seat:number;key:string;skills:number[];scores:(number|null)[];walks?:number;played?:boolean};
-type Ball={kind:number;x:number;y:number;start:number;hbp:boolean;boost:number};
+type Member=Usage & {seat:number;key:string;skills:number[];scores:(number|null)[];walks?:number;played?:boolean};
+type Ball={kind:number;x:number;y:number;start:number;hbp:boolean;boost:number;ms:number;speed:number;bend:number;lv:number;signature:boolean;label:string};
 type Move={seat:number;at:number;move:number;target:number};
 type Fight={start:number;actions:Move[];seed:number};
-type Play={name:string;points:number;err:number|null;level:number;at:number};
+type Play={skill?:number;name:string;points:number;err:number|null;level:number;at:number};
 export type Duel={
   turn:number;pitcher:number;batter:number;due:number;used:boolean[];special:number[];support:number[];
   ball?:Ball;play?:Play;fight?:Fight;next?:number;
 };
 type Game={id:string;end:number;duel?:Duel};
-const flight=[785,870,1000,965,842,813,712,876,1040];
+
 const side=(i:number)=>Math.floor(i/3);
 const atSeat=(team:Member[],n:number)=>team.find(q=>q.seat===n)!;
 const duration=12000;
@@ -27,8 +28,8 @@ function lineup(turn:number,players:Member[],now:number,used:boolean[],special:n
   return {turn,pitcher,batter,used,special,support:[],due:now+(atSeat(players,pitcher).key?8500:2600)};
 }
 export const firstDuel=(players:Member[],now:number)=>lineup(0,players,now,[false,false]);
-function pitch(d:Duel,now:number,kind:number,x:number,y:number,hbp:boolean){
-  if(!Number.isInteger(kind)||!flight[kind]||![x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1))throw new BallError("球種或落點不正確");
+function pitch(d:Duel,now:number,kind:number,x:number,y:number,hbp:boolean,gear?:Gear){
+  if(!Number.isInteger(kind)||kind<0||kind>8||![x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1))throw new BallError("球種或落點不正確");
   if(kind>=6){
     if(hbp||d.special.includes(d.pitcher))throw new BallError("每人限一顆技能球，不能搭配觸身球");
     d.special.push(d.pitcher);
@@ -36,20 +37,16 @@ function pitch(d:Duel,now:number,kind:number,x:number,y:number,hbp:boolean){
   if(hbp&&d.used[side(d.pitcher)])throw new BallError("這隊已用過觸身球");
   if(hbp)d.used[side(d.pitcher)]=true;
   const boost=d.support.reduce((n,i)=>n+(side(i)===side(d.batter)?5:-5),0);
-  d.ball={kind,x,y,hbp,boost,start:now+1900};
+  d.ball={kind,x,y,hbp,boost,start:now+1900,...pitchStats(kind,hbp?undefined:gear)};
 }
 function score(d:Duel,batter:Member,play:Play){
   d.play=play;
   batter.scores[Math.floor(d.turn/6)]=play.points;
   d.next=play.at+1900;
 }
-export function grade(skills:number[],ball:{x:number;y:number;kind:number},a:{x:number;y:number;t:number;strong:boolean},boost=0){
-  const [contact,power,timing]=skills;
-  const err=a.t-flight[ball.kind];
-  const q=1-Math.hypot(err/((a.strong?114:156)+timing*5+boost),
-    Math.hypot((a.x-ball.x)*.86,a.y-ball.y)/((a.strong?.44:.67)+.021*contact));
-  const level=q<0?0:q<.18?1:q<.45?2:q<(a.strong?.61:.82)-power*.022?3:4;
-  return {level,err:Math.round(err),points:[0,0,100,200,500][level],name:["揮棒落空","界外球","一壘安打","二壘安打","全壘打"][level]};
+export function useSkill(player:Usage,use:unknown){
+  try{return activate(player,use)}
+  catch{throw new BallError("打者技能每場只能使用一次")}
 }
 
 // 伺服器時間決定命中、冷卻與反制。以同一毫秒生效的拳互相交換傷害。
@@ -126,7 +123,7 @@ export function advance(m:Game,players:Member[],now:number){
     pitch(d,now,randomInt(6),randomInt(-80,81)/100,randomInt(-80,81)/100,false);
     return true;
   }
-  const ball=d.ball,impact=ball.start+flight[ball.kind],batter=atSeat(players,d.batter);
+  const ball=d.ball,ms=ball.ms??pitchStats(ball.kind).ms,impact=ball.start+ms,batter=atSeat(players,d.batter);
   if(!d.play&&now>=impact){
     if(ball.hbp){
       batter.walks=(batter.walks??0)+1;
@@ -137,7 +134,7 @@ export function advance(m:Game,players:Member[],now:number){
     }
     if(!batter.key){
       const a={x:ball.x+randomInt(-34,35)/100,y:ball.y+randomInt(-34,35)/100,
-        t:flight[ball.kind]+randomInt(-123,124),strong:false};
+        t:ms+randomInt(-123,124),strong:false};
       score(d,batter,{...grade(batter.skills,ball,a,ball.boost),at:impact});
       return true;
     }
@@ -163,14 +160,17 @@ export function control(m:Game,players:Member[],p:Member,b:any,now:number){
       d.support.push(p.seat);return true;
     case "throw":
       if(p.seat!==d.pitcher||d.ball)throw new BallError("現在無法投球");
-      pitch(d,now,b.kind,b.x,b.y,b.hbp===true);p.played=true;return true;
+      pitch(d,now,b.kind,b.x,b.y,b.hbp===true,p.gear);
+      if(b.hbp!==true)(p.thrown??=[]).push(b.kind);
+      p.played=true;return true;
     case "bat":{
       const q=d.ball;
       if(p.seat!==d.batter||!q||q.hbp||d.play)throw new BallError("現在無法揮棒");
       if(![b.x,b.y,b.t].every(Number.isFinite)||Math.abs(b.x)>1||Math.abs(b.y)>1||
         typeof b.strong!=="boolean"||b.t<0||b.t>1300||now<q.start||
         now-q.start-b.t < -160||now-q.start-b.t>1150)throw new BallError("出棒逾時或落點有誤");
-      p.played=true;score(d,p,{...grade(p.skills,q,b,q.boost),at:now});return true;
+      const skill=useSkill(p,b.skill);
+      p.played=true;score(d,p,{...grade(p.skills,q,b,q.boost,skill),skill:skill?.bat,at:now});return true;
     }
     case "strike":{
       const f=d.fight;

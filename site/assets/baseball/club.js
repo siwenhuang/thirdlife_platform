@@ -9,13 +9,14 @@ const Club=(()=>{
  const level=()=>Math.min(99,1+Math.floor(user.xp/100));
  const budget=()=>Math.min(15,level()+2);
  const cost=a=>a.reduce((n,v)=>n+v,0);
- const empty=()=>({name:'新秀'+Math.floor(1000+Math.random()*9000),number:7,skills:[1,1,1],xp:0,games:0,hits:0,hr:0,awards:[]});
+ const empty=()=>({name:'新秀'+Math.floor(1000+Math.random()*9000),number:7,skills:[1,1,1],xp:0,games:0,hits:0,hr:0,awards:[],gear:Academy.read()});
  let user=empty(),persistent=true,secret='',draft,tab='',group=null,match=null,active=false;
  let msgTimer,pollTimer,skew=0,bestLag=Infinity,submitted=-1,shown=-1,epoch=0,locked=false,lastStamp='',reward='',latestError='';
  const matchNow=()=>Date.now()+skew;
  try{
   let x=JSON.parse(localStorage.getItem(key)||'null');
   if(x&&typeof x.name==='string'&&Array.isArray(x.skills)&&x.skills.length===3){
+   user.gear=Academy.read(x.gear);
    user.name=x.name.slice(0,24);user.number=integer(x.number,99);user.xp=integer(x.xp,1e8);
    for(const k of ['games','hits','hr'])user[k]=integer(x[k],1e8);
    user.skills=x.skills.map(v=>integer(v,5));if(cost(user.skills)>budget())user.skills=[1,1,1];
@@ -39,16 +40,41 @@ const Club=(()=>{
   clearTimeout(msgTimer);notice.hidden=false;notice.textContent=message;
   msgTimer=setTimeout(()=>notice.hidden=true,3400)
  }
- function award(hits,hr,id=''){
+ function award(hits,hr,id='',usage={}){
   if(id&&user.awards.includes(id))return '本場已結算';
   if(id)user.awards=[...user.awards.slice(-23),id];
   const before=level(),old=budget(),exp=100+hits*10+hr*10;
+  const prev=user.gear;
+  user.gear=BallSkills.grow(prev,usage);
+  const gains=[];
+  for(const key of ['px','bx'])user.gear[key].forEach((value,i)=>{
+   const old=prev[key][i];
+   if(value>old)gains.push((key==='px'?types[i].name:BallSkills.batNames[i])+' +'+(value-old)+(BallSkills.rank(value)>BallSkills.rank(old)?' ↑Lv.'+BallSkills.rank(value):''))
+  });
   user.games++;user.hits+=hits;user.hr+=hr;user.xp+=exp;save();
-  return '經驗 +'+exp+(level()>before?'　LV.'+level():'')+(budget()>old?'　訓練點 +'+(budget()-old):'')
+  return '經驗 +'+exp+(level()>before?'　LV.'+level():'')+(budget()>old?'　訓練點 +'+(budget()-old):'')+(gains.length?'　'+gains.join('、'):'')
  }
  function career(){
   if(!solo||active)return '';
-  return '<p class="careerGain">'+award(s.hits[0],s.hr[0])+'</p><button id="trainNow">前往球員養成</button>'
+  return '<p class="careerGain">'+award(s.hits[0],s.hr[0],'',{activated:s.activated})+'</p><button id="trainNow">前往球員養成</button>'
+ }
+ function gear(){return active?mine()?.gear:solo?user.gear:undefined}
+ function used(){return !!(s.activated||active&&mine()?.activated)}
+ function armed(){return s.arm&&!used()?gear():undefined}
+ function toggle(){
+  if(!gear()||used()||screen||s.fight||summary||live()&&!Versus.canArm())return;
+  s.arm=!s.arm;lastUI=''
+ }
+ function consume(){
+  const power=armed();if(power){s.activated=true;s.arm=false}
+  return power
+ }
+ function skillUI(){
+  const btn=el('spark'),g=gear();
+  btn.hidden=!g||!!s.fight||summary||!!p?.hbp;
+  if(btn.hidden)return;
+  const value=(used()?'已用 · ':armed()?'發動 · ':'F · ')+BallSkills.batNames[g.bat];
+  if(btn.textContent!==value){btn.textContent=value;btn.disabled=used();btn.className=armed()?'primed':''}
  }
  function stats(){return active?mine().skills:solo?user.skills:[0,0,0]}
  function shirtNo(){return active&&group.versus?group.players.find(q=>q.seat===group.match.duel.batter).number:active?mine().number:solo?user.number:7}
@@ -67,29 +93,34 @@ const Club=(()=>{
   return '<div class="panel card"><div class="between"><span class="playerName">'+clean(user.name)+'</span><span class="level">LV.'+level()+'</span></div>'+avatar(user.number)+
   '<div><div class="between tiny"><span>球員經驗</span><span>'+(level()===99?'MAX':user.xp%100+' / 100')+'</span></div><div class="exp"><i style="width:'+(level()===99?100:user.xp%100)+'%"></i></div></div>'+
   '<div class="numbers">'+['完賽','安打','全壘打'].map((v,i)=>'<div><b>'+[user.games,user.hits,user.hr][i]+'</b>'+v+'</div>').join('')+'</div>'+
-  '<div class="buttons"><button data-do="training">球員養成 · '+(budget()-cost(user.skills))+' 點可用</button></div></div>'
+  '<div class="equipped"><span>★ '+clean(user.gear.title||types[user.gear.signature].name)+' Lv.'+BallSkills.rank(user.gear.px[user.gear.signature])+'</span><span>◆ '+BallSkills.batNames[user.gear.bat]+' Lv.'+BallSkills.rank(user.gear.bx[user.gear.bat])+'</span></div>'+
+  (tab==='training'?'':'<div class="buttons"><button data-do="training">球員養成 · '+(budget()-cost(user.skills))+' 點可用</button></div>')+'</div>'
  }
  function frame(label,html){
-  root.hidden=false;
+  Academy.close();root.hidden=false;
   root.innerHTML='<div class="wrap"><div class="bar"><h1>'+label+'</h1><div class="tabs">'+
     '<button data-do="training" class="'+(tab==='training'?'chosen':'')+'">球員養成</button>'+
     '<button data-do="lobby" class="'+(tab==='lobby'?'chosen':'')+'">組隊大廳</button>'+
     '<button data-do="'+(group?'leave':'field')+'">'+(group?'離開房間':'回球場')+'</button></div></div>'+html+'</div>';
  }
- function open(which){
+ function open(which,section=0){
   if(active)return;
   if(group?.match&&which==='training'){notify('請先回到待機房間或離開房間');return}
   root.scrollTop=0;
   if(which==='training'){
-   tab=which;draft={...user,skills:[...user.skills]};
+   tab=which;draft={...user,gear:Academy.read(user.gear),skills:[...user.skills]};
    frame('我的球員','<div class="spread">'+card()+'<div class="panel">'+
-    '<div class="idform"><label>球員暱稱<input id="nick" maxlength="12" autocomplete="off" value="'+clean(draft.name)+'"></label><label>背號<input id="jersey" inputmode="numeric" maxlength="2" value="'+draft.number+'"></label></div>'+
+    '<div id="discipline"></div><div id="basePanel"><div class="idform"><label>球員暱稱<input id="nick" maxlength="12" autocomplete="off" value="'+clean(draft.name)+'"></label><label>背號<input id="jersey" inputmode="numeric" maxlength="2" value="'+draft.number+'"></label></div>'+
     '<div class="between"><h2>能力訓練</h2><span class="badge" id="available"></span></div><div id="workout"></div>'+
     '<p class="helptext">完成單人練習或組隊賽可得 100 經驗（組隊需參與投打或格鬥）。安打再加 10，全壘打另加 10。每 100 經驗升一級，最多 15 點，可免費重配。</p>'+
-    '<div class="buttons"><button data-do="reset">重配</button><button class="gold" data-do="save">儲存球員</button></div>'+
+    '</div>'+Academy.layout+
+    '<div class="buttons"><button id="redistribute" data-do="reset">重配</button><button class="gold" data-do="save">儲存球員</button></div>'+
     '<p class="helptext">'+(persistent?'進度儲存在此瀏覽器。清除網站資料會移除球員。':'這個瀏覽器無法儲存，關閉分頁後進度會消失。')+'</p></div></div>');
    el('jersey').oninput=()=>{root.querySelector('.shirt').outerHTML=avatar(integer(Number(el('jersey').value),99))};
-   workout()
+   workout();
+   Academy.open(draft.gear,section,i=>{
+    user.gear.px[i]=Math.min(24,user.gear.px[i]+1);save();return user.gear.px[i]
+   })
   }else{
    tab='lobby';if(group){renderRoom(true);return}
    const code=new URLSearchParams(location.search).get('room')||'';
@@ -149,12 +180,12 @@ const Club=(()=>{
   (!group.match?'<button data-do="copy">複製邀請連結</button>':'<h2>'+tot[0]+' 比 '+tot[1]+'</h2>')+'</div>'+
   '<div class="sides">'+roomView(0)+roomView(1)+'</div><div class="tiny">'+desc+'</div>'+
   '<div class="buttons">'+actions+'</div><div class="liveText" id="signal">'+(latestError||roomHint())+'</div>'+
-   (group.versus&&!group.finished?'<p class="helptext">投球前拖曳瞄準，選球後按投球。紫色技能球每人限用一顆，觸身球每隊一次。打擊時移動準星，按空白鍵或揮棒。亂鬥時點選對手或按 1～3，再用 J 快拳、K 重拳、L 防禦、I 閃避。快拳可打斷重拳，重拳能破防。</p>':'')+'</div>')
+   (group.versus&&!group.finished?'<p class="helptext">投球前拖曳瞄準，選球後按投球。★ 是你的必殺球，紫色三招共用一次。按 F 預備打者技能，觸身球每隊一次。打擊時移動準星，按空白鍵或揮棒。亂鬥時點選對手或按 1～3，再用 J 快拳、K 重拳、L 防禦、I 閃避。快拳可打斷重拳，重拳能破防。</p>':'')+'</div>')
  }
  function roomHint(){
   return group?.versus?'輪流投打共 12 球 · 投手逾時自動投球 · 觸身球加 100 分，群架勝負另計':'每人 5 球 · 自動發球 · 依隊伍總分決勝'
  }
- function payload(profile=user){return {number:profile.number,name:profile.name,level:level(),skills:profile.skills}}
+ function payload(profile=user){return {number:profile.number,name:profile.name,level:level(),skills:profile.skills,gear:profile.gear}}
  function resetLink(){
   Versus.close();epoch++;clearTimeout(pollTimer);group=null;match=null;lastStamp='';bestLag=Infinity;skew=0;locked=false;
   active=false;el('hud').classList.remove('online');el('teamClock').hidden=true;latestError='';reward='';tab='';
@@ -162,7 +193,7 @@ const Club=(()=>{
  }
  function settle(marks,id,member){
   if(member?.played===false)return '本場未參與投打或格鬥，不計經驗';
-  return marks.some(v=>v!==null)?award(marks.filter(v=>v>0).length-(member?.walks||0),marks.filter(v=>v===500).length,id):'本場未出棒，沒有經驗獎勵'
+  return marks.some(v=>v!==null)?award(marks.filter(v=>v>0).length-(member?.walks||0),marks.filter(v=>v===500).length,id,member):'本場未出棒，沒有經驗獎勵'
  }
  function sync(r){
   if(group&&(group.code!==r.code||group.rev>r.rev||group.rev===r.rev&&group.now>r.now))return;
@@ -171,7 +202,7 @@ const Club=(()=>{
   if(prev&&prev.scores.some(v=>v!==null)&&!user.awards.includes(prev.id))notify(settle(prev.scores,prev.id,prev));
   if(r.match&&!r.finished){
    if(!active||match?.id!==r.match.id){
-    tab='';root.hidden=true;closeBox();init();match=r.match;active=true;
+    tab='';Academy.close();root.hidden=true;closeBox();init();match=r.match;active=true;
     submitted=shown=-1;el('teamClock').hidden=false;
     el('hud').classList.add('online');el('brush').hidden=true;
     reward='';lastUI='';strong=false;
@@ -226,9 +257,10 @@ const Club=(()=>{
  }
  async function act(action,i){
   if(locked||active)return;
+  if(tab==='training'&&Academy.handle(action,i))return;
   if(action==='training'||action==='lobby'){open(action);return}
   if(action==='field'){
-   root.hidden=true;tab='';
+   Academy.close();root.hidden=true;tab='';
    history.replaceState(null,'',location.pathname);return
   }
   if(action==='preview'){location.href='/games/baseball/preview';return}
@@ -248,9 +280,10 @@ const Club=(()=>{
     const nickname=el('nick').value.trim().normalize('NFC'),num=el('jersey').value.trim();
     if(!/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}A-Za-z0-9_]{2,12}$/u.test(nickname)||/席溫|管理員|系統|官方|admin|gm|第三人生/i.test(nickname))throw Error('暱稱請用 2～12 個中文字、英數或底線，避開保留名稱');
     if(!/^[0-9]{1,2}$/.test(num))throw Error('請輸入 0～99 的背號');
+    if(!Academy.validTitle(draft.gear.title))throw Error('必殺球名稱請用 2～8 個中文字、英數或底線，或留空使用原名');
     draft.name=nickname;draft.number=Number(num);
     if(group)await rpc('profile',{card:payload(draft)});
-    user={...user,name:draft.name,number:draft.number,skills:draft.skills.slice()};save();
+    user={...user,name:draft.name,number:draft.number,skills:draft.skills.slice(),gear:Academy.read(draft.gear)};save();Academy.close();s.arm=false;
     if(group)open('lobby');else{root.hidden=true;tab='';history.replaceState(null,'',location.pathname)}
     notify(persistent?'已儲存球員':'僅在這個分頁暫存');return
    }
@@ -264,14 +297,14 @@ const Club=(()=>{
     notify(action!=='join'?'正在建立房間…':'正在加入房間…');
     await rpc(action==='versus'?'create':action,{code,versus:action==='versus',card:payload()});notice.hidden=true;return
    }
-   if(group)await rpc(action,{ready:!mine().ready,match:match?.id})
+   if(group)await rpc(action,{ready:!mine().ready,match:match?.id,card:action==='ready'?payload():undefined})
   }catch(err){notify(err.message||'無法連線，請再試一次')}finally{locked=false}
  }
  function swing(a){
   if(group?.versus){Versus.action(true);return}
   if(!p||pending||submitted===shown||Date.now()<p.start)return;
   pending=true;submitted=shown;swung=Date.now();
-  const input={...a,t:Math.max(0,swung-p.start)};
+  const input={...a,t:Math.max(0,swung-p.start),skill:!!consume()};
   const self=mine();
   const r=judge(p,input);p=null;showResult(r);
   s.scores[0]+=r.pts;s.hits[0]+=Number(r.level>=2);s.hr[0]+=Number(r.level===4);
@@ -303,11 +336,12 @@ const Club=(()=>{
  function setup(){
   save();
   root.onclick=e=>{const btn=e.target.closest('button[data-do]');if(btn)act(btn.dataset.do,Number(btn.dataset.i))};
+  el('spark').onclick=toggle;
   el('clubEntry').onclick=()=>open('lobby');el('playerEntry').onclick=()=>open('training');
   const q=new URLSearchParams(location.search);
   if(q.has('room')||q.has('lobby')){
    open('lobby');if(q.has('room'))act('join')
-  }else if(q.has('player'))open('training')
+  }else if(q.has('player'))open('training',q.get('player')==='pitch'?1:q.get('player')==='bat'?2:0)
  }
  function live(){return active&&group?.versus}
  function field(){return Versus.frame(group,matchNow(),skew,latestError)}
@@ -315,5 +349,5 @@ const Club=(()=>{
   if(!live())return Promise.resolve();
   return rpc(op,{...body,match:group.match.id,turn:group.match.duel.turn}).catch(err=>notify(err.message||'操作未送達'))
  }
- return {setup,stats,shirtNo,career,swing,tick,scoreboard,open,live,field,command,visible:()=>!root.hidden,playing:()=>active}
+ return {setup,stats,gear,armed,toggle,skillUI,consume,used,shirtNo,career,swing,tick,scoreboard,open,live,field,command,visible:()=>!root.hidden,playing:()=>active}
 })();

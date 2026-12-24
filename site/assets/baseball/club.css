@@ -172,3 +172,61 @@
  #versus.melee #vPrompt{top:40px;right:auto;left:50%;transform:translateX(-50%)}
  #versus.melee #vControls{flex-direction:column}
 }
+/* 投手牛棚與技能設定 */
+#club .equipped{display:flex;flex-wrap:wrap;gap:6px;margin:15px 0 0}
+#club .equipped span{color:#fff5af;background:#09235c99;padding:6px 9px;border-radius:8px;font-size:14px}
+#club .equipped span+span{color:#89ffdb}
+#discipline,#pitchDeck{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#discipline{margin-bottom:16px;padding:4px;background:#041932;border-radius:14px}
+#club #discipline button{height:38px;background:none;border:none;box-shadow:none;border-radius:10px;color:#b5cded;padding:0 4px}
+#club #discipline [aria-pressed=true]{color:var(--ink);background:#fff}
+#club #pitchDeck button{padding:5px 6px;gap:9px;height:58px;justify-content:start;text-align:left;border-radius:12px;background:linear-gradient(145deg,#154477,#0c305e)}
+#pitchDeck svg{width:29px;height:24px;color:#87dfff}
+#club #pitchDeck .superPitch{background:linear-gradient(145deg,#6538a5,#382365)}
+#pitchDeck .superPitch svg{color:#ffdf65}
+#pitchDeck small{display:block;color:#c0defe;font:italic 800 13px Arial;margin-top:2px}
+#club #pitchDeck [aria-pressed=true],#club #batDeck [aria-pressed=true]{border-color:#ffdf59;box-shadow:inset 0 0 0 1px #ffdf59,0 3px 12px #05122966;color:#ffdf59}
+#pitchData{padding:14px 0}
+#pitchData b,#club #batDeck small{color:#ffdf59;font-size:14px;white-space:nowrap}
+#club .pxMeter{display:block;height:6px;background:#041630;border-radius:10px;margin:7px 0;overflow:hidden}
+#club .pxMeter i{height:100%;background:linear-gradient(100deg,#ff9d21,#ffe766);display:block}
+#club .sigRow,#club .drillRow{display:flex;gap:14px;align-items:end}
+#club .sigRow label{flex:1;min-width:0}
+#club .sigRow button,#club .drillRow button{height:44px;min-width:118px;padding:0 9px}
+#club .drillRow{align-items:center;margin:14px 0 6px;background:#03182e9c;padding:8px 8px 8px 16px;border-radius:15px}
+#club .drillRow button{background:#72f4cf;color:#063047}
+#club .rail{position:relative;height:14px;border-radius:8px;background:repeating-linear-gradient(90deg,#245581 0 9%,#3b72a5 9% 10%) ;flex:1;margin-right:4px}
+#spot,#pin{position:absolute;top:0;transform:translateX(-50%);width:22%;background:#ffca2b;height:100%;border-radius:4px}
+#pin{width:5px;height:26px;top:-6px;background:white;box-shadow:0 0 5px #071938}
+#tipPitch{color:#8ef6d7;font-size:14px}
+#batDeck{display:grid;gap:12px;margin:16px 0}
+#club #batDeck button{white-space:normal;height:auto;text-align:left;padding:16px 14px;gap:14px;background:linear-gradient(120deg,#1d4981,#091e40)}
+#batDeck button>span+span{flex:1}
+#batDeck .batGlyph{border-radius:50%;background:#146acf;width:48px;height:48px;text-align:center;color:white;font:900 33px/48px Arial}
+#batDeck button:nth-child(2) .batGlyph{background:#008576}
+#batDeck button:nth-child(3) .batGlyph{background:#af414d}
+#spark{position:absolute;top:calc(3.4% + 126px);right:3%;height:43px;border-color:#7bfedd;color:#9bffe5}
+#spark.primed,#vControls .batPower.selected{background:#75ffce;color:#052e32;box-shadow:0 0 19px #70ffd968}
+#spark:disabled,#vControls .batPower:disabled{opacity:.78}
+#vControls .batPower{border-color:#73ffd3;color:#a8ffe6}
+@media(max-width:900px){
+ #club #pitchDeck button{font-size:14px;gap:4px}
+ #pitchDeck svg{width:20px}
+}
+@media(max-width:740px),(max-height:530px){
+ #club .equipped{grid-column:1/-1;margin:0;gap:4px}
+ #club .equipped span{font-size:12px}
+ #club #discipline button{font-size:14px}
+ #spark{top:max(120px,calc(env(safe-area-inset-top) + 104px));height:36px;padding:0 10px;font-size:13px}
+ #vControls .batPower{position:absolute;right:0;bottom:calc(100% + 9px);min-height:36px}
+}
+@media(max-width:460px){
+ #club #pitchDeck button{height:51px;justify-content:center;text-align:center;font-size:13px}
+ #pitchDeck svg{display:none}
+ #club .sigRow button,#club .drillRow button{min-width:98px}
+ #club #batDeck button{padding:12px;gap:8px}
+ #batDeck .batGlyph{width:32px;height:32px;font:900 23px/32px Arial}
+ #club #pitchData h3{font-size:14px}
+ #vPrompt{max-width:97vw;white-space:normal}
+}
+@media(max-height:530px){#spark{top:38%}}

@@ -4,7 +4,7 @@ const Versus=(()=>{
  const root=el('versus'),head=el('vHead'),prompt=el('vPrompt'),controls=el('vControls');
  const side=i=>Math.floor(i/3),team=i=>side(i)?'紅':'藍',other=i=>3*(1-side(i));
  const text=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
- const descriptions=['正面速攻','向外橫移','慢速下沉','大弧度斜墜','近壘急墜','反向下沉','極速上飄','末段暴墜','左右飄移'];
+
  const icons=['↑','→','↓','↘','⇣','↙','✦','✦','✦'];
  const moves=['快拳','重拳','防禦','閃避'];
  let d=null,players=[],mine=-1,time=0,turn=-1,target=-1,hbp=false,busy=false,shot=false,seen=false;
@@ -21,6 +21,7 @@ const Versus=(()=>{
  function pitching(){return mine===d?.pitcher}
  function marked(){return pitching()&&!d.ball&&hbp}
  function aiming(){return !!d&&!d.play&&(batting()||pitching()&&!d.ball)}
+ function canArm(){return batting()&&!d.play&&!shot&&!d.ball?.hbp}
  function redBat(){return d?.batter>=3}
  function button(cmd,name,on=false,off=false,style=''){
   return '<button data-cmd="'+cmd+'" class="'+style+(on?' selected':'')+'" '+(off?'disabled':'')+'>'+name+'</button>'
@@ -46,8 +47,8 @@ const Versus=(()=>{
    else if(!batting()&&!d.support.includes(mine))send('cheer',{});
   }else if(batting()&&!shot&&!d.ball.hbp){
    const t=Date.now()+skew-d.ball.start;
-   if(t<0||t>types[d.ball.kind].ms+180)return;
-   shot=true;swung=Date.now();send('bat',{...aim,strong,t})
+   if(t<0||t>(d.ball.ms??types[d.ball.kind].ms)+180)return;
+   shot=true;swung=Date.now();send('bat',{...aim,strong,t,skill:!!Club.consume()})
   }
  }
  function choose(cmd){
@@ -59,6 +60,7 @@ const Versus=(()=>{
    return
   }
   if(cmd==='go')action();
+  if(cmd==='boost')Club.toggle();
   if(cmd==='hbp'&&pitching()&&!d.ball&&!d.used[side(mine)]){hbp=!hbp;if(hbp&&kind>=6)kind=0}
   if(cmd[0]==='p'&&pitching()&&!d.ball){
    const i=Number(cmd.slice(1));
@@ -98,11 +100,11 @@ const Versus=(()=>{
   const seconds=Math.max(0,Math.ceil((d.due-time)/1000));
   const b=d.ball,used=d.special.includes(mine);
   if(d.play){
-   tip='<strong>'+d.play.name+(d.play.points?' ＋'+d.play.points:'')+'</strong>　'+(turn===11?'即將結算':'準備換人');
+   tip=(d.play.skill!==undefined?'<b>'+BallSkills.batNames[d.play.skill]+'</b>　':'')+'<strong>'+d.play.name+(d.play.points?' ＋'+d.play.points:'')+'</strong>　'+(turn===11?'即將結算':'準備換人');
   }else if(!b&&pitching()){
-   const k=types[kind];
-   tip='<b>你投球 · '+seconds+' 秒</b>　'+(hbp?'瞄準打者，觸發亂鬥':k.name+' '+k.speed+' km/h · '+descriptions[kind]);
-   const pad=[6,0,7,8,4,1,5,2,3].map(n=>button('p'+n,'<small>'+icons[n]+'</small>'+types[n].name,n===kind,used&&n>=6,n>=6?'skill':'')).join('');
+   const gear=players[mine].gear,k=BallSkills.pitchStats(kind,gear);
+   tip='<b>你投球 · '+seconds+' 秒</b>　'+(hbp?'瞄準打者，觸發亂鬥':(k.signature?'★ ':'')+text(k.label)+' Lv.'+k.lv+' · '+k.speed+' km/h');
+   const pad=[6,0,7,8,4,1,5,2,3].map(n=>button('p'+n,'<small>'+(gear?.signature===n?'★':icons[n])+'</small>'+types[n].name,n===kind,used&&n>=6,n>=6?'skill':'')).join('');
    tools='<div class="vPad">'+pad+'</div><div class="vPitch">'+button('hbp',d.used[side(mine)]?'本隊已用觸身球':hbp?'取消觸身球':'觸身球 H',hbp,d.used[side(mine)],'danger')+button('go',hbp?'投向打者':'投球','',false,'go')+'</div>';
   }else if(!b&&!batting()){
    const cheered=d.support.includes(mine);
@@ -110,10 +112,14 @@ const Versus=(()=>{
    tools=button('go',cheered?'已應援':'替隊友應援',false,cheered,'go');
   }else{
    const diff=b?time-b.start:-1;
-   const go=b&&diff>=0&&diff<types[b.kind].ms+180&&!shot&&!b.hbp;
-   const title=!b?'等待投球 · '+seconds+' 秒':diff<0?'投手準備中':b.hbp?'內角球！':types[b.kind].name+' · '+types[b.kind].speed+' km/h';
+   const go=b&&diff>=0&&diff<(b.ms??types[b.kind].ms)+180&&!shot&&!b.hbp;
+   const title=!b?'等待投球 · '+seconds+' 秒':diff<0?'投手準備中':b.hbp?'內角球！':(b.signature?'★ ':'')+text(b.label||types[b.kind].name)+' Lv.'+(b.lv||1)+' · '+(b.speed||types[b.kind].speed)+' km/h';
    tip='<b>'+team(mine)+'隊'+role+'</b>　'+title;
-   if(batting())tools=button('contact','巧打',!strong)+button('power','強打',strong)+button('go',shot?'已出棒':go?'揮棒':'準備打擊',false,!go,'go');
+   if(batting()){
+    const g=players[mine].gear;
+    const skill=g?button('boost',(Club.used()?'已用 · ':Club.armed()?'已預備 · ':'F · ')+BallSkills.batNames[g.bat],!!Club.armed(),Club.used()||!canArm(),'batPower'):'';
+    tools=skill+button('contact','巧打',!strong)+button('power','強打',strong)+button('go',shot?'已出棒':go?'揮棒':'準備打擊',false,!go,'go');
+   }
   }
   bars(error||tip,tools,top);
  }
@@ -172,7 +178,7 @@ const Versus=(()=>{
   players=[...group.players].sort((a,b)=>a.seat-b.seat);
   const id=group.match.id+'-'+d.turn;
   if(lastTurn!==id){
-   lastTurn=id;turn=d.turn;target=(mine+3)%6;hbp=shot=seen=busy=false;
+   s.arm=false;s.activated=false;lastTurn=id;turn=d.turn;target=(mine+3)%6;hbp=shot=seen=busy=false;
    aim={x:0,y:0};p=null;result=null;fx=swung=0;kind=0;strong=false
   }
   const battle=!!d.fight&&time>d.fight.start-1760;
@@ -187,5 +193,5 @@ const Versus=(()=>{
   }
   fieldHUD(error);return false
  }
- return {open,close,frame,key,action,batting,marked,aiming,redBat};
+ return {open,close,frame,key,action,canArm,batting,marked,aiming,redBat};
 })();

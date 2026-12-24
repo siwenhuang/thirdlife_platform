@@ -1,24 +1,35 @@
 // 私人打擊賽。每房一列，使用版本號避免跨 Cloud Run 執行個體互相覆寫。
-import {BallError,advance,control,firstDuel,grade,publicDuel,type Duel} from "./showdown.ts";
+import {BallError,advance,control,firstDuel,useSkill,publicDuel,type Duel} from "./showdown.ts";
+import {grade, pitches, type Usage, type Gear} from "./ball-skills.ts";
 export {BallError};
 import type pg from "pg";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { checkNickname } from "../rules.ts";
 
-type Card = { name: string; number: number; level: number; skills: number[] };
-type Seat = Card & { played?:boolean;walks?:number; key: string; departed?: boolean; previous?: {played?:boolean;walks?:number;id:string; scores:(number|null)[]}; seat: number; ready: boolean; seen: number; scores: (number | null)[] };
+type Card = { gear?:Gear; name: string; number: number; level: number; skills: number[] };
+type Seat = Card & Usage & { played?:boolean;walks?:number; key: string; departed?: boolean; previous?: Usage & {played?:boolean;walks?:number;id:string; scores:(number|null)[]}; seat: number; ready: boolean; seen: number; scores: (number | null)[] };
 type Pitch = { kind: number; x: number; y: number; start: number };
 type Match = { duel?:Duel; id: string; pitches: Pitch[]; end: number };
 type Room = { versus?:boolean; players: Seat[]; match: Match | null };
 const expiry = 30 * 60_000;
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const times = [785, 870, 1000];
+
 const cpuNames = ["阿岳","小晴","阿勇","小嵐","阿海","小夏"];
 const free = (r: Room, side: number) => [0,1,2].map(j => side*3+j).find(n => !r.players.some(p=>p.seat===n));
 const roll = () => Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join("");
 const blank = (): (number|null)[] => Array(5).fill(null);
 const finished = (r: Room, now: number) => !!r.match && now >= r.match.end;
 
+function parseGear(g:any):Gear|undefined {
+  if(g===undefined)return undefined; // 舊版球員卡
+  const legal=(v:unknown,n:number)=>Number.isSafeInteger(v)&&Number(v)>=0&&Number(v)<n;
+  const xp=(v:any,n:number)=>Array.isArray(v)&&v.length===n&&v.every(x=>legal(x,25));
+  if(!g||!xp(g.px,9)||!xp(g.bx,3)||!legal(g.focus,9)||!legal(g.signature,9)||g.signature<6||
+      !legal(g.bat,3)||typeof g.title!=="string"||g.title.length>8)throw new BallError("技能資料有誤");
+  const title=checkNickname(g.title);
+  if(g.title&&!title.ok)throw new BallError("必殺球名稱有誤");
+  return {px:g.px,bx:g.bx,focus:g.focus,signature:g.signature,title:title.ok?title.value:"",bat:g.bat};
+}
 function card(b: any): Card {
   const nick = checkNickname(b?.name);
   if (!nick.ok) throw new BallError(nick.reason);
@@ -26,7 +37,7 @@ function card(b: any): Card {
   if (!Number.isInteger(number) || number<0 || number>99 || !Number.isInteger(level) || level<1 || level>99 ||
       !Array.isArray(skills) || skills.length!==3 || skills.some(x=>!Number.isInteger(x)||x<0||x>5) ||
       skills.reduce((sum,x)=>sum+x,0)>level+2) throw new BallError("球員配點有誤，請重新分配");
-  return {name:nick.value, number, level, skills};
+  return {name:nick.value, number, level, skills,gear:parseGear(b.gear)};
 }
 function player(key:string, seat:number, data:unknown, now:number):Seat {
   return {...card(data),key,seat,ready:false,seen:now,scores:blank()};
@@ -38,7 +49,7 @@ function swing(p:Seat, m:Match, b:any, now:number) {
   if (p.scores[n]!==null) return false;
   const pitch=m.pitches[n], lag=now-pitch.start-t;
   if (now<pitch.start || t<0 || t>1400 || lag < -220 || lag > 1800 || now>=m.end) throw new BallError("出棒逾時，這球不計分");
-  p.scores[n]=grade(p.skills,pitch,{x,y,t,strong}).points;
+  p.scores[n]=grade(p.skills,pitch,{x,y,t,strong},0,useSkill(p,b.skill)).points;
   return true;
 }
 function kickoff(r:Room, now:number) {
@@ -68,7 +79,7 @@ function view(r:Room, code:string, key:string, rev:number, now:number) {
     match:m?.duel?{...m,duel:publicDuel(m.duel,r.players,now)}:m, finished:finished(r,now),
     players:r.players.map(({key:k,seen,scores,previous,...p},i)=>({
       ...p,me:k===key,host:i===0,bot:!k&&!p.departed,previous:k===key?previous:undefined,online:!k||now-seen<32_000,
-      scores:scores.map((v,j)=>!k && m && !m.duel && now<m.pitches[j].start+times[m.pitches[j].kind]?null:v)
+      scores:scores.map((v,j)=>!k && m && !m.duel && now<m.pitches[j].start+pitches[m.pitches[j].kind].ms?null:v)
     }))};
 }
 export function baseballRooms(db: Pick<pg.Pool,"query">) {
@@ -123,7 +134,10 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
         }else{
           if(!r.match||!finished(r,now)||r.match.id!==b.match)throw new BallError("比賽尚未結束");
           r.players=r.players.filter(q=>q.key);
-          for(const q of r.players){q.previous={id:r.match.id,scores:q.scores,walks:q.walks,played:q.played};q.walks=0;delete q.played;q.ready=false;q.scores=blank()}
+          for(const q of r.players){
+            q.previous={id:r.match.id,scores:q.scores,walks:q.walks,played:q.played,gear:q.gear,thrown:q.thrown,activated:q.activated};
+            delete q.thrown;delete q.activated;delete q.played;q.walks=0;q.ready=false;q.scores=blank();
+          }
           r.match=null;
         }
         dirty=true;
@@ -137,7 +151,10 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
           const seat=free(r,p.seat<3?1:0);
           if(seat===undefined)throw new BallError("對面已經滿隊了");
           p.seat=seat;p.ready=false;
-        }else if(op==="ready")p.ready=b.ready===true;
+        }else if(op==="ready"){
+          if(b.ready===true&&b.card?.gear)Object.assign(p,card(b.card));
+          p.ready=b.ready===true;
+        }
         else {Object.assign(p,card(b.card));p.ready=false}
         dirty=true;
       }else if(op!=="poll"&&op!=="join")throw new BallError("操作無效");

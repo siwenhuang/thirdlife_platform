@@ -31,4 +31,9 @@ await build({
   minify: true,
   logLevel: "warning",
 });
+await build({
+  entryPoints: ["src/server/games/ball-skills.ts"],
+  bundle:true, platform:"browser", target:"es2020", format:"iife",
+  globalName:"BallSkills", outfile:"dist/public/js/ball-skills.js"
+});
 console.log("build ok");

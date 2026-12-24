@@ -1,3 +1,4 @@
+import {grade,rank,pitchStats,grow,type Gear} from "./games/ball-skills.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newDb } from "pg-mem";
@@ -170,4 +171,68 @@ test("投手逾時代投，電腦打擊、出拳、補位和真人放過一球",
    at(hit.match.duel.next+1);next=await play(1,"poll");
  }
  assert.equal(start.players.length,6);
+});
+
+const loadout=(bat=0):Gear=>({px:[0,0,0,0,0,0,0,15,0],bx:[0,0,0],bat,focus:7,signature:7,title:"流星雨"});
+const rookie=(gear:Gear)=>({name:"小海",number:19,skills:[1,1,1],level:1,gear});
+test("投手養成：九種球各別成長，必殺球加成、升級門檻與上限",()=>{
+ const gear=loadout();
+ assert.deepEqual([0,2,3,7,8,14,15,23,24].map(rank),[1,1,2,2,3,3,4,4,5]);
+ const upgraded=grow(gear,{gear,thrown:[3,7],activated:true});
+ assert.equal(upgraded.px[3],1);assert.equal(upgraded.px[7],18);
+ assert.equal(gear.px[7],15);assert.deepEqual(upgraded.bx,[2,0,0]);
+ for(let i=0;i<9;i++){
+   const base=pitchStats(i),trained=pitchStats(i,{...gear,px:Array(9).fill(24)});
+   assert.ok(trained.speed>base.speed&&trained.ms<base.ms);
+   if(i!==0)assert.ok(trained.bend>base.bend);
+ }
+ assert.equal(pitchStats(7,gear).label,"流星雨");
+ assert.equal(pitchStats(7,gear).speed,135);
+ assert.equal(pitchStats(7,{...gear,signature:6}).speed,134);
+ assert.equal(grow({...gear,px:Array(9).fill(23)},{thrown:[7]}).px[7],24);
+});
+test("打者三招分別改變碰球、時機和長打，沒有發動時維持原判定",()=>{
+ const hit=(y:number,t:number,gear?:Gear)=>grade([0,0,0],{x:0,y:0,kind:0},{x:0,y,t,strong:false},0,gear).points;
+ assert.deepEqual([hit(.6,785),hit(.6,785,loadout(0))],[0,100]);
+ assert.deepEqual([hit(0,925),hit(0,925,loadout(1))],[0,100]);
+ assert.deepEqual([hit(.16,785),hit(.16,785,loadout(2))],[200,500]);
+ const trained={...loadout(1),bx:[0,24,0]};
+ assert.ok(hit(0,945,trained)>hit(0,945,loadout(1)));
+});
+test("真人房：禁止異常技能，套用投手自己的必殺球及打者自己的技能",async()=>{
+ const {play,at}=await setup(true);
+ const gear=loadout();
+ for(const change of [{px:[1]},{px:Array(9).fill(25)},{signature:3},{title:"<b>"},{bat:5},{focus:-1}]){
+  await assert.rejects(play(2,"join",{card:rookie({...gear,...change})}),/技能|名稱/);
+ }
+ await play(2,"join",{card:rookie(loadout(1))});
+ await play(1,"ready",{ready:true,card:rookie(gear)});await play(2,"ready",{ready:true});
+ const match=(await play(1,"start")).match.id;
+ const thrown=await play(1,"throw",{turn:0,match,kind:7,x:0,y:0,ms:99});
+ const ball=thrown.match.duel.ball;
+ assert.equal(ball.ms,Math.round(876*131/135));assert.equal(ball.label,"流星雨");
+ assert.deepEqual(thrown.players[0].thrown,[7]);
+ assert.deepEqual((await play(2,"poll")).match.duel.ball,ball);
+ at(ball.start+ball.ms+150);
+ const hit=await play(2,"bat",{turn:0,match,t:ball.ms+150,x:0,y:0,strong:false,skill:true,bat:2});
+ assert.equal(hit.match.duel.play.points,100);assert.equal(hit.match.duel.play.skill,1);
+ const again=await play(2,"join");assert.equal(again.players[1].activated,true);
+ assert.equal(again.players[0].activated,undefined);
+});
+test("五球賽：技能只扣一次，重送與重連不重置，再戰結算保留舊配備",async()=>{
+ const {play,at}=await setup();
+ await play(1,"ready",{ready:true,card:rookie(loadout(2))});
+ const {match}=await play(1,"start");
+ const shot={n:0,x:0,y:.17,t:785,strong:false,skill:true,match:match.id};
+ at(match.pitches[0].start+790);
+ const first=await play(1,"swing",shot);
+ assert.equal(first.players[0].scores[0],500);assert.equal(first.players[0].activated,true);
+ assert.equal((await play(1,"swing",shot)).rev,first.rev);
+ at(match.pitches[1].start+800);
+ await assert.rejects(play(1,"swing",{...shot,n:1}),/只能使用一次/);
+ await play(1,"swing",{...shot,n:1,skill:false});
+ at(match.end+1);
+ const next=(await play(1,"again",{match:match.id})).players[0];
+ assert.equal(next.previous.activated,true);assert.equal(next.previous.gear.bat,2);
+ assert.equal(next.activated,undefined);
 });

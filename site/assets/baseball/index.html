@@ -88,12 +88,12 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 #legend span{padding:5px 11px;background:#081b34c9;border-radius:9px}
 @media(max-height:550px),(max-width:600px){#brush{top:max(69px,calc(env(safe-area-inset-top) + 54px));font-size:14px}#label:not([hidden])~#brush{display:none}#fightHead{margin-top:3dvh}#callout{top:25%}.moveset button{font-size:15px}#legend{top:calc(3dvh + 60px)}}
 @media(max-height:450px){#legend{display:none}#callout{top:20%}.moveset button{height:38px}#moves{bottom:3dvh}}
-</style><link rel="stylesheet" href="/assets/baseball/club.css?v=3"></head><body><main>
+</style><link rel="stylesheet" href="/assets/baseball/club.css?v=4"></head><body><main>
 <canvas id="field" aria-label="投打球場"></canvas><div id="vignette"></div>
 <div id="hud"><header><a class="logo" href="/games" aria-label="回小遊戲清單" style="color:inherit;text-decoration:none"><svg viewBox="0 0 66 55"><path fill="#ffdc33" stroke="none" d="M2 18L44 6 34 18 0 26 26 26 22 32 4 38 41 38 37 9Z"/><circle cx="40" cy="26" r="22" fill="white" stroke="#103866" stroke-width="3"/><path stroke="#ee4d3e" d="M30 7Q44 24 28 44M51 8Q36 25 52 44M31 15l7 -2M33 22l7 -1M33 29l7 1M31 35l7 3M43 13l7 3M41 22l7 1M41 30l7 -1M43 37l7 -3"/></svg><div>三人上場<small>DIAMOND DUEL</small></div></a>
 <nav><button id="clubEntry">組隊大廳</button><button id="friend"></button><button id="help" class="square" aria-label="玩法說明">?</button><button id="expand" class="square" aria-label="全螢幕"></button></nav></header>
 <div id="score"><div id="mode"><span id="modeName"></span><span id="num"></span></div><div id="stats"></div></div>
-<button id="playerEntry">球員養成</button><div id="teamClock" hidden></div><div id="label" hidden></div><div id="feedback" role="status"></div><div id="toast" hidden role="status"></div>
+<button id="spark" hidden></button><button id="playerEntry">球員養成</button><div id="teamClock" hidden></div><div id="label" hidden></div><div id="feedback" role="status"></div><div id="toast" hidden role="status"></div>
 <footer><div class="pill" id="tools"></div><button class="gold" id="action"></button><div id="hint"></div></footer><button id="brush" hidden>試玩觸身球</button>
 </div><div id="arena" hidden>
 <div id="fightHead"><div class="health"><b><span id="blueName"></span><span id="hp0"></span></b><i><em id="bar0"></em></i></div><div id="clock">12</div><div class="health"><b><span id="redName"></span><span id="hp1"></span></b><i><em id="bar1"></em></i></div></div>
@@ -103,7 +103,7 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 
 <div id="modal" hidden><section role="dialog" aria-modal="true" aria-labelledby="title"><div id="box"></div><button class="square" id="close" aria-label="關閉">✕</button></section></div>
 <div id="club" hidden></div><div id="notice" role="status" hidden></div><div id="versus" hidden><div id="vHead"></div><div id="vPrompt" role="status"></div><div id="vControls"></div></div>
-<script src="/assets/baseball/versus.js?v=3"></script><script src="/assets/baseball/club.js?v=3"></script>
+<script src="/js/ball-skills.js?v=4"></script><script src="/assets/baseball/academy.js?v=4"></script><script src="/assets/baseball/versus.js?v=4"></script><script src="/assets/baseball/club.js?v=4"></script>
 <script>
 const makeFight=function makeFight(id,bat,impact,ai=false){
  const f={id,bat,start:impact+2650,actions:[],ai};
@@ -169,11 +169,11 @@ const types=[{"name":"直球","speed":146,"ms":785,"dx":0,"dy":0},{"name":"滑�
  const strong=a.strong===true, error=a.t-types[p.kind].ms;
  const dist=Math.hypot((a.x-p.x)*.86,a.y-p.y);
  const [contact,power,timing]=Club.stats();
- const window=(strong?114:156)+timing*5, reach=(strong?.44:.67)+.021*contact;
- const q=1-Math.hypot(error/window,dist/reach);
- let level=q<0?0:q<.18?1:q<.45?2:q<(strong?.61:.82)-power*.022?3:4;
+ const bonus=BallSkills.batBoost(a.skill?Club.gear():undefined);
+ const window=(strong?114:156)+timing*5+bonus.window, reach=(strong?.44:.67)+.021*contact+bonus.radius;
+ let {level}=BallSkills.grade([contact,power,timing],p,a,0,a.skill?Club.gear():undefined);
  if(a.pass)level=0;
- const tip=a.pass?'未出棒':Math.abs(error)>window*.5?(error<0?'出棒太早':'出棒太晚'):dist>reach*.5?'偏離甜蜜點':level===4?'完美擊中！':'時機漂亮';
+ const tip=a.pass?'未出棒':a.skill?BallSkills.batNames[Club.gear().bat]+' 發動':Math.abs(error)>window*.5?(error<0?'出棒太早':'出棒太晚'):dist>reach*.5?'偏離甜蜜點':level===4?'完美擊中！':'時機漂亮';
  return {name:a.pass?'好球':['揮棒落空','界外球','一壘安打','二壘安打','全壘打'][level],pts:[0,0,100,200,500][level],level,tip,err:a.pass?null:Math.round(error),kind:p.kind,x:p.x,y:p.y,ax:a.x,ay:a.y,id:p.id}
 };
 
@@ -347,7 +347,7 @@ function hit(){
  if(Club.playing()){Club.swing({...aim,strong});return}
  if(screen||!p||p.hbp||pending||!batting()||now()<p.start)return;
  swung=Date.now();pending=true;const a={...aim,strong,t:now()-p.start,pid:p.id};
- if(solo)soloResult(a);else finishLocal(a)
+ if(solo)soloResult({...a,skill:!!Club.consume()});else finishLocal(a)
 }
 function batting(){return Club.live()?Versus.batting():solo||me===Math.floor(s.n/5)}
 function action(){
@@ -362,7 +362,9 @@ function action(){
 }
 $('action').onclick=action;
 document.addEventListener('keydown',e=>{
- if(Club.visible()||fightKey(e))return;
+ if(Club.visible()){Academy.keyboard(e);return}
+ if(fightKey(e))return;
+ if(e.code==='KeyF'&&!e.repeat){Club.toggle();return}
  if(Club.live()&&Versus.key(e))return;
  if(e.key==='Escape'&&screen&&!$('close').hidden)closeBox();
  if(screen)return;
@@ -536,7 +538,7 @@ function fighter(x,y,u,side,a,e,ko,number){
 
 let lastUI='';
 function ui(){
- if(s.fight)return;brushUI();
+ if(s.fight)return;brushUI();Club.skillUI();
  $('clubEntry').hidden=$('playerEntry').hidden=!solo||!!p||s.n>0;
  let bat=batting(),age=p?now()-p.start:0,wait=!!result&&(now()-fx<(solo?1050:1450)||!solo&&now()<s.until);
  if(s.n===10&&!summary&&now()-fx>1680)end();
@@ -573,7 +575,9 @@ function zone(){
  if(Club.live()&&!Versus.aiming()){c.restore();return}
  const q=batting()?aim:p||aim;
  c.translate(q.x*a,q.y*z);
- const R=z*(batting()?(strong?.425:.625)+.021*Club.stats()[0]:.235),col=batting()?'#ffe338':'#52ecff';
+ const aura=Club.armed();
+ const R=z*(batting()?(strong?.425:.625)+.021*Club.stats()[0]+BallSkills.batBoost(aura).radius:.235),col=batting()?aura?'#70ffdd':'#ffe338':'#52ecff';
+ if(aura){c.shadowColor='#00ffca';c.shadowBlur=15;oval(0,0,R*1.12,R*.95,'#68ffd924',col,2)}
  oval(0,0,R,R*.84,'#ffe33726','#15203a99',5);oval(0,0,R,R*.84,'transparent',col,3);
  for(let i of [-1,1]){line(i*R*.76,0,i*R*1.14,0,col,3);line(0,i*R*.62,0,i*R*.99,col,3)}
  oval(0,0,4,4,col,ink,1);c.restore()
@@ -606,14 +610,14 @@ function draw(){
  pitcher(t,age);const swingAge=Date.now()-swung; batter(t,swung?Math.min(clamp(swingAge/405),clamp((730-swingAge)/325)):0);
  zone();
  if(p&&age>=0){
-  let k=types[p.kind],f=age/k.ms;
+  let k=types[p.kind],f=age/(p.ms??k.ms),bend=p.bend??1;
   if(f<1.17&&(!p.hbp||f<1)){
    const pos=u=>{const v=u*(.45+.55*u);if(p.hbp)return [(x0-17*ps)*(1-v)+bx*v,(py-93*ps)*(1-v)+(by-139*bs)*v-z*.39*4*v*(1-v)];const f=clamp(v),arc=4*f*(1-f),breakAt=k.late?(f-f**k.late)*1.4:arc;
-    const wave=k.wave?Math.sin(4*Math.PI*f)*arc*.56:0;
-    return [x0-17*ps*(1-v)+z*.91*(p.x*v-k.dx*breakAt+wave),(py-93*ps)*(1-v)+(y0+p.y*z)*v-z*(.39*arc+k.dy*breakAt+wave*.52)]};
+    const wave=k.wave?Math.sin(4*Math.PI*f)*arc*.56*bend:0;
+    return [x0-17*ps*(1-v)+z*.91*(p.x*v-k.dx*breakAt*bend+wave),(py-93*ps)*(1-v)+(y0+p.y*z)*v-z*(.39*arc+k.dy*breakAt*bend+wave*.52)]};
    for(let i=8;i>0;i--){const [x,y]=pos(Math.max(0,f-i*.013));oval(x,y,z*.122*(f+.1),z*.122*(f+.1),'rgba(255,246,188,'+(.32-i*.036)+')')}
    const [x,y]=pos(f);
-   if(k.color){c.save();c.shadowBlur=23;c.shadowColor=k.color;for(let j=10;j>0;j--){const [tx,ty]=pos(Math.max(0,f-j*.016));oval(tx,ty,z*.14*(1-j/11),z*.14*(1-j/11),k.color+'ad')}c.restore()}
+   if(k.color){c.save();c.shadowBlur=p.signature?38:23;c.shadowColor=k.color;for(let j=10;j>0;j--){const [tx,ty]=pos(Math.max(0,f-j*.016));oval(tx,ty,z*.14*(1-j/11),z*.14*(1-j/11),k.color+'ad')}c.restore()}
    baseball(x,y,Math.max(5,z*(.05+.135*f*f)),t)
   }
   if(!p.hbp&&f>.56&&f<1.11){const r=z*(.18+Math.abs(1-f)*1.8);oval(x0+p.x*z*.91,y0+p.y*z,r,r,'transparent',f>.86?'#fcff65':'#ffffffb0',2)}

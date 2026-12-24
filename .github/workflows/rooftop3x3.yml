@@ -1,0 +1,74 @@
+name: 天台鬥牛 Web 試玩
+on:
+  push:
+    branches: [main]
+    paths: ["rooftop3x3/**", ".github/workflows/rooftop3x3.yml"]
+  workflow_dispatch:
+concurrency:
+  group: rooftop3x3-trial
+  cancel-in-progress: false
+permissions:
+  contents: read
+env:
+  PROJECT: vietgo-184001
+  REGION: asia-east1
+  SERVICE: rooftop3x3-trial
+  DEPLOY_SA: mkt-deploy@vietgo-184001.iam.gserviceaccount.com
+  WIF_PROVIDER: projects/839609730423/locations/global/workloadIdentityPools/github/providers/mkt-github
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: rooftop3x3
+      - name: Check Godot distribution
+        run: |
+          curl -fsSL --retry 3 https://github.com/godotengine/godot/releases/download/4.7-stable/SHA512-SUMS.txt | grep -E 'linux.x86_64.zip|export_templates.tpz'
+      - id: game
+        run: if test -f rooftop3x3/deploy/build.sh; then echo "ready=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Build and test six clients
+        if: hashFiles('rooftop3x3/deploy/build.sh') != ''
+        working-directory: rooftop3x3
+        run: bash deploy/build.sh
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('rooftop3x3/deploy/build.sh') != ''
+        with:
+          name: game-container
+          path: rooftop3x3/build/bundle.tar
+          retention-days: 1
+    outputs:
+      ready: ${{ steps.game.outputs.ready }}
+  deploy:
+    needs: build
+    if: needs.build.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-container
+      - run: tar xf bundle.tar
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Publish only the isolated trial service
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/mkt/${SERVICE}:${GITHUB_SHA}"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" bundle
+          docker push "$IMAGE"
+          gcloud run deploy "$SERVICE" --image "$IMAGE" --project "$PROJECT" --region "$REGION" \
+            --allow-unauthenticated --port=8080 --cpu=1 --memory=1Gi --min-instances=0 \
+            --max-instances=1 --concurrency=100 --timeout=3600 --no-http2 --quiet
+          URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format='value(status.url)')
+          curl -fsS --retry 5 "$URL/" >/dev/null
+          echo "### [開啟天台鬥牛]($URL)" >> "$GITHUB_STEP_SUMMARY"
+          npx --yes --package=node@22 node bundle/smoke.mjs "$URL"

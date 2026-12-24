@@ -1,0 +1,29 @@
+#status {
+  background: linear-gradient(100deg,#081326f0 5%,#132746a8 58%,#2c194650),
+              linear-gradient(0deg,#0a1832b3,transparent 70%),
+              url('dusk.jpg') center/cover #101c36;
+  align-items: flex-start; padding-inline: 11vw; gap: 2vh;
+  color: #fff; font-family: system-ui,"Microsoft JhengHei",sans-serif;
+}
+#status #status-splash {display:none}
+#status::before {
+  content:"ROOFTOP    /    3 × 3"; white-space:pre;
+  font: 900 clamp(13px,1.6vw,23px) system-ui; letter-spacing:.15em;
+  color:#53f5df; border-left:5px solid #ffce45; padding-left:14px;
+}
+#status::after {
+  content:"天台鬥牛"; letter-spacing:.04em;
+  font-size:clamp(42px,7vw,118px); font-weight:1000;
+  font-style:italic; text-shadow:4px 6px #111d39;
+}
+#status #status-progress {
+  position:static; order:2; accent-color:#ffce45;
+  width:min(440px,75vw); height:9px; margin:2vh 0 0;
+  appearance:none; border:none; background:#ffffff30;
+}
+#status-progress::-webkit-progress-bar { background-color:#ffffff30 }
+#status-progress::-webkit-progress-value { background:#ffce45 }
+#status #status-notice {order:3; margin:0; font-size:16px}
+#status:has(#status-progress[style*="block"]) .status-label {display:block}
+.status-label {display:none; order:3; font-size:clamp(14px,1.25vw,20px); color:#f0f5ff}
+

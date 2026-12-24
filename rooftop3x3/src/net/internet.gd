@@ -13,6 +13,13 @@ var heard=0
 var rtt=0
 var blocked=false
 var predict=Vector2.ZERO
+var visual=[]
+var visual_tick=-1
+var grace={}
+var grace_at=0
+var tip=""
+var tip_good=false
+var tip_until=0
 
 static func storage():
 	if not OS.has_feature("web"): return null
@@ -81,6 +88,19 @@ func start():
 	if hosting and not blocked and ready_count()==6: write(["start",epoch])
 	return true
 
+func start_with_bots():
+	if hosting and not blocked and count()<6 and ready_count()==count(): write(["fill",epoch])
+
+func remaining(id):
+	return maxi(0,ceili((grace.get(str(id),2700)-(tick-grace_at))/60.0))
+
+func create_game(opening):
+	super(opening)
+	predict=Vector2.ZERO
+	visual.clear()
+	visual_tick=-1
+	tip_until=0
+
 func return_lobby():
 	if hosting and not blocked: write(["again",epoch])
 
@@ -118,6 +138,8 @@ func receive_text(text):
 			seat=find_seat(local_id)
 			note=data[3]
 			absent=data[4]
+			grace=data[6] if data.size()>6 else {}
+			grace_at=tick
 			blocked=not absent.is_empty()
 			if data[5]=="lobby":
 				state="lobby"
@@ -135,11 +157,18 @@ func receive_text(text):
 				return
 			state=data[3]
 			countdown=data[4]
-			predict=Vector2.ZERO
+			game.wind=data[8] if data.size()>8 else 0.0
+		"block_tip":
+			if state=="play" and data[1]==epoch:
+				tip=data[2]
+				tip_good=data[3]
+				tip_until=tick+84
 
 		"frame","finish":
 			if data[1]!=epoch or state!="play": return
-			if Wire.apply(game,data[2],data[3]) and data[0]=="finish":
+			if not Wire.apply(game,data[2],data[3]): return
+			game.wind=data[4] if data.size()>4 else 0.0
+			if data[0]=="finish":
 				state="results"
 				revision+=1
 		"start","count","go": handle_server(data)
@@ -175,7 +204,16 @@ func render(arena,dt,direction):
 	if not blocked and game.phase==Game.Phase.LIVE and p.dash<=0 and p.jump<=0 and p.freeze<=0 and not p.guard and (game.owner!=seat or game.charge<0):
 		offset=direction*game.SPEEDS[p.role]*minf(0.105,rtt*0.001)
 	predict=predict.lerp(offset,clampf(dt*24,0,1))
-	var actual=p.pos
-	p.pos=(actual+predict).clamp(Vector2(-7.13,0.45),Vector2(7.13,10.54))
-	arena.sync(game,dt)
-	p.pos=actual
+	# Split each two-tick network update over two draws. Never change physics coordinates.
+	var fresh=visual_tick!=game.tick
+	var continuous=visual_tick>=0 and game.tick-visual_tick<=4 and game.phase!=Game.Phase.RESET
+	for i in 6:
+		var target=game.actors[i].pos
+		if visual.size()<=i: visual.append(target)
+		if fresh and continuous and visual[i].distance_squared_to(target)<0.36:
+			visual[i]=visual[i].lerp(target,0.5)
+		else: visual[i]=target
+	visual_tick=game.tick
+	var positions=visual.duplicate()
+	positions[seat]=(positions[seat]+predict).clamp(Vector2(-7.13,0.45),Vector2(7.13,10.54))
+	arena.sync(game,dt,positions)

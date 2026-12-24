@@ -17,7 +17,7 @@ var opening=0
 
 # Six independent controllers. "active" is the local view only.
 func human(i):
-	return online or i==0
+	return not roster[i].get("bot",false) if online else i==0
 
 func direction_of(i):
 	return actors[i].intent if online else aim
@@ -493,6 +493,9 @@ func control(i,key,down=true):
 	if owner!=i:
 		if online and key=="pass":
 			p.called=1.05
+			if not human(owner) and call_lock<=0 and wind<=0 and possession>0.65:
+				give(i)
+				call_lock=0.8
 			return
 		if key=="pass" and call_lock<=0 and wind<=0 and possession>0.6:
 			give(0)
@@ -554,7 +557,7 @@ func think(dt):
 		ai_wait = 0.74
 	else:
 		wind = 0.46
-		msg("準備投籃" if team else "隊友出手",0.24)
+		msg(roster[owner].nick+" 準備投籃" if online else ("準備投籃" if team else "隊友出手"),0.24)
 
 func walk(i,dt):
 	var p = actors[i]
@@ -610,7 +613,7 @@ func walk(i,dt):
 			dest = opponent.move_toward(RIM,1.29 if mark==owner else 2.25)
 			speed *= 0.92 if mark==owner else 0.66
 			if phase==Phase.LIVE and mark==owner and p.pos.distance_to(opponent)<1.47 and p.rest<=0:
-				if ((wind>0 and wind<0.19) or (charge>0.18 and owner==0)) and rng.randf()<dt*2.3:
+				if ((wind>0 and wind<0.19) or (charge>0.18 and human(owner))) and rng.randf()<dt*2.3:
 					begin_block(i)
 				elif drill<0 and charge<0 and wind<=0 and rng.randf()<dt*0.41:
 					steal(i)

@@ -31,6 +31,11 @@ done
 test -s "$B/web/index.pck"
 test -s "$B/web/index.wasm"
 cp assets/OFL.txt "$B/web/"
+cp assets/taipei.jpg "$B/web/dusk.jpg"
+cp deploy/loading.css "$B/web/"
+sed -i -e 's/<html lang="en">/<html lang="zh-Hant">/' \
+       -e 's|</head>|<link rel="stylesheet" href="loading.css"></head>|' \
+       -e 's|<progress id="status-progress"|<span class="status-label">正在載入球場，首次開啟請稍候…</span><progress id="status-progress"|' "$B/web/index.html"
 cp -r src server project.godot "$B/game/"
 cp "$G" "$B/godot"
 cp deploy/{Caddyfile,Dockerfile,start.sh,smoke.mjs} "$B/"

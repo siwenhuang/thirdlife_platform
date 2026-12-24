@@ -59,7 +59,11 @@ func _ready():
 	add_child(layer)
 	var theme = Theme.new()
 	theme.default_font_size=20
-	if OS.has_feature("web") and ResourceLoader.exists("res://assets/court.ttf"): theme.default_font=load("res://assets/court.ttf")
+	if OS.has_feature("web") and ResourceLoader.exists("res://assets/court.ttf"):
+		var ui_font=FontVariation.new()
+		ui_font.base_font=load("res://assets/court.ttf")
+		ui_font.variation_opentype={0x77676874:550.0}
+		theme.default_font=ui_font
 	ui = Control.new()
 	ui.size=Vector2(1280,720)
 	ui.theme=theme
@@ -78,6 +82,7 @@ func rebuild(match_state=null):
 	arena=Arena.new()
 	add_child(arena)
 	game=match_state if match_state else Game.new(career)
+	arena.court_font=ui.theme.default_font
 	arena.build(career,game.roster)
 	pause_button.text="離場  P" if game.online else "暫停  P"
 	arena.sync(game,1)
@@ -151,6 +156,12 @@ func create_hud():
 	badges.clock=words(screen,"18",603,73,74,36,22,INK)
 	plate(screen,23,22,190,49,"101c36eb",9)
 	badges.identity=words(screen,"",23,22,190,49,19,CYAN)
+	badges.net=words(screen,"",1004,23,128,44,18,CYAN)
+	badges.net.add_theme_constant_override("outline_size",7)
+	badges.net.add_theme_color_override("font_outline_color",Color(INK))
+	badges.block_tip=words(screen,"",363,590,480,48,22,GOLD)
+	badges.block_tip.add_theme_constant_override("outline_size",10)
+	badges.block_tip.add_theme_color_override("font_outline_color",Color(INK))
 	pause_button=button(screen,"暫停  P",1140,22,116,48,pause_game,INK)
 	plate(screen,31,512,162,162,"10203d77",81,"ffffff9f",3)
 	knob=plate(screen,77,558,70,70,"e1efffc3",35,"ffffff",3)
@@ -391,7 +402,7 @@ func submit():
 		career.store_data()
 	rebuild()
 	if online_edit:
-		net_ui.menu()
+		net_ui.after_editor()
 		return
 	start()
 	if not career.saved:
@@ -477,6 +488,8 @@ func finish():
 
 func update_hud():
 	var local=game.active
+	badges.net.text=""
+	badges.block_tip.text=""
 	var own_side=0 if local<3 else 1
 	var who=game.actors[local]
 	var ability_cd=who.cd if game.online else game.cooldown

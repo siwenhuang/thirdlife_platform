@@ -12,6 +12,7 @@ class Link:
 	func reject(reason): error=reason
 class Player extends Client:
 	var out=[]
+	func poll(): tick+=1
 	func write(data): out.append(JSON.stringify(data))
 var hub=Hub.new()
 var peers=[]
@@ -82,17 +83,21 @@ func run():
 	check(g.block_by==3 and g.block_frame<=5,"historical block")
 	check(g.tick-g.actors[3].block_tick<=9,"limited rewind")
 	pump(2)
+	check(defender.tip_good and defender.tip.contains("封阻成功"),"compensated feedback")
+	check(creator.client.tip=="","only defender sees feedback")
 	g.setup(0)
 	g.actors[3].pos=Vector2(5,4)
-	g.shoot(0.72)
-	r.remember()
 	defender.press("shot",false,Vector2.ZERO)
 	pump(1)
+	g.shoot(0.72)
+	r.remember()
 	defender.press("shot",true,Vector2.ZERO)
 	var far=defender.out.pop_back()
 	pump(7)
 	hub.receive(peers[1],far)
 	check(g.block_by==-1 and g.phase==g.Phase.SHOT,"lag cannot extend reach")
+	pump(10)
+	check(not defender.tip_good and defender.tip.contains("正面"),"placement feedback")
 	g.setup(0)
 	g.actors[3].pos=Vector2(0,7.79)
 	g.shoot(0.72)
@@ -104,10 +109,15 @@ func run():
 	pump(13)
 	hub.receive(peers[1],late)
 	check(g.block_by==-1 and g.tick-g.actors[3].block_tick<=9,"lag cannot revive expired shot")
+	pump(2)
+	check(defender.tip.contains("晚了"),"late feedback")
 	var frozen=g.tick
 	hub.lost(creator)
 	pump(92)
 	check(frozen==g.tick and defender.blocked,"disconnect pause")
+	check(defender.remaining(creator.id)==45,"grace countdown")
+	defender.tick+=120
+	check(defender.remaining(creator.id)==43,"visible seconds")
 	check(enter(0,code,"x".repeat(48)).error!="","token denied")
 	var restored=enter(0,code,creator.client.token)
 	check(restored.id==1 and restored.client.game.tick==frozen,"resumed")
@@ -131,5 +141,116 @@ func run():
 	hub.lost(restored)
 	pump(2701)
 	check(hub.rooms.is_empty(),"cleanup")
+	for humans in range(1,6): mixed(humans)
+	check_view()
 	print("Public room checks ",checks,", errors ",fails)
 	quit(1 if fails else 0)
+
+func mixed(humans):
+	peers.clear()
+	var lead=enter(0)
+	peers.append(lead)
+	for j in range(1,humans): peers.append(enter(j,lead.code))
+	var room=hub.rooms[lead.code]
+	var host=lead.client
+	hub.receive(lead,JSON.stringify(["fill",0]))
+	check(room.state=="lobby","fill before ready denied")
+	for p in peers: p.client.ready_up()
+	pump(2)
+	if humans>1:
+		hub.receive(peers[1],JSON.stringify(["fill",0]))
+		check(room.state=="lobby","nonhost denied")
+	hub.receive(lead,JSON.stringify(["start",0]))
+	check(room.state=="lobby","full match still requires six")
+	host.start_with_bots()
+	pump(1)
+	for p in peers: p.client.loaded_court()
+	pump(184)
+	check(room.state=="play" and host.state=="play","filled match started")
+	if not room.game: return
+	var g=room.game
+	for i in 6:
+		check(g.human(i)==(i in room.ORDER.slice(0,humans)) and host.game.human(i)==g.human(i),"identity")
+	if humans==1:
+		g.setup(0)
+		g.owner=1
+		host.press("pass",true,Vector2.ZERO)
+		host.press("pass",false,Vector2.ZERO)
+		pump(1)
+		check(g.phase==g.Phase.PASS and g.receiver==0,"bot passes on request")
+		g.setup(1)
+		g.wind=0.37
+		pump(2)
+		check(host.game.wind>0,"windup visible")
+		pump(28)
+		check(g.phase==g.Phase.SHOT,"bot releases")
+		g.clock=5.0
+		for i in 1600:
+			if room.state=="results": break
+			if g.phase==g.Phase.LIVE and g.owner==0 and g.charge<0:
+				host.press("shot",true,Vector2.ZERO)
+			if g.charge>0.19: host.press("shot",false,Vector2.ZERO)
+			pump(1)
+		check(room.state=="results","bots finish play unaided")
+	else:
+		hub.lost(peers[-1])
+		pump(6)
+		check(room.deadlines.size()==1 and room.count()==6,"never fill disconnected human")
+		var old=peers[-1]
+		peers[-1]=enter(humans-1,lead.code,old.client.token)
+		check(peers[-1].client.seat==old.client.seat and peers[-1].client.game.human(old.client.seat),"restore human")
+		g.clock=0.02
+		g.scores=[6,2]
+		pump(4)
+	check(host.state=="results","everyone receives results")
+	host.return_lobby()
+	pump(2)
+	check(host.state=="lobby" and room.count()==humans and host.count()==humans,"bots vacate")
+	check(room.ready_count()==0,"unready")
+	hub.receive(lead,JSON.stringify(["leave"]))
+	pump(1)
+	check(hub.rooms.is_empty(),"release mixed room")
+
+func check_view():
+	peers.clear()
+	var link=enter(0)
+	peers.append(link)
+	var client=link.client
+	var m=preload("res://src/main.gd").new()
+	m.test_mode=true
+	m.career=client.profile
+	root.add_child(m)
+	m.set_physics_process(false)
+	m.net_ui.public_mode=true
+	m.net_ui.menu()
+	m.net_ui.room=client
+	m._physics_process(1.0/60)
+	check(m.mode=="net_lobby","public lobby")
+	client.ready_up()
+	pump(1)
+	client.start_with_bots()
+	pump(1)
+	m._physics_process(1.0/60)
+	pump(187)
+	m._physics_process(1.0/60)
+	check(m.mode=="play" and m.game.active==0,"mixed game UI")
+	var g=client.game
+	var before=g.actors[2].pos
+	g.actors[2].pos+=Vector2(0.12,0)
+	var exact=g.actors[2].pos
+	var mine=g.actors[0].pos
+	client.rtt=100
+	g.tick+=2
+	client.render(m.arena,1.0/60,Vector2.RIGHT)
+	check(is_equal_approx(m.arena.avatars[2].base.position.x,before.x+0.06),"frame halfway")
+	check(m.arena.avatars[0].base.position.x>mine.x and g.actors[0].pos==mine,"local presentation only")
+	client.render(m.arena,1.0/60,Vector2.ZERO)
+	check(is_equal_approx(m.arena.avatars[2].base.position.x,exact.x) and g.actors[2].pos==exact,"converged")
+	client.tip="跳投・早了 3 格"
+	client.tip_until=client.tick+18
+	m._physics_process(1.0/60)
+	check(m.badges.block_tip.text==client.tip,"private block tip on HUD")
+	hub.receive(link,JSON.stringify(["leave"]))
+	pump(1)
+	m.net_ui.menu()
+	m.free()

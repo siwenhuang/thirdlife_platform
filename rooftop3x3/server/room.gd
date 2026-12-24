@@ -9,6 +9,8 @@ var deadlines={}
 var tokens={}
 var next_id=1
 var history=[]
+var hints={}
+var hint_release=-1
 var destroyed=false
 var idle=0
 
@@ -22,7 +24,12 @@ func broadcast(data,_fast=false):
 	for link in links.values(): link.write(packet)
 
 func roster():
-	broadcast(["room",epoch,members,note,deadlines.keys(),state])
+	if state=="lobby":
+		for i in 6:
+			if members[i]!=null and members[i].get("bot",false): members[i]=null
+	var remaining={}
+	for id in deadlines: remaining[str(id)]=maxi(0,deadlines[id]-tick)
+	broadcast(["room",epoch,members,note,deadlines.keys(),state,remaining])
 	dirty=false
 
 func admit(link,card):
@@ -56,7 +63,7 @@ func attach_client(link,id):
 	reset_input(id)
 	link.write(JSON.stringify(["welcome",room_code,id,tokens[id]]))
 	if state!="lobby":
-		link.write(JSON.stringify(["restore",epoch,members,state,countdown,Wire.pack(game),game.notice,game.opening]))
+		link.write(JSON.stringify(["restore",epoch,members,state,countdown,Wire.pack(game),game.notice,game.opening,game.wind]))
 	roster()
 
 func reset_input(id):
@@ -124,15 +131,55 @@ func compensate(i,seen,rtt):
 			game.block_frame=frame
 			return
 
+# Fill only vacant slots for this match. A reserved human slot is never replaced.
+func begin_round(fill):
+	if state!="lobby" or not deadlines.is_empty() or count()!=ready_count(): return
+	if fill:
+		if count()==6: return
+		for i in 6:
+			if members[i]!=null: continue
+			members[i]={"id":2000000000+i,"number":70+i,"role":[0,1,4][i%3],
+				"nick":"電腦"+["阿洛","小岑","大樹","小夏","阿凱","岩松"][i],
+				"skill":i%3,"rank":0,"hair":i%4,"bot":true,"ready":true,"swap":-1}
+		renumber()
+	history.clear()
+	hints.clear()
+	hint_release=-1
+	if start():
+		for row in members:
+			if row.get("bot",false): loaded[row.id]=true
+
+# Give each defender private feedback after the last possible compensated frame.
+func report_blocks():
+	if game.release_tick<0 or game.phase not in [Game.Phase.SHOT,Game.Phase.BOARD]: return
+	var age=game.tick-game.release_tick
+	if game.release_tick!=hint_release:
+		hints.clear()
+		hint_release=game.release_tick
+	if game.block_by<0 and age<=Contest.WINDOWS[game.shot_kind].y+MAX_REWIND: return
+	for i in 6:
+		if not game.defending(i) or not game.human(i) or hints.has(i): continue
+		var press=game.actors[i].block_tick
+		if press<0 or press-game.release_tick < -32: continue
+		var message=""
+		if game.block_by==i:
+			message="%s封阻成功  ·  出手第 %d 格"%[Contest.NAMES[game.shot_kind],game.block_frame]
+		elif game.block_by>=0: continue
+		else:
+			var diff=Contest.offset(game.shot_kind,press-game.release_tick)
+			message=Contest.timing_hint(game.shot_kind,diff) if diff!=0 else "時機正確  ·  再靠近出手者正面"
+		var id=members[i].id
+		if links.has(id):
+			links[id].write(JSON.stringify(["block_tip",epoch,message,game.block_by==i]))
+			hints[i]=true
+
 func input_from(link,data):
 	var id=link.id
 	if destroyed or links.get(id)!=link or data.size()<2 or not data[1] is int or data[1]!=epoch: return
 	idle=0
 	match data[0]:
-		"start":
-			if id==1 and deadlines.is_empty():
-				history.clear()
-				start()
+		"start","fill":
+			if id==1: begin_round(data[0]=="fill")
 		"again":
 			if id==1 and deadlines.is_empty(): return_lobby()
 		"ready","seat","loaded":
@@ -190,8 +237,9 @@ func advance():
 		game.step(1.0/60.0,Vector2.ZERO)
 		remember()
 		var final=game.phase==Game.Phase.FINAL
+		report_blocks()
 		if final or game.tick%2==0:
-			broadcast(["finish" if final else "frame",epoch,Wire.pack(game),game.notice])
+			broadcast(["finish" if final else "frame",epoch,Wire.pack(game),game.notice,game.wind])
 		if final:
 			state="results"
 			idle=0

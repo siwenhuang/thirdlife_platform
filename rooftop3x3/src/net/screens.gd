@@ -4,6 +4,8 @@ var public_mode=OS.has_feature("web")
 var invited=""
 var copied
 var latency_label
+var resume_label
+var pending_action=""
 const Session=preload("res://src/net/session.gd")
 const Check=preload("res://src/net/check.gd")
 const Career=preload("res://src/career.gd")
@@ -61,23 +63,26 @@ func share():
 	copied.text="邀請網址   "+url
 
 func menu(message=""):
+	pending_action=""
 	cleanup()
 	if m.game.online: m.rebuild()
 	m.overlay("net_menu")
 	var p=m.panel
 	m.plate(p,85,49,1110,622,"0c1932fa",22)
-	m.words(p,"六人連線    /    3 對 3",133,83,550,53,34,"ffffff",true)
-	m.words(p,"好友對戰    /    六位真人" if public_mode else "區域網路   •   UDP 28731",771,87,385,45,20,m.CYAN)
+	m.plate(p,130,86,7,44,m.GOLD,3)
+	m.words(p,"天台鬥牛",157,73,208,66,39,"ffffff",true)
+	m.words(p,"3 × 3    /    好友房",377,87,312,45,22,m.GOLD,true)
+	m.words(p,"公網連線    •    1–6 人" if public_mode else "區域網路   •   UDP 28731",771,87,385,45,20,m.CYAN)
 	var c=m.career
 	var fresh=c.learned.is_empty()
 	m.plate(p,130,157,1020,86,"1c3052")
-	var profile="請先建立你的球員，選擇位置與招式。" if fresh else "#%d    %s      /      %s      /      %s"%[c.number,c.nick,Career.POSITIONS[c.role],Career.SKILLS[c.skill]]
+	var profile="第一次上場？選擇開房或加入，接著設定你的球員。" if fresh and public_mode else "請先建立你的球員，選擇位置與招式。" if fresh else "#%d    %s      /      %s      /      %s"%[c.number,c.nick,Career.POSITIONS[c.role],Career.SKILLS[c.skill]]
 	m.words(p,profile,157,173,760,54,22,m.GOLD,true)
 	m.button(p,"建立球員" if fresh else "編輯球員",938,173,188,54,editor,m.GOLD if fresh else "375074")
 	m.plate(p,130,269,380,228,"152843")
 	m.words(p,"我是房主",154,288,315,47,26,m.CYAN,true)
 	m.words(p,"分享邀請連結或六位數房號，\n讓五位朋友加入。" if public_mode else "開房後，將 IP 和房號分享給\n同一網路的其他五位玩家。",154,337,346,67,19,"d2e3f7",true)
-	m.button(p,"建立房間",155,423,330,54,host,m.CYAN,22).disabled=fresh
+	m.button(p,"建立房間",155,423,330,54,host,m.CYAN,22).disabled=fresh and not public_mode
 	m.plate(p,530,269,620,228,"152843")
 	m.words(p,"加入朋友的房間",556,288,477,47,26,m.GOLD,true)
 	address=m.field(last_ip,556,342,15)
@@ -87,11 +92,22 @@ func menu(message=""):
 	pin=m.field(invited,556 if public_mode else 913,567 if public_mode else 210,6)
 	pin.position.y=347
 	pin.placeholder_text="六位數房號"
-	m.button(p,"加入房間",556,423,567,54,join,m.GOLD,22).disabled=fresh
-	status=m.words(p,message if message!="" else "每人操作自己的球員。六位真人全數準備後才會開賽。",130,509,1020,52,19,m.RED if message!="" else "d2e3f7")
+	pin.text_submitted.connect(func(_s): join())
+	m.button(p,"加入房間",556,423,567,54,join,m.GOLD,22).disabled=fresh and not public_mode
+	var hint="每人操作自己的球員。六位真人全數準備後才會開賽。"
+	if public_mode: hint="人還沒到齊？房主可以讓電腦補上空位，下一場再邀朋友。"
+	if public_mode and invited!="": hint="已填入邀請房號，點「加入房間」即可。"
+	status=m.words(p,message if message!="" else hint,130,509,1020,52,19,m.RED if message!="" else "d2e3f7")
 	m.button(p,"返回主場",130,581,185,56,leave)
 	if public_mode: m.words(p,"WASD 移動     J 傳球     K 突破     L 投籃     I 技能",520,581,630,56,18,m.CYAN)
 	else: m.button(p,"本機六席連線自測",874,581,276,56,self_test)
+
+func after_editor():
+	var action=pending_action
+	pending_action=""
+	if action=="join": connect_cloud(invited)
+	elif action=="host": connect_cloud()
+	else: menu()
 
 func editor():
 	cleanup()
@@ -104,6 +120,10 @@ func self_test():
 
 func host():
 	if public_mode:
+		if m.career.learned.is_empty():
+			pending_action="host"
+			editor()
+			return
 		connect_cloud()
 		return
 	cleanup()
@@ -128,6 +148,10 @@ func join():
 			status.text="請輸入朋友提供的六位數房號。"
 			return
 		invited=code
+		if m.career.learned.is_empty():
+			pending_action="join"
+			editor()
+			return
 		connect_cloud(code)
 		return
 	cleanup()
@@ -183,6 +207,8 @@ func lobby():
 				var label="同意" if invite else ("取消" if mine.swap==i else "換位")
 				m.button(p,label,x+417,y+17,89,48,room.switch_to.bind(i),m.GOLD if invite else "304c72",18)
 	var hint=room.note
+	if room is Internet and room.count()<6 and (room.note.begins_with("點空位") or room.note.begins_with("再戰")):
+		hint="可點空位換隊。真人全數準備後，可由房主補 %d 位電腦開賽。"%(6-room.count())
 	for row in room.members:
 		if row!=null and row.swap==room.seat: hint=row.nick+" 想和你換位，點選「同意」即可交換。"
 	if mine.swap!=-1: hint="等待對方同意。取消邀請或按準備可撤回。"
@@ -190,7 +216,9 @@ func lobby():
 	copied=m.words(p,hint,109,486,1062,59,20,"dce7f8")
 	m.button(p,"解散房間" if room.hosting else "離開房間",109,578,181,61,menu)
 	m.button(p,"取消準備" if mine.ready else "我準備好了",665,578,234,61,room.ready_up,"31476b" if mine.ready else m.CYAN,22)
-	if room.hosting:
+	if room.hosting and room is Internet and room.count()<6:
+		m.button(p,"電腦補位開賽",918,578,253,61,room.start_with_bots,m.GOLD,22).disabled=room.ready_count()!=room.count() or room.blocked
+	elif room.hosting:
 		m.button(p,"開始比賽",918,578,253,61,room.start,m.GOLD,23).disabled=room.ready_count()!=6 or (room is Internet and room.blocked)
 	else:
 		m.words(p,"等待房主開賽",918,578,253,61,20,m.GOLD)
@@ -272,8 +300,12 @@ func update(dt):
 				m.overlay("waiting")
 				m.plate(m.panel,318,230,644,244,m.INK)
 				m.words(m.panel,"比賽暫停   /   等待重連",330,255,620,60,29,m.GOLD)
-				m.words(m.panel,"保留原席位 45 秒，恢復連線後自動繼續。",330,321,620,40,20)
+				resume_label=m.words(m.panel,"",330,315,620,46,19)
 				m.button(m.panel,"離開房間",514,381,252,57,menu)
+			var missing=room.absent[0]
+			var who=room.members[room.find_seat(missing)].nick
+			var extra=" 等 %d 人"%room.absent.size() if room.absent.size()>1 else ""
+			resume_label.text="等待 %s%s 回來    ·    保留席位 %d 秒"%[who,extra,room.remaining(missing)]
 			return true
 		elif m.mode=="waiting" and room.state in ["play","countdown","loading"]:
 			m.clear_panel()
@@ -307,7 +339,12 @@ func update(dt):
 			if room is Internet: room.render(m.arena,dt,direction)
 			else: m.arena.sync(m.game,dt)
 			m.update_hud()
-			if room is Internet and room.rtt>150: m.badges.hint.text="網路延遲 %d ms    ·    "%room.rtt+m.badges.hint.text
+			if room is Internet:
+				m.badges.net.text="%d ms"%room.rtt if room.rtt else ""
+				m.badges.net.add_theme_color_override("font_color",Color(m.RED if room.rtt>150 else m.CYAN))
+				if room.tick<room.tip_until:
+					m.badges.block_tip.text=room.tip
+					m.badges.block_tip.add_theme_color_override("font_color",Color(m.CYAN if room.tip_good else m.GOLD))
 		"results":
 			if m.mode!="net_results": results()
 	return true

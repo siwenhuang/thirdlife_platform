@@ -7,6 +7,7 @@ const SKY = preload("res://assets/taipei.jpg")
 var materials = {}
 var avatars = []
 var tags=[]
+var court_font
 var custom=[]
 var sphere
 var shadow
@@ -92,7 +93,7 @@ func ring(parent, at, r, width, col, half=false):
 func text3(parent,at,words,px,color,face=false):
 	var tag = Label3D.new()
 	tag.text = words
-	if OS.has_feature("web") and ResourceLoader.exists("res://assets/court.ttf"): tag.font=load("res://assets/court.ttf")
+	if court_font: tag.font=court_font
 	tag.font_size = 64
 	tag.pixel_size = px/64.0
 	tag.position = at
@@ -217,7 +218,7 @@ func sync_pressure(g):
 	var p=g.actors[marked]
 	var radius=Contest.radius(g,marked)
 	pressure_root.scale=Vector3(radius,1,radius)
-	pressure_root.position=Vector3(p.pos.x,0.069,p.pos.y)
+	pressure_root.position=avatars[marked].base.position+Vector3.UP*0.069
 	live_coverage=Contest.pressure(g,g.owner,marked)
 	if flying: live_coverage=g.actors[marked].pressure_at_release if g.online else g.release_pressure
 	var color=Color(Contest.COLORS[Contest.band(live_coverage)])
@@ -336,14 +337,14 @@ func player(i,career):
 	torso.scale=Vector3.ONE*size
 	return {"base":root,"body":torso,"arms":arms,"legs":legs}
 
-func sync(game,dt):
+func sync(game,dt,display_positions=[]):
 	var t = game.age
 	for i in 6:
 		var a = avatars[i]
 		var p = game.actors[i]
 		a.base.visible=p.enabled
 		if not p.enabled: continue
-		var loc = p.pos
+		var loc = p.pos if display_positions.is_empty() else display_positions[i]
 		var running = minf(1.0,p.velocity.length()/3.0)
 		var jump = sin(PI*p.jump/0.64)
 		var owns = game.owner==i
@@ -423,6 +424,9 @@ func sync(game,dt):
 			tag.text=("要球！  " if call else ("▼ " if holder else ""))+custom[j].nick+" #"+str(custom[j].number)
 			tag.modulate=Color("ffda4f" if call or holder else ("71fff5" if j<3 else "ffa393"))
 	ball_holder.position = game.ball_position()
+	if not display_positions.is_empty() and game.phase==game.Phase.LIVE:
+		var offset=display_positions[game.owner]-game.actors[game.owner].pos
+		ball_holder.position+=Vector3(offset.x,0,offset.y)
 	ball_holder.rotation.z=t*6
 	shadow.position = Vector3(ball_holder.position.x,0.061,ball_holder.position.z)
 	shadow.scale = Vector3(0.42,0.018,0.32)*(1.0-minf(0.52,ball_holder.position.y*0.10))

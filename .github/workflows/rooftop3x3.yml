@@ -94,11 +94,15 @@ jobs:
           import {chromium} from 'playwright-core';
           const browser=await chromium.launch({channel:"chrome",args:["--enable-unsafe-swiftshader","--use-angle=swiftshader","--disable-dev-shm-usage"]});
           const p=await browser.newPage({viewport:{width:1280,height:720}});
-          let welcomes=0, prior="", mismatch=false;
+          let welcomes=0, prior="", mismatch=false, ready=false, mixed=false, live=false, restored=false;
           p.on("pageerror",e=>console.log("JS error",e.message.slice(0,220)));
           p.on("console",m=>{if(m.type()==="error")console.log("browser",m.text().slice(0,200))});
           p.on("websocket",s=>s.on("framereceived",({payload})=>{
             const [k,room,id]=JSON.parse(payload.toString());
+            if(k==="room" && id[0]?.ready)ready=true;
+            if(k==="start")mixed=id.filter(m=>m?.bot).length===5;
+            if(k==="frame")live=true;
+            if(k==="restore")restored=true;
             if(k==="welcome"){if(prior&&prior!==room+":"+id)mismatch=true;prior=room+":"+id;welcomes++;}
           }));
           const wait=ms=>p.waitForTimeout(ms);
@@ -113,10 +117,19 @@ jobs:
             for(let i=0;i<20&&!welcomes;i++)await wait(500);
             if(!welcomes)throw Error("No room welcome after enrollment");
             console.log("PASS: Chrome created a room from a fresh profile");
+            await wait(1400);
+            await p.mouse.click(780,610,{delay:180});
+            for(let i=0;i<30&&!ready;i++)await wait(400);
+            if(!ready)throw Error("Cannot ready creator");
+            await wait(900);
+            await p.mouse.click(1030,609,{delay:180});
+            for(let i=0;i<60&&!live;i++)await wait(400);
+            if(!live||!mixed)throw Error("No mixed match frames");
+            console.log("PASS: browser started mixed game with five CPU slots");
+            live=false;
             await p.reload();
-            for(let i=0;i<80&&welcomes<2;i++)await wait(500);
-            if(welcomes<2||mismatch)throw Error("Tab did not return to its seat");
+            for(let i=0;i<80&&(!live||welcomes<2);i++)await wait(500);
+            if(welcomes<2||mismatch||!restored||!live)throw Error("Tab did not return to its seat");
             console.log("PASS: same room and seat after Chrome reload");
           }finally{await browser.close()}
           JS
-

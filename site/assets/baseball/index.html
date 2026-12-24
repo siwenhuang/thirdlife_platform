@@ -88,12 +88,12 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 #legend span{padding:5px 11px;background:#081b34c9;border-radius:9px}
 @media(max-height:550px),(max-width:600px){#brush{top:max(69px,calc(env(safe-area-inset-top) + 54px));font-size:14px}#label:not([hidden])~#brush{display:none}#fightHead{margin-top:3dvh}#callout{top:25%}.moveset button{font-size:15px}#legend{top:calc(3dvh + 60px)}}
 @media(max-height:450px){#legend{display:none}#callout{top:20%}.moveset button{height:38px}#moves{bottom:3dvh}}
-</style></head><body><main>
+</style><link rel="stylesheet" href="/assets/baseball/club.css?v=1"></head><body><main>
 <canvas id="field" aria-label="投打球場"></canvas><div id="vignette"></div>
 <div id="hud"><header><a class="logo" href="/games" aria-label="回小遊戲清單" style="color:inherit;text-decoration:none"><svg viewBox="0 0 66 55"><path fill="#ffdc33" stroke="none" d="M2 18L44 6 34 18 0 26 26 26 22 32 4 38 41 38 37 9Z"/><circle cx="40" cy="26" r="22" fill="white" stroke="#103866" stroke-width="3"/><path stroke="#ee4d3e" d="M30 7Q44 24 28 44M51 8Q36 25 52 44M31 15l7 -2M33 22l7 -1M33 29l7 1M31 35l7 3M43 13l7 3M41 22l7 1M41 30l7 -1M43 37l7 -3"/></svg><div>三人上場<small>DIAMOND DUEL</small></div></a>
-<nav><button id="friend"></button><button id="help" class="square" aria-label="玩法說明">?</button><button id="expand" class="square" aria-label="全螢幕"></button></nav></header>
+<nav><button id="clubEntry">組隊大廳</button><button id="friend"></button><button id="help" class="square" aria-label="玩法說明">?</button><button id="expand" class="square" aria-label="全螢幕"></button></nav></header>
 <div id="score"><div id="mode"><span id="modeName"></span><span id="num"></span></div><div id="stats"></div></div>
-<div id="label" hidden></div><div id="feedback" role="status"></div><div id="toast" hidden role="status"></div>
+<button id="playerEntry">球員養成</button><div id="teamClock" hidden></div><div id="label" hidden></div><div id="feedback" role="status"></div><div id="toast" hidden role="status"></div>
 <footer><div class="pill" id="tools"></div><button class="gold" id="action"></button><div id="hint"></div></footer><button id="brush" hidden>試玩觸身球</button>
 </div><div id="arena" hidden>
 <div id="fightHead"><div class="health"><b><span id="blueName"></span><span id="hp0"></span></b><i><em id="bar0"></em></i></div><div id="clock">12</div><div class="health"><b><span id="redName"></span><span id="hp1"></span></b><i><em id="bar1"></em></i></div></div>
@@ -102,6 +102,7 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 </div>
 
 <div id="modal" hidden><section role="dialog" aria-modal="true" aria-labelledby="title"><div id="box"></div><button class="square" id="close" aria-label="關閉">✕</button></section></div>
+<div id="club" hidden></div><div id="notice" role="status" hidden></div><script src="/assets/baseball/club.js?v=1"></script>
 <script>
 const makeFight=function makeFight(id,bat,impact,ai=false){
  const f={id,bat,start:impact+2650,actions:[],ai};
@@ -159,9 +160,10 @@ const types=[{"name":"直球","speed":146,"ms":785,"dx":0,"dy":0},{"name":"滑�
  if(p.hbp)return {id:p.id,hbp:true,name:'觸身球！',pts:100,tip:'準備對決',level:0,kind:p.kind,x:0,y:0,err:null};
  const strong=a.strong===true, error=a.t-types[p.kind].ms;
  const dist=Math.hypot((a.x-p.x)*.86,a.y-p.y);
- const window=strong?114:156, reach=strong?.44:.67;
+ const [contact,power,timing]=Club.stats();
+ const window=(strong?114:156)+timing*5, reach=(strong?.44:.67)+.021*contact;
  const q=1-Math.hypot(error/window,dist/reach);
- let level=q<0?0:q<.18?1:q<.45?2:q<(strong?.61:.82)?3:4;
+ let level=q<0?0:q<.18?1:q<.45?2:q<(strong?.61:.82)-power*.022?3:4;
  if(a.pass)level=0;
  const tip=a.pass?'未出棒':Math.abs(error)>window*.5?(error<0?'出棒太早':'出棒太晚'):dist>reach*.5?'偏離甜蜜點':level===4?'完美擊中！':'時機漂亮';
  return {name:a.pass?'好球':['揮棒落空','界外球','一壘安打','二壘安打','全壘打'][level],pts:[0,0,100,200,500][level],level,tip,err:a.pass?null:Math.round(error),kind:p.kind,x:p.x,y:p.y,ax:a.x,ay:a.y,id:p.id}
@@ -213,7 +215,7 @@ function batter(t,sw){
  path('M-34 -177Q-6 -197 28 -174Q45 -160 35 -131L39 -96Q-5 -82 -55 -104Q-54 -147 -34 -177Z',grad(-47,-110,35,-147,'#89a1c2','#dfeafa','#fffef2','#fff'),ink,3);
  path('M-53 -112Q-7 -93 37 -104L38 -95Q-7 -84 -55 -103Z',blue,ink,2);
  path('M-28 -173Q-8 -151 20 -169M-44 -150L-45 -113',null,blue,3);
- c.save();c.translate(0,-140);c.rotate(.12);c.font='900 46px Arial';c.textAlign='center';c.lineWidth=4;c.strokeStyle=cream;c.strokeText('7',0,29);c.fillStyle=blue;c.fillText('7',0,29);c.restore();
+ c.save();c.translate(0,-140);c.rotate(.12);c.font='900 46px Arial';c.textAlign='center';c.lineWidth=4;c.strokeStyle=cream;const no=String(Club.shirtNo());if(no.length===2)c.font='900 37px Arial';c.strokeText(no,0,29);c.fillStyle=blue;c.fillText(no,0,29);c.restore();
  c.save();c.translate(5+turn*7,-221);c.rotate(.082+turn*.15);
  path('M-66 0Q-71 49 -29 56L-22 48L-8 57L8 39L30 25L46 3Z','#422636',ink,3);
  path('M12 -28L69 -20L66 6Q83 13 67 22Q66 47 36 50Q6 55 -20 29Z',grad(4,14,66,5,'#c66c51','#ffad70','#ffdc99'),ink,3);
@@ -295,7 +297,8 @@ function end(){
  summary=true;me=0;
  const title=solo?'練習結束':s.scores[0]===s.scores[1]?'雙方平手':s.scores[0]>s.scores[1]?'一號玩家獲勝！':'二號玩家獲勝！';
  let best=0;if(solo){try{best=Math.max(+localStorage.thirdlifeBaseballBest||0,s.scores[0]);localStorage.thirdlifeBaseballBest=best}catch{}}
- box(title,'<div class="total">'+(solo?s.scores[0]+' 分':s.scores[me]+' : '+s.scores[1-me])+'</div><p>'+(solo?'安打 '+s.hits[me]+' 支　全壘打 '+s.hr[me]+' 支':'一號玩家 '+s.hits[0]+' 支安打，二號玩家 '+s.hits[1]+' 支安打')+'</p><p>'+(solo?'本機最佳成績　'+best+' 分':'左側為一號玩家，右側為二號玩家。')+'</p><button id="again" class="gold">再來一場</button>'+(solo?'':'<button id="home">回到單人練習</button>'),'end',true);
+ box(title,'<div class="total">'+(solo?s.scores[0]+' 分':s.scores[me]+' : '+s.scores[1-me])+'</div><p>'+(solo?'安打 '+s.hits[me]+' 支　全壘打 '+s.hr[me]+' 支':'一號玩家 '+s.hits[0]+' 支安打，二號玩家 '+s.hits[1]+' 支安打')+'</p><p>'+(solo?'本機最佳成績　'+best+' 分':'左側為一號玩家，右側為二號玩家。')+'</p>'+Club.career()+'<button id="again" class="gold">再來一場</button>'+(solo?'':'<button id="home">回到單人練習</button>'),'end',true);
+ if(solo)$('trainNow').onclick=()=>{init();Club.open('training')};
  $('again').onclick=()=>{if(solo)init();else duel()};
  if(!solo)$('home').onclick=init
 }
@@ -332,13 +335,15 @@ function soloResult(a){
  const r=judge(p,a);s.n++;s.scores[0]+=r.pts;s.hits[0]+=Number(r.level>=2);s.hr[0]+=Number(r.level===4);p=null;showResult(r)
 }
 function hit(){
+ if(Club.playing()){Club.swing({...aim,strong});return}
  if(screen||!p||p.hbp||pending||!batting()||now()<p.start)return;
  swung=Date.now();pending=true;const a={...aim,strong,t:now()-p.start,pid:p.id};
  if(solo)soloResult(a);else finishLocal(a)
 }
 function batting(){return solo||me===Math.floor(s.n/5)}
 function action(){
- if(s.fight||screen||busy||summary||offline)return;
+ if(Club.visible()||s.fight||screen||busy||summary||offline)return;
+ if(Club.playing()){hit();return}
  if(p){hit();return}
  if(result&&now()-fx<(solo?1050:1450)||s.n>=10)return;
  if(solo)practice();
@@ -348,7 +353,7 @@ function action(){
 }
 $('action').onclick=action;
 document.addEventListener('keydown',e=>{
- if(fightKey(e))return;
+ if(Club.visible()||fightKey(e))return;
  if(e.key==='Escape'&&screen&&!$('close').hidden)closeBox();
  if(screen)return;
  if(e.code==='Space'){e.preventDefault();if(!e.repeat)action()}
@@ -522,6 +527,7 @@ function fighter(x,y,u,side,a,e,ko){
 let lastUI='';
 function ui(){
  if(s.fight)return;brushUI();
+ $('clubEntry').hidden=$('playerEntry').hidden=!solo||!!p||s.n>0;
  let bat=batting(),age=p?now()-p.start:0,wait=!!result&&(now()-fx<(solo?1050:1450)||!solo&&now()<s.until);
  if(s.n===10&&!summary&&now()-fx>1680)end();
  const txt=offline?'重新連線中…':s.n===10?'結算中':wait?'投打結果':solo&&!p?s.n?'下一球':'開始打擊':!solo&&count===1?'邀請好友':!solo&&!s.ready?bat?'準備打擊':'等待打者準備':p?p.hbp&&age>=0?'內角球！':bat?pending?'判定中…':age<0?'投手準備中':'揮棒':'投球中…':bat?'等待投球':'投球';
@@ -556,12 +562,14 @@ function zone(){
  }
  const q=batting()?aim:p||aim;
  c.translate(q.x*a,q.y*z);
- const R=z*(batting()?strong?.425:.625:.235),col=batting()?'#ffe338':'#52ecff';
+ const R=z*(batting()?(strong?.425:.625)+.021*Club.stats()[0]:.235),col=batting()?'#ffe338':'#52ecff';
  oval(0,0,R,R*.84,'#ffe33726','#15203a99',5);oval(0,0,R,R*.84,'transparent',col,3);
  for(let i of [-1,1]){line(i*R*.76,0,i*R*1.14,0,col,3);line(0,i*R*.62,0,i*R*.99,col,3)}
  oval(0,0,4,4,col,ink,1);c.restore()
 }
 function draw(){
+ if(Club.visible()){requestAnimationFrame(draw);return}
+ if(Club.playing())Club.tick();
  const t=now(),age=p?t-p.start:-3000,dt=t-fx;
  if(p?.hbp&&age>=types[p.kind].ms&&(solo||localGame))localImpact();
  if(s.fight){
@@ -579,6 +587,7 @@ function draw(){
   requestAnimationFrame(draw);return
  }
  ui();
+ if(Club.playing())Club.scoreboard();
  if(bg.naturalWidth){
  c.fillStyle='#0873dc';c.fillRect(0,0,w,h);c.fillStyle='#8a4e2e';c.fillRect(0,h/2,w,h/2);
  if(parkY>0){c.drawImage(bg,0,0,bg.width,1,(w-parkW)/2,0,parkW,parkY+1);c.drawImage(bg,0,bg.height-1,bg.width,1,(w-parkW)/2,parkY+parkH-1,parkW,h-parkY-parkH+2)}
@@ -606,10 +615,11 @@ function draw(){
   oval(X,Y,z*.13,z*.13,'#fff4','#fff',2)
  }
  if(p?.hbp&&age>=types[p.kind].ms){baseball(bx,by-139*bs,z*.18,t)}
- if(p&&age>types[p.kind].ms+162)(solo?soloResult:finishLocal)({pass:true,x:0,y:0,t:0});
+ if(!Club.playing()&&p&&age>types[p.kind].ms+162)(solo?soloResult:finishLocal)({pass:true,x:0,y:0,t:0});
  requestAnimationFrame(draw)
 }
 
 init();
+Club.setup();
 draw();
 </script></main></body></html>

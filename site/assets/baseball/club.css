@@ -1,0 +1,97 @@
+#clubEntry{background:linear-gradient(135deg,#ffe86a,#ffca30);color:#102445;font-weight:900;border-color:#fff59d}
+#playerEntry{position:absolute;top:calc(3.4% + clamp(78px,7vw,104px) + 156px);left:3%;height:44px;gap:8px;font-size:15px}
+#playerEntry b{color:var(--gold)}
+#teamClock{position:absolute;top:4%;left:50%;transform:translateX(-50%);background:#081d39ed;border:var(--rim);border-radius:12px;font-size:18px;padding:10px 20px;pointer-events:none;white-space:nowrap}
+#teamClock b{color:var(--gold)}
+#club{position:absolute;inset:0;z-index:7;background:linear-gradient(130deg,#041631bf,#0a23516e 48%,#01122bc4),url(/assets/baseball/park.webp) center/cover;overflow:auto;overscroll-behavior:contain;padding:max(22px,env(safe-area-inset-top)) 4vw max(28px,env(safe-area-inset-bottom));display:flex;flex-direction:column}
+#club *{touch-action:manipulation}
+#club .wrap{width:min(1020px,100%);margin:auto}
+#club .between,#club .bar,#club .buttons,#club .flex{display:flex;align-items:center;gap:12px}
+#club .between,#club .bar{justify-content:space-between}
+#club .bar{padding:0 0 18px;flex-wrap:wrap}
+#club .tabs{padding:5px;background:#071d3cf0;border:var(--rim);border-radius:16px;display:flex;gap:4px}
+#club .tabs button{border:0;background:none;box-shadow:none;height:41px;color:#ccdaec}
+#club .tabs .chosen{background:#fff;color:#0c274a;border-radius:11px}
+#club button[disabled]{opacity:.55}
+#club .wrap h1{font-size:clamp(25px,3vw,38px);font-weight:1000;margin:0;letter-spacing:1px;text-shadow:0 3px 0 #041938;transform:skew(-6deg)}
+#club .panel{background:linear-gradient(130deg,#123659f7,#061c3afc 68%);box-shadow:0 12px 34px #03152a42;border:var(--rim);border-radius:22px;padding:clamp(17px,2.5vw,30px);min-width:0}
+#club .spread{display:grid;grid-template-columns:minmax(230px, .93fr) minmax(315px,1.55fr);gap:18px}
+#club .card{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(147deg,#2b81e7,#1149ab 44%,#092352 88%);display:flex;flex-direction:column;justify-content:space-between}
+#club .card:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.32;background:repeating-linear-gradient(123deg,#fff1 0 3px,transparent 3px 13px),linear-gradient(123deg,transparent 44%,#fff3 44% 57%,transparent 57%)}
+#club .shirt{width:100%;height:clamp(152px,25vh,250px);filter:drop-shadow(0 12px 9px #03183855);margin:8px auto}
+#club .playerName{font-size:23px;overflow-wrap:anywhere;line-height:1.2}
+#club .level{color:var(--gold);white-space:nowrap;font:italic 900 21px Arial}
+#club .exp{border-radius:9px;background:#041938;overflow:hidden;height:10px;margin:8px 0 18px}
+#club .exp i{background:linear-gradient(90deg,#ffa536,#ffe951);height:100%;display:block}
+#club .tiny{color:#d0e3f9;font-size:14px;line-height:1.55;font-weight:600}
+#club .numbers{display:flex;justify-content:space-between;text-align:center}
+#club .numbers>div{flex:1;font-size:14px;color:#c3daf2}
+#club .numbers>div+div{border-left:1px solid #fff3}
+#club .numbers b{display:block;font:italic 900 23px Arial;color:white;margin-bottom:3px}
+#club h2{font-size:22px;margin:0;line-height:1.35}
+#club h3{font-size:17px;margin:0}
+#club p{margin:8px 0 14px;font-size:15px}
+#club .idform{display:grid;gap:12px;grid-template-columns:1fr 90px;margin-bottom:18px}
+#club label{color:#dceafb;font-size:15px}
+#club input{margin:6px 0 0;min-width:0;color:white;user-select:text}
+#club .badge{background:#ffdc3920;color:#ffdf57;padding:6px 10px;border-radius:8px;font-size:15px;white-space:nowrap}
+#club .row{padding:13px 0;border-bottom:1px solid #ffffff21}
+#club .step{display:flex;align-items:center;gap:7px}
+#club .step button{width:34px;height:34px;font-size:21px;padding:0;box-shadow:none;border-radius:10px}
+#club .step i{display:block;transform:skew(-12deg);height:16px;width:13px;border-radius:2px;background:#ffffff26}
+#club .step i.on{background:var(--gold)}
+#club .buttons{margin-top:20px;flex-wrap:wrap}
+#club .buttons>*{flex:auto}
+#club .buttons .gold{flex-grow:3}
+#club .card .buttons>*{height:39px}
+#club .roomCode{font:italic 1000 clamp(24px,4vw,40px) Arial;color:var(--gold);letter-spacing:3px;line-height:1.2;user-select:all}
+#club .joinline{display:flex;gap:10px;margin-top:14px}
+#club .joinline input{margin:0;letter-spacing:3px;text-transform:uppercase}
+#club .joinline button{flex:none}
+#club .divider{height:1px;background:#ffffff30;margin:24px 0}
+#club .sides{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:18px 0}
+#club .squad{background:#04162ed6;border-radius:17px;min-width:0;overflow:hidden;border:var(--rim)}
+#club .squadTitle{background:linear-gradient(105deg,#176bde,#0c4695);padding:12px 18px}
+#club .red .squadTitle{background:linear-gradient(105deg,#e3414a,#9b2036)}
+#club .squadTitle strong{font:italic 900 21px Arial}
+#club .seat{display:flex;align-items:center;padding:14px 16px;gap:12px;min-height:82px;border-top:1px solid #fff2}
+#club .seat.self{background:#ffd94916;box-shadow:inset 4px 0 var(--gold)}
+#club .seat.empty{color:#a7bfdc}
+#club .uniform{height:45px;width:44px;flex:none;color:white;background:linear-gradient(#2a82f9,#1341ab);clip-path:polygon(0 18%,32% 0,50% 11%,68% 0,100% 18%,100% 45%,85% 40%,85% 100%,15% 100%,15% 40%,0 45%);display:grid;place-items:center;font:italic 900 17px Arial;padding-top:5px}
+#club .red .uniform{background:linear-gradient(#ff646a,#bd2238)}
+#club .empty .uniform{background:#ffffff1a}
+#club .seat .seatInfo{position:static;min-width:0;flex:1;height:auto;isolation:auto;overflow:visible}
+#club .nick{display:block;overflow-wrap:anywhere}
+#club .status{white-space:nowrap;color:#b8cae1;font-weight:700;font-size:14px}
+#club .ok{color:#69edb6}#club .points{color:#ffdf57;font:italic 900 22px Arial}
+#club .liveText{color:#d4e8fa;margin-top:10px;min-height:21px;font-size:15px}
+#notice{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:12;padding:12px 18px;max-width:95%;width:max-content;background:#051731;border:var(--rim);border-radius:13px;box-shadow:0 5px 20px #0004}
+#club .helptext{margin:16px 0 0;font-size:14px;color:#bed4ef}
+@media(max-width:940px){nav{gap:5px}nav button{padding:0 12px}#playerEntry{top:calc(3.4% + 223px)}}
+@media(max-width:740px),(max-height:530px){
+ #playerEntry{top:max(173px,calc(env(safe-area-inset-top) + 156px));height:36px;padding:0 10px;font-size:14px}
+ #clubEntry{padding:0 10px}#friend svg{display:none}
+ #club .bar{gap:10px;padding-bottom:12px}
+ #club .spread{grid-template-columns:1fr;gap:12px}
+ #club .card{display:grid;grid-template-columns:31% 1fr;gap:8px 12px;align-items:center}
+ #club .shirt{height:116px;grid-column:1;grid-row:1 / 4;margin:0}
+ #club .card .numbers{grid-column:2}#club .card .buttons{grid-column:1/-1;margin:0}
+ #club .playerName{font-size:18px}#club .level{font-size:18px}
+ #club .exp{margin:6px 0}#club .numbers b{font-size:18px}
+ #club .sides{grid-template-columns:1fr;gap:10px;margin:12px 0}#club .seat{padding:8px 10px;min-height:54px}
+ #club .squadTitle{padding:8px 13px}#club .uniform{width:36px;height:36px;font-size:14px}
+ #club .squadTitle strong{font-size:18px}#club .tiny{font-size:13px}
+ #club .step{gap:4px}#club .step i{width:10px}#club .tabs button{padding:0 10px;height:34px}
+ #club .buttons{gap:8px;margin-top:14px}#club .bar h1{font-size:22px}
+ #club .between{gap:7px}#club .buttons button{padding:0 10px}
+ #club .roomCode{font-size:23px}
+}
+@media(max-width:580px){#hud .logo{font-size:18px}#hud .logo svg{width:1.25em}#hud .logo small{letter-spacing:1px}#friend,#clubEntry{font-size:13px;padding:0 8px}#teamClock{top:15px;left:auto;right:3%;transform:none;font-size:15px;padding:8px 9px}#club .bar h1{display:none}#club .bar{justify-content:center}#club .row .between{flex-wrap:wrap}#club .bar .tabs button{padding:0 12px}}
+@media(max-height:530px){#playerEntry{top:auto;bottom:20%;left:auto;right:3%}#teamClock{top:10px}}
+#hud.online nav,#hud.online #playerEntry,#hud.online #brush,#hud.online #label{display:none!important}
+#hud.online .logo{pointer-events:none}
+.careerGain{color:#ffda38;font-size:17px;font-weight:800}
+#club .idform>label{min-width:0}
+@media(max-width:740px){#hud.online .logo{display:none}#hud.online #teamClock{left:50%;right:auto;transform:translateX(-50%);top:12px}}
+@media(max-height:530px){#hud.online .logo{display:none}}
+@media(max-width:380px){#hud .logo svg{display:none}#hud .logo{font-size:16px}#hud .logo small{letter-spacing:0}nav{gap:3px}#friend,#clubEntry{padding:0 6px}}

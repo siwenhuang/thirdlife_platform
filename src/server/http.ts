@@ -1,3 +1,4 @@
+import { BallError } from "./games/baseball.ts";
 import { checkPlay, digest, nonce, playKey, ticket, tokenOK } from "./play.ts";
 // 路由：頁面、靜態檔、API。
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -296,6 +297,17 @@ export function createHandler(d: Deps) {
           throw new HttpError(409,"連結已使用、過期或授權已綁定其他帳號。請回 Android 版重新驗證。");
       }
       return json(res,200,{email:w.email,owned:await s.playOwned(w.uid,now())});
+    }
+    if (path === "/api/baseball/room" && m === "POST") {
+      if (!req.headers["content-type"]?.startsWith("application/json")) throw new HttpError(415, "需要 JSON");
+      const b=await readJson(req, 2048, true);
+      try {
+        const result=await s.baseball(req.headers["x-ball-player"],b,now);
+        return json(res,200,result);
+      } catch (err) {
+        if(err instanceof BallError)throw new HttpError(err.status,err.message);
+        throw err;
+      }
     }
     if (path === "/api/survivor" && (m === "GET" || m === "POST")) {
       const a = await member(req);
@@ -786,7 +798,7 @@ export function createHandler(d: Deps) {
       // 系統紀錄：會改資料的 API（不管成功或失敗），加上 AI 代理的每一次呼叫
       const c = ctxs.get(req);
       const method = req.method ?? "GET";
-      if (path.startsWith("/api/") && !path.startsWith("/api/tasks/") && method !== "OPTIONS" && (method !== "GET" || c?.via === "agent")) {
+      if (path.startsWith("/api/") && path !== "/api/baseball/room" && !path.startsWith("/api/tasks/") && method !== "OPTIONS" && (method !== "GET" || c?.via === "agent")) {
         const detail = [c?.error ? `錯誤：${c.error}` : "", method === "GET" && url.search ? url.search : "", summarize(c?.body)].filter(Boolean).join(" ");
         await s.log({ via: c?.via ?? "web", actor: c?.actor || "（沒登入）", action: `${method} ${path}`, status: res.statusCode, detail }, now()).catch((err) => console.error("寫系統紀錄失敗", err));
       }

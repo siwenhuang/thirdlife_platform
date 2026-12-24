@@ -1,0 +1,149 @@
+// 私人打擊賽。每房一列，使用版本號避免跨 Cloud Run 執行個體互相覆寫。
+import type pg from "pg";
+import { createHash, randomInt, randomUUID } from "node:crypto";
+import { checkNickname } from "../rules.ts";
+
+type Card = { name: string; number: number; level: number; skills: number[] };
+type Seat = Card & { key: string; departed?: boolean; previous?: {id:string; scores:(number|null)[]}; seat: number; ready: boolean; seen: number; scores: (number | null)[] };
+type Pitch = { kind: number; x: number; y: number; start: number };
+type Match = { id: string; pitches: Pitch[]; end: number };
+type Room = { players: Seat[]; match: Match | null };
+const expiry = 30 * 60_000;
+const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const times = [785, 870, 1000];
+const cpuNames = ["阿岳","小晴","阿勇","小嵐","阿海","小夏"];
+const free = (r: Room, side: number) => [0,1,2].map(j => side*3+j).find(n => !r.players.some(p=>p.seat===n));
+const roll = () => Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join("");
+const blank = (): (number|null)[] => Array(5).fill(null);
+const finished = (r: Room, now: number) => !!r.match && now >= r.match.end;
+
+export class BallError extends Error {
+  constructor(message: string, public status = 400) { super(message); }
+}
+function card(b: any): Card {
+  const nick = checkNickname(b?.name);
+  if (!nick.ok) throw new BallError(nick.reason);
+  const { number, level, skills } = b;
+  if (!Number.isInteger(number) || number<0 || number>99 || !Number.isInteger(level) || level<1 || level>99 ||
+      !Array.isArray(skills) || skills.length!==3 || skills.some(x=>!Number.isInteger(x)||x<0||x>5) ||
+      skills.reduce((sum,x)=>sum+x,0)>level+2) throw new BallError("球員配點有誤，請重新分配");
+  return {name:nick.value, number, level, skills};
+}
+function player(key:string, seat:number, data:unknown, now:number):Seat {
+  return {...card(data),key,seat,ready:false,seen:now,scores:blank()};
+}
+function swing(p:Seat, m:Match, b:any, now:number) {
+  const {n,x,y,t,strong} = b;
+  if (m.id!==b.match || !Number.isInteger(n) || n<0 || n>=5 || ![x,y,t].every(Number.isFinite) ||
+      Math.abs(x)>1 || Math.abs(y)>1 || typeof strong!=="boolean") throw new BallError("這一球已結束");
+  if (p.scores[n]!==null) return false;
+  const pitch=m.pitches[n], lag=now-pitch.start-t;
+  if (now<pitch.start || t<0 || t>1400 || lag < -220 || lag > 1800 || now>=m.end) throw new BallError("出棒逾時，這球不計分");
+  const [contact,power,timing]=p.skills;
+  const q=1-Math.hypot((t-times[pitch.kind])/((strong?114:156)+timing*5),
+    Math.hypot((x-pitch.x)*.86,y-pitch.y)/((strong?.44:.67)+.021*contact));
+  p.scores[n]=q<.18?0:q<.45?100:q<(strong?.61:.82)-power*.022?200:500;
+  return true;
+}
+function kickoff(r:Room, now:number) {
+  if(!r.players.every(p=>p.ready)) throw new BallError("請等所有球員準備");
+  for(let seat=0;seat<6;seat++){
+    if(r.players.some(p=>p.seat===seat))continue;
+    r.players.push({key:"",seat,name:cpuNames[seat],number:80+seat,level:1,skills:[1,1,1],seen:now,ready:true,
+      scores:Array.from({length:5},()=>[0,0,0,100,100,100,200,200,500][randomInt(9)])});
+  }
+  const pitches=Array.from({length:5},(_,i)=>({kind:i?randomInt(3):0,x:i?randomInt(-77,78)/100:0,
+    y:i?randomInt(-77,78)/100:0,start:now+6300+i*5200}));
+  r.match={id:randomUUID(),pitches,end:pitches[4].start+3550};
+}
+function retire(r:Room,p:Seat){
+  r.players=r.players.filter(q=>q!==p);
+  // 結算後保留本局個人與團隊分數，真人順序決定新房主。
+  if(r.match)r.players.push({...p,key:"",departed:true,previous:undefined});
+}
+function view(r:Room, code:string, key:string, rev:number, now:number) {
+  const m=r.match;
+  return {code, rev, now, match:m, finished:finished(r,now),
+    players:r.players.map(({key:k,seen,scores,previous,...p},i)=>({
+      ...p,me:k===key,host:i===0,bot:!k&&!p.departed,previous:k===key?previous:undefined,online:!k||now-seen<32_000,
+      scores:scores.map((v,j)=>!k && m && now<m.pitches[j].start+times[m.pitches[j].kind]?null:v)
+    }))};
+}
+export function baseballRooms(db: Pick<pg.Pool,"query">) {
+  return async (secret:unknown, b:any, clock:()=>number) => {
+    if(typeof secret!=="string" || !/^[0-9a-f]{48}$/.test(secret))throw new BallError("請重新開啟大廳",401);
+    const key=createHash("sha256").update(secret).digest("hex"),op=b?.op;
+    const now=clock();
+    if(op==="create"){
+      const r:Room={players:[player(key,0,b.card,now)],match:null};
+      await db.query("delete from tl_baseball_rooms where touched < $1",[now-expiry]);
+      const recent=await db.query("select code from tl_baseball_rooms where creator=$1 and touched>$2 limit 8",[key,now-60000]);
+      if(recent.rows.length>=8)throw new BallError("請稍後再開房",429);
+      for(let i=0;i<4;i++){
+        const code=roll();
+        const insert=await db.query("insert into tl_baseball_rooms(code,creator,rev,touched,body) values ($1,$2,1,$3,$4) on conflict do nothing returning code",[code,key,now,JSON.stringify(r)]);
+        if(insert.rows[0])return view(r,code,key,1,now);
+      }
+      throw new BallError("請再試一次",409);
+    }
+    const code=b?.code;
+    if(typeof code!=="string"||!/^[A-Z2-9]{6}$/.test(code))throw new BallError("請輸入六碼房號");
+    for(let attempt=0;attempt<10;attempt++){
+      const {rows:[row]}=await db.query("select rev,body from tl_baseball_rooms where code=$1 and touched>$2",[code,now-expiry]);
+      if(!row)throw new BallError("找不到房間，可能已過期",404);
+      const r:Room=JSON.parse(row.body);
+      let dirty=false;
+      if(!r.match||finished(r,now)){
+        for(const q of r.players){
+          if(q.key&&q.key!==key&&now-q.seen>=65000){retire(r,q);dirty=true}
+        }
+      }
+      let p=r.players.find(p=>p.key===key);
+      if(op==="join"&&!p){
+        if(r.match)throw new BallError("球賽已開始，請等房主重開");
+        const side=b.side===1?1:0;
+        const seat=free(r,side)??free(r,1-side);
+        if(seat===undefined)throw new BallError("六個位置都滿了");
+        p=player(key,seat,b.card,now);r.players.push(p);dirty=true;
+      }
+      if(!p)throw new BallError("已離開球房，請重新加入",403);
+      if(now-p.seen>=12000){p.seen=now;dirty=true}
+      if(op==="leave"){
+        if(r.match&&!finished(r,now))throw new BallError("比賽中請留在球場");
+        retire(r,p);dirty=true;
+      }else if(op==="start"||op==="again"){
+        if(p!==r.players[0])throw new BallError("只有房主可以操作",403);
+        if(op==="start"){
+          if(r.match)throw new BallError("已經開賽");
+          if(r.players.some(q=>now-q.seen>32000))throw new BallError("請等待離線球員重連或釋出席位");
+          kickoff(r,now);
+        }else{
+          if(!r.match||!finished(r,now)||r.match.id!==b.match)throw new BallError("比賽尚未結束");
+          r.players=r.players.filter(q=>q.key);
+          for(const q of r.players){q.previous={id:r.match.id,scores:q.scores};q.ready=false;q.scores=blank()}
+          r.match=null;
+        }
+        dirty=true;
+      }else if(op==="swing"&&r.match){
+        dirty=swing(p,r.match,b,now)||dirty;
+      }else if(op==="ready"||op==="switch"||op==="profile"){
+        if(r.match)throw new BallError("已開賽，球員資料已鎖定");
+        if(op==="switch"){
+          const seat=free(r,p.seat<3?1:0);
+          if(seat===undefined)throw new BallError("對面已經滿隊了");
+          p.seat=seat;p.ready=false;
+        }else if(op==="ready")p.ready=b.ready===true;
+        else {Object.assign(p,card(b.card));p.ready=false}
+        dirty=true;
+      }else if(op!=="poll"&&op!=="join")throw new BallError("操作無效");
+      if(!dirty)return view(r,code,key,row.rev,now);
+      const saved=r.players.some(q=>q.key)?
+        await db.query("update tl_baseball_rooms set rev=rev+1, body=$1,touched=$2 where code=$3 and rev=$4 returning rev",[JSON.stringify(r),now,code,row.rev]):
+        await db.query("delete from tl_baseball_rooms where code=$1 and rev=$2 returning rev",[code,row.rev]);
+      if(!saved.rows.length)continue;
+      if(op==="leave")return {left:true};
+      return view(r,code,key,row.rev+1,now);
+    }
+    throw new BallError("球房忙碌，請再試一次",409);
+  };
+}

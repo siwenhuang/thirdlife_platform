@@ -16,12 +16,12 @@ export const MINI_GAMES: MiniGame[] = [
     id: "baseball",
     name: { zh: "三人上場", en: "Diamond Duel" },
     desc: {
-      zh: "先打十球練手感，或和朋友輪流投打，各打五球拚高分。小心內角球！一旦觸身，投手和打者就要在本壘前單挑 12 秒。",
-      en: "Practice with ten pitches or take turns on one device for five pitches each. A hit by pitch starts a 12-second duel at home plate.",
+      zh: "培養你的球員，邀朋友分紅藍兩隊打五球拚總分。也能單人練習或同機輪流投打，觸身球還會引發 12 秒單挑。",
+      en: "Train a player and challenge friends in a five-pitch online team contest. Solo and local modes feature a 12-second duel on a hit by pitch.",
     },
     tags: [
       { zh: "棒球試玩版", en: "Baseball demo" },
-      { zh: "單人／同機雙人", en: "Solo or local two-player" },
+      { zh: "單人／同機雙人／連線組隊", en: "Solo, local or online teams" },
       { zh: "繁體中文", en: "Traditional Chinese" },
     ],
     href: { zh: "/games/baseball" },

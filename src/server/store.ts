@@ -1,3 +1,4 @@
+import { baseballRooms } from "./games/baseball.ts";
 // 平台的資料：帳號、討論區、原著小說、社群發文、系統紀錄。和館主共用同一個資料庫，資料表一律用 tl_ 開頭，不碰館主的 mkt_ 表。
 // 平台只記錄帳號層；各遊戲自己的資料留在遊戲那邊（核心 platform/CONCEPT.md）。
 import type pg from "pg";
@@ -146,8 +147,12 @@ const toChapter = (r: any): Chapter => ({ id: n(r.id), workId: n(r.work_id), no:
 
 export function createStore(db: Q) {
   return {
+    baseball: baseballRooms(db),
     async init() {
       const sql = [
+        `create table if not exists tl_baseball_rooms (code text primary key, creator text not null, rev integer not null, touched bigint not null, body text not null)`,
+        `create index if not exists tl_baseball_rooms_age on tl_baseball_rooms(touched)`,
+        `create index if not exists tl_baseball_rooms_owner on tl_baseball_rooms(creator,touched)`,
         `create table if not exists tl_rpg_challenges (id text primary key, nonce integer unique not null, expires bigint not null)`,
         `create table if not exists tl_rpg_play (owner text primary key, uid text unique, issued bigint not null, active boolean not null, claim text unique, expires bigint)`,
         `create table if not exists tl_accounts (uid text primary key, email text not null default '', nickname text not null, avatar text not null default '', titles text not null default '[]', created_at timestamptz not null, last_at timestamptz not null, banned boolean not null default false, ban_reason text not null default '')`,

@@ -415,3 +415,19 @@ test("Play 買斷驗證、一次綁定、重播、撤銷與期限", async t => {
   time+=31*86400000;
   assert.equal((await status("a")).data.owned,false);
 });
+
+test("棒球大廳允許免登入，但憑證不能省略或取得別人的席位",async t=>{
+  const {call,close}=await boot();t.after(close);
+  const path="/api/baseball/room";
+  const body={op:"create",card:{name:"球員甲",number:7,level:1,skills:[1,1,1]}};
+  const headers={"x-ball-player":"1".repeat(48)};
+  assert.equal((await call(path,{body})).status,401);
+  const {status,data}=await call(path,{headers,body});
+  assert.equal(status,200);
+  assert.match(data.code,/^[A-Z2-9]{6}$/);
+  const poll={op:"poll",code:data.code};
+  assert.equal((await call(path,{headers:{"x-ball-player":"2".repeat(48)},body:poll})).status,403);
+  assert.equal((await call(path,{headers,body:poll})).data.players[0].me,true);
+  assert.equal((await call(path,{headers,body:{...poll,op:"leave"}})).data.left,true);
+  assert.equal((await call(path,{headers,body:poll})).status,404);
+});

@@ -1,0 +1,54 @@
+extends SceneTree
+const Main = preload("res://src/main.gd")
+var failures = 0
+func verify(condition,what):
+	if not condition:
+		failures+=1
+		printerr("FAIL ",what)
+
+func _initialize():
+	call_deferred("run")
+func run():
+	var m=Main.new()
+	m.test_mode=true
+	root.add_child(m)
+	m.set_physics_process(false)
+	await process_frame
+	verify(m.mode=="home","home")
+	m.help()
+	m.licenses()
+	m.home()
+	m.start_or_enroll()
+	verify(m.mode=="locker","locker")
+	m.number_field.text="11"
+	m.submit()
+	verify(m.mode=="locker","invalid number")
+	m.number_field.text="57"
+	m.name_field.text="海風"
+	m.choose(1)
+	m.submit()
+	verify(m.mode=="play" and m.game.actors[0].number==57,"career")
+	m.pointer(1,Vector2(88,566),true,false)
+	m.pointer(2,Vector2(1160,612),true,false)
+	for j in 5: m._physics_process(1.0/60)
+	m.pointer(2,Vector2(1160,612),false,false)
+	verify(m.game.fake_time>0 and m.stick.length()>0,"multi touch fake")
+	m.pointer(1,Vector2(88,566),false,false)
+	m.pause_game()
+	verify(m.mode=="pause" and m.stick.is_zero_approx(),"pause")
+	m.resume()
+	m.game.scores=[10,8]
+	m.game.actors[3].pos=Vector2(6,0.5)
+	m.pointer(3,Vector2(893,638),true,false)
+	m.pointer(3,Vector2(893,638),false,false)
+	for j in 70: m._physics_process(1.0/60)
+	await process_frame
+	verify(m.mode=="final" and m.career.games==1 and m.career.wins==1,"finish")
+	m.locker()
+	m.choose(2)
+	m.submit()
+	verify(m.game.profile.skill==2 and m.game.scores==[0,0],"replay")
+	m.abandon()
+	verify(m.mode=="home","return")
+	print("UI flow failures: ",failures)
+	quit(1 if failures else 0)

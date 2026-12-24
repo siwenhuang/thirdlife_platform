@@ -1,0 +1,625 @@
+extends Node3D
+const Contest = preload("res://src/contest.gd")
+const Practice = preload("res://src/practice.gd")
+var practice=null
+var speed_mode=0
+var advance_button
+var skip_tick=false
+var contest_bg
+var training
+var timeline
+var window_bar
+var hand_bar
+var cursor
+var timeline_title
+var slow_button
+var tally
+const Career = preload("res://src/career.gd")
+const Game = preload("res://src/match.gd")
+const Arena = preload("res://src/arena.gd")
+const INK = "101c36"
+const GOLD = "ffce45"
+const CYAN = "53f5df"
+const RED = "ff7065"
+const KEYS = {KEY_J:"pass",KEY_K:"dash",KEY_L:"shot",KEY_SPACE:"shot",KEY_I:"skill"}
+const JOY = Vector2(112,593)
+var career = Career.new()
+var game
+var arena
+var layer
+var ui
+var screen
+var panel
+var mode = "home"
+var selected = 0
+var buttons = {}
+var badges = {}
+var menu_cards = []
+var name_field
+var number_field
+var role_field
+var look_field
+var guide
+var error_label
+var role_help
+var knob
+var joy_id = -99
+var stick = Vector2.ZERO
+var fingers = {}
+var test_mode = false
+var net_ui
+var pause_button
+var online_edit=false
+
+func _ready():
+	if not test_mode:
+		career.restore()
+	layer = CanvasLayer.new()
+	layer.layer=4
+	add_child(layer)
+	var theme = Theme.new()
+	theme.default_font_size=20
+	if OS.has_feature("web") and ResourceLoader.exists("res://assets/court.ttf"): theme.default_font=load("res://assets/court.ttf")
+	ui = Control.new()
+	ui.size=Vector2(1280,720)
+	ui.theme=theme
+	ui.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	layer.add_child(ui)
+	net_ui=preload("res://src/net/screens.gd").new(self)
+	create_hud()
+	rebuild()
+	home()
+	if OS.has_feature("web"): net_ui.launch()
+
+func rebuild(match_state=null):
+	if arena:
+		remove_child(arena)
+		arena.queue_free()
+	arena=Arena.new()
+	add_child(arena)
+	game=match_state if match_state else Game.new(career)
+	arena.build(career,game.roster)
+	pause_button.text="離場  P" if game.online else "暫停  P"
+	arena.sync(game,1)
+	update_hud()
+
+func skin(bg,r=12,edge="",stroke=0):
+	var s=StyleBoxFlat.new()
+	s.bg_color=Color(bg)
+	s.set_corner_radius_all(r)
+	if edge!="":
+		s.border_color=Color(edge)
+		s.set_border_width_all(stroke)
+	return s
+
+func place(parent,obj,x,y,w,h):
+	parent.add_child(obj)
+	obj.position=Vector2(x,y)
+	obj.size=Vector2(w,h)
+	return obj
+
+func plate(parent,x,y,w,h,bg,r=12,edge="",stroke=0):
+	var b=Panel.new()
+	b.add_theme_stylebox_override("panel",skin(bg,r,edge,stroke))
+	b.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	return place(parent,b,x,y,w,h)
+
+func words(parent,value,x,y,w,h,px,col="ffffff",left=false):
+	var b=Label.new()
+	b.text=value
+	b.add_theme_color_override("font_color",Color(col))
+	b.add_theme_font_size_override("font_size",px)
+	b.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT if left else HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	b.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	return place(parent,b,x,y,w,h)
+
+func style_button(b,tone,r=10):
+	var color = Color(INK if tone==GOLD or tone==CYAN else "ffffff")
+	for k in ["font_color","font_pressed_color","font_hover_color","font_focus_color"]:
+		b.add_theme_color_override(k,color)
+	b.add_theme_stylebox_override("normal",skin(tone,r,"ffffff44",2))
+	b.add_theme_stylebox_override("hover",skin(Color(tone).lightened(0.12).to_html(),r,"ffffff99",2))
+	b.add_theme_stylebox_override("pressed",skin(Color(tone).darkened(0.08).to_html(),r,"ffffff",3))
+	b.add_theme_stylebox_override("disabled",skin("1b2944c9",r,"7186a0",1))
+
+func button(parent,value,x,y,w,h,callback,tone="263c61",px=20,r=10):
+	var b=Button.new()
+	b.text=value
+	b.focus_mode=Control.FOCUS_NONE
+	style_button(b,tone,r)
+	b.add_theme_font_size_override("font_size",px)
+	if callback.is_valid():
+		b.pressed.connect(callback)
+	return place(parent,b,x,y,w,h)
+
+func create_hud():
+	screen=Control.new()
+	screen.size=ui.size
+	screen.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	ui.add_child(screen)
+	plate(screen,416,16,448,67,INK,14)
+	plate(screen,416,76,151,6,CYAN,2)
+	plate(screen,713,76,151,6,RED,2)
+	words(screen,"海風",425,16,72,62,23,CYAN)
+	words(screen,"赤焰",783,16,72,62,23,RED)
+	badges.home=words(screen,"0",490,12,75,67,36)
+	badges.away=words(screen,"0",715,12,75,67,36)
+	plate(screen,568,10,144,77,"081125")
+	badges.time=words(screen,"02:00",568,13,144,62,36)
+	plate(screen,603,76,74,33,GOLD,8)
+	badges.clock=words(screen,"18",603,73,74,36,22,INK)
+	plate(screen,23,22,190,49,"101c36eb",9)
+	badges.identity=words(screen,"",23,22,190,49,19,CYAN)
+	pause_button=button(screen,"暫停  P",1140,22,116,48,pause_game,INK)
+	plate(screen,31,512,162,162,"10203d77",81,"ffffff9f",3)
+	knob=plate(screen,77,558,70,70,"e1efffc3",35,"ffffff",3)
+	words(screen,"WASD",38,679,148,30,16)
+	for row in [["pass",980,562,100],["dash",1070,454,95],["shot",1101,559,126],["skill",850,602,109]]:
+		var id=row[0]
+		var b=button(screen,"",row[1],row[2],row[3],row[3] if id!="skill" else 76,Callable(),GOLD if id=="shot" else (CYAN if id=="skill" else "162644ee"),21 if id=="shot" else 18,16 if id=="skill" else 68)
+		b.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		buttons[id]=b
+	plate(screen,282,658,550,46,"0b162ef0",23)
+	badges.hint=words(screen,"",282,658,550,46,17)
+	badges.flash=words(screen,"",767,142,485,47,26,GOLD)
+	badges.flash.add_theme_constant_override("outline_size",10)
+	badges.flash.add_theme_color_override("font_outline_color",Color(INK))
+
+	contest_bg=plate(screen,23,81,190,45,"0a1832ee",9)
+	badges.pressure=words(contest_bg,"",0,0,190,45,18,CYAN)
+	training=Control.new()
+	training.size=ui.size
+	training.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	screen.add_child(training)
+	training.visible=false
+	plate(training,397,8,486,104,INK,16)
+	tally=words(training,"",402,14,476,44,21,CYAN)
+	badges.report=words(training,"",402,55,476,45,18,GOLD)
+	button(training,"重來  R",1007,22,120,48,retry,INK,19)
+	slow_button=button(training,"速度  1×",892,22,106,48,toggle_speed,INK,17)
+	advance_button=button(training,"下一格  F",892,79,123,43,advance_one,GOLD,17)
+	timeline=plate(training,23,141,346,112,"0a1832f2",13)
+	timeline_title=words(timeline,"",14,6,320,36,15,"ffffff",true)
+	words(timeline,"出手",9,42,54,29,15,GOLD)
+	words(timeline,"手臂",9,74,54,29,15,CYAN)
+	for y in [51,83]: plate(timeline,70,y,258,12,"41516a",5)
+	window_bar=plate(timeline,190,49,36,16,GOLD,4)
+	hand_bar=plate(timeline,190,81,54,16,CYAN,4)
+	cursor=plate(timeline,190,43,3,60,"ffffff",1)
+
+func clear_panel():
+	if is_instance_valid(panel):
+		ui.remove_child(panel)
+		panel.queue_free()
+	panel=null
+	joy_id=-99
+	stick=Vector2.ZERO
+	fingers.clear()
+	for b in buttons.values(): b.scale=Vector2.ONE
+	knob.position=JOY-Vector2(35,35)
+
+func overlay(next,shade=true):
+	clear_panel()
+	mode=next
+	screen.visible=false
+	panel=Control.new()
+	panel.size=ui.size
+	ui.add_child(panel)
+	if shade:
+		plate(panel,0,0,1280,720,"071229a8",0)
+
+func home():
+	overlay("home",false)
+	practice=null
+	training.visible=false
+	arena.zone_enabled=false
+	arena.sync(game,1)
+	plate(panel,35,31,317,101,"0d1a34f5",15)
+	words(panel,"天台鬥牛",57,32,280,66,44,"ffffff",true)
+	words(panel,"ROOFTOP    /    3 × 3",60,89,270,31,19,GOLD,true)
+	button(panel,"六人連線    3 對 3",978,34,263,63,net_ui.menu,CYAN,23)
+	plate(panel,36,586,1208,104,"0c172ff7",16)
+	words(panel,"海風  /  #"+str(career.number)+"   "+career.nick,61,596,395,47,26,CYAN,true)
+	words(panel,Career.POSITIONS[career.role]+"    ·    "+Career.SKILLS[career.skill]+"  Lv."+str(1+career.mastery[career.skill]),62,641,460,35,19,"e0eaf8",true)
+	button(panel,"練習場",490,608,158,60,drill_menu,CYAN,22)
+	button(panel,"玩法",664,608,115,60,help)
+	button(panel,"球員與拜師",793,608,178,60,locker)
+	button(panel,"單機比賽" if career.learned.size()>0 else "建立球員",986,605,231,66,start_or_enroll,GOLD,25)
+
+func start_or_enroll():
+	if career.learned.is_empty():
+		locker()
+	else:
+		start()
+
+func start():
+	practice=null
+	training.visible=false
+	arena.zone_enabled=true
+	clear_panel()
+	mode="play"
+	screen.visible=true
+	game=Game.new(career)
+	game.msg("海風先攻",1.1)
+	arena.sync(game,1.0)
+	update_hud()
+
+func drill_menu():
+	overlay("drills")
+	plate(panel,113,49,1054,618,INK,18,"456080",2)
+	words(panel,"練習場",157,76,240,55,36,GOLD,true)
+	words(panel,"單項訓練   /   不計戰績與熟練度",653,80,461,46,20,CYAN)
+	words(panel,"干擾圈",157,137,111,46,19,"ffffff",true)
+	for i in 3:
+		plate(panel,283+i*165,146,25,25,Contest.COLORS[i],14)
+		words(panel,Contest.DESCRIPTIONS[i],318+i*165,135,122,46,19,Contest.COLORS[i],true)
+	for i in 6:
+		var x=156+(i%3)*328
+		var y=204+floori(i/3.0)*153
+		var tip=["煞停拔起，或突破後換手","騙起防守者，往空檔切入","球離手前起跳","追上舉球動作","等對手往籃框移動","擋住身後對手再跳"][i]
+		button(panel,Practice.NAMES[i]+"\n"+tip,x,y,310,134,begin_drill.bind(i),"213d5d" if i<2 or i==5 else "214d53",20,13)
+	words(panel,"T 切換原速、半速、逐格。逐格時按 F 前進一格。R 重來，P 暫停。",157,510,981,47,19,"dce9fa",true)
+	button(panel,"返回主場",156,581,206,56,abandon)
+	button(panel,"開始封阻練習",831,581,290,56,begin_drill.bind(2),GOLD,22)
+
+func begin_drill(i):
+	clear_panel()
+	speed_mode=0
+	advance_button.visible=false
+	slow_button.text="速度  1×"
+	practice=Practice.new(career,i)
+	mode="play"
+	screen.visible=true
+	training.visible=true
+	arena.zone_enabled=true
+	game=practice.game
+	arena.sync(game,1)
+	update_hud()
+
+func retry():
+	if not practice: return
+	clear_panel()
+	practice.reset_rep()
+	game=practice.game
+	arena.sync(game,1)
+	update_hud()
+
+func toggle_speed():
+	speed_mode=(speed_mode+1)%3
+	slow_button.text=["速度  1×","速度  ½×","逐格"][speed_mode]
+	advance_button.visible=speed_mode==2
+
+func advance_one():
+	if practice and mode=="play" and speed_mode==2:
+		if practice.active: update_rep(1.0/60)
+		else: retry()
+
+func update_rep(dt):
+	var previous=game
+	practice.step(dt,movement())
+	game=practice.game
+	if previous!=game: clear_panel()
+	arena.sync(game,dt)
+	update_hud()
+
+func drill_hud():
+	var i=practice.index
+	tally.text="%s    %d / %d 成功"%[Practice.NAMES[i],practice.hits,practice.attempts]
+	badges.report.text=practice.report if not practice.active else ("按 R 重來   ·   P 暫停" if i<2 or i==5 else "黃條是出手窗口，綠條是手臂有效期")
+	if not practice.active:
+		badges.flash.text=practice.result
+		
+	advance_button.text="下一格  F" if practice.active else "重來  F"
+	badges.hint.text=Practice.GUIDE[i] if practice.active else ("按 R 重來" if speed_mode==2 else "即將自動重練　・　按 R 立即重來")
+	timeline.visible=i>=2 and i<=4
+	if not timeline.visible: return
+	var w=Contest.WINDOWS[i-2]
+	var frame=game.tick-game.release_tick
+	if game.release_tick<0:
+		frame=-ceili(game.wind*60) if game.wind>0 else -(ceili(game.ai_wait*60)+ceili(0.46*60)-1)
+	var press=frame-(game.tick-game.actors[0].block_tick)
+	var left=clampi(press+Contest.HAND.x,-22,21)
+	var right=clampi(press+Contest.HAND.y+1,-22,21)
+	window_bar.position.x=70+6*(22+w.x)
+	window_bar.size.x=6*(w.y-w.x+1)
+	hand_bar.position.x=70+6*(22+left)
+	hand_bar.size.x=6*(right-left)
+	hand_bar.visible=right>left and game.actors[0].block_tick>=0
+	cursor.position.x=70+6*(22+clampi(frame,-22,20))+2
+	timeline_title.text="有效影格  %d–%d    /    "%[w.x,w.y]+("準備" if frame< -22 else "目前 %d 格"%frame)
+
+func field(value,x,w,cap):
+	var edit=LineEdit.new()
+	edit.max_length=cap
+	edit.text=value
+	edit.alignment=HORIZONTAL_ALIGNMENT_CENTER
+	edit.add_theme_stylebox_override("normal",skin("0b162a",8,"5c7190",1))
+	return place(panel,edit,x,172,w,53)
+
+func options(items,index,x,w):
+	var box=OptionButton.new()
+	for item in items:
+		box.add_item(item)
+	box.selected=index
+	style_button(box,"1f3455")
+	return place(panel,box,x,172,w,53)
+
+func locker(for_network=false):
+	online_edit=for_network
+	overlay("locker")
+	plate(panel,145,40,990,640,INK,20,"546b8a",2)
+	words(panel,"我的球員",190,65,390,59,35,GOLD,true)
+	words(panel,("生涯     /     %d 場   %d 勝" if online_edit else "海風隊     /     %d 場   %d 勝")%[career.games,career.wins],739,72,350,50,20,CYAN)
+	for pair in [["暱稱",190],["背號",442],["位置",576],["造型",855]]:
+		words(panel,pair[0],pair[1],130,166,34,18,"c0d4ec",true)
+	name_field=field(career.nick,190,236,8)
+	number_field=field(str(career.number),442,118,2)
+	role_field=options(Career.POSITIONS,career.role,576,262)
+	look_field=options(Career.HAIR,career.hair,855,233)
+	role_help=words(panel,Career.TRAITS[career.role],190,230,880,39,18,CYAN,true)
+	role_field.item_selected.connect(func(idx): role_help.text=Career.TRAITS[idx])
+	words(panel,"拜師學招",190,277,250,47,26,"ffffff",true)
+	words(panel,"首招自選，完賽一場可再學一招，每場裝備一招",445,279,640,42,18,"c8d9ee")
+	menu_cards.clear()
+	for i in 3:
+		var status = "可拜師" if career.can_learn(i) else "再完成一場解鎖"
+		if i in career.learned:
+			status="已學會    Lv."+str(1+career.mastery[i])
+		var title=Career.MASTERS[i]+"   /   "+Career.SKILLS[i]+"\n"+status
+		var card=button(panel,title,190+i*304,334,290,108,choose.bind(i),"263c61",21)
+		card.disabled=not career.can_learn(i)
+		menu_cards.append(card)
+	guide=words(panel,"",190,448,896,47,20,CYAN,true)
+	words(panel,"使用招式並完賽後升 1 級，最高 5 級。進度儲存在這台裝置。",190,497,906,36,18,"c7d3e9",true)
+	error_label=words(panel,"",190,538,915,40,19,RED,true)
+	button(panel,"返回",190,589,172,59,net_ui.menu if online_edit else home)
+	button(panel,"儲存並返回連線" if online_edit else "裝備上場",812,585,276,65,submit,GOLD,24)
+	choose(career.skill)
+
+func choose(i):
+	selected=i
+	for j in 3:
+		style_button(menu_cards[j],GOLD if i==j else "263c61")
+	guide.text=Career.HINTS[i]+"    /    冷卻 %d 秒"%(16-2*career.mastery[i])
+
+func submit():
+	if not number_field.text.is_valid_int() or not career.enroll(name_field.text,number_field.text.to_int(),role_field.selected,look_field.selected,selected):
+		error_label.text="請填寫暱稱與 1–99 的整數背號，11、35 號已由隊友使用。"
+		return
+	if not test_mode:
+		career.store_data()
+	rebuild()
+	if online_edit:
+		net_ui.menu()
+		return
+	start()
+	if not career.saved:
+		game.msg("儲存失敗，本次僅保留在記憶體",3)
+
+func help():
+	overlay("help")
+	plate(panel,242,67,796,585,INK,18)
+	words(panel,"半場規則",280,93,700,58,34,GOLD,true)
+	var rows=[
+		"每場 2 分鐘，先拿 11 分勝出。平手時下一球決勝。",
+		"青綠圈為空檔，橘圈為輕微干擾，紅圈為嚴重干擾。",
+		"移動    WASD  /  方向鍵  /  左側搖桿",
+		"J    傳球或要球。防守按住盯防，出手後按住卡位。",
+		"K   持球突破可反向換手，無球切入，防守時抄截。",
+		"L    輕點假投，按住跳投。防守蓋火鍋，落球時跳搶籃板。",
+		"I     持球用招牌技，防守加速回追。P 單機暫停／連線離場。"]
+	for i in rows.size():
+		words(panel,rows[i],282,157+53*i,730,49,20,CYAN if i==2 else "ffffff",true)
+	button(panel,"返回主場",478,554,324,63,home,GOLD,23)
+	button(panel,"授權資訊",819,566,159,43,licenses,"253656",16)
+
+func licenses():
+	overlay("credits")
+	plate(panel,162,44,956,632,INK,18)
+	words(panel,"Godot Engine   /   授權資訊",204,70,800,57,28,GOLD,true)
+	var license_info=TextEdit.new()
+	license_info.editable=false
+	license_info.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
+	license_info.add_theme_font_size_override("font_size",16)
+	license_info.text=Engine.get_license_text()+"\n"
+	var dict=Engine.get_license_info()
+	for k in dict:
+		license_info.text+="\n"+k+"\n"+dict[k]+"\n"
+	place(panel,license_info,198,140,876,420)
+	button(panel,"返回",480,586,320,60,help,GOLD)
+
+func pause_game():
+	if mode!="play":
+		return
+	if game.online:
+		net_ui.confirm_exit()
+		return
+	game.charge=-1
+	game.guarding=false
+	game.catch_press=false
+	overlay("pause")
+	plate(panel,378,164,524,390,INK,18)
+	words(panel,"練習暫停" if practice else "比賽暫停",385,192,510,59,33,GOLD)
+	words(panel,"練習不影響生涯紀錄" if practice else "返回主場會放棄這場比賽的進度",390,253,500,45,19)
+	button(panel,"繼續練習" if practice else "繼續比賽",435,325,410,67,resume,GOLD,24)
+	button(panel,"切換練習項目" if practice else "放棄本場並返回主場",435,417,410,62,drill_menu if practice else abandon)
+
+func resume():
+	clear_panel()
+	mode="play"
+	screen.visible=true
+
+func abandon():
+	game=Game.new(career)
+	arena.sync(game,1)
+	home()
+
+func finish():
+	if mode!="play":
+		return
+	var won=game.scores[0]>game.scores[1]
+	career.reward(won,game.used)
+	if not test_mode:
+		career.store_data()
+	overlay("final")
+	plate(panel,300,66,680,588,INK,18,"687e9d",2)
+	words(panel,"海風勝利！" if won else "赤焰勝利",311,92,658,60,34,GOLD)
+	words(panel,"海風    %d    –    %d    赤焰"%game.scores,320,157,640,85,41)
+	var s=game.stats
+	words(panel,"海風數據     投籃 %d / %d     籃板 %d     抄截 %d     火鍋 %d"%[s.hits,s.shots,s.boards,s.steals,s.blocks],315,264,650,55,20,CYAN)
+	words(panel,Career.SKILLS[career.skill]+"  Lv."+str(career.mastery[career.skill]+1)+"     /     生涯 %d 場   %d 勝"%[career.games,career.wins],319,330,642,55,22)
+	var hint="可以再拜一位師父了！" if career.learned.size()<3 else "已集滿三招，可到球員頁換招。"
+	words(panel,hint if career.saved else "本次存檔失敗，進度僅保留至關閉遊戲。",319,402,642,48,20,GOLD)
+	button(panel,"主場",341,524,130,64,abandon)
+	button(panel,"拜師換招",485,524,178,64,locker)
+	button(panel,"再戰一場",679,524,257,64,start,GOLD,23)
+
+func update_hud():
+	var local=game.active
+	var own_side=0 if local<3 else 1
+	var who=game.actors[local]
+	var ability_cd=who.cd if game.online else game.cooldown
+	var secs=ceili(game.clock)
+	badges.home.text=str(game.scores[0])
+	badges.away.text=str(game.scores[1])
+	badges.time.text="OT" if game.overtime else "%02d:%02d"%[floori(secs/60.0),secs%60]
+	badges.clock.text=str(ceili(game.possession))
+	badges.identity.text=("%s #%d  "%[("海風" if local<3 else "赤焰"),who.number])+("進攻" if game.team==own_side else "防守")
+	badges.identity.add_theme_color_override("font_color",Color(CYAN if local<3 else RED))
+	badges.flash.text=game.notice if game.ttl>0 else ""
+	contest_bg.visible=arena.pressure_root.visible
+	if contest_bg.visible:
+		var grade=Contest.band(arena.live_coverage)
+		badges.pressure.text=("出手" if game.team==own_side else "防守")+"・"+Contest.DESCRIPTIONS[grade]
+		badges.pressure.add_theme_color_override("font_color",Color(Contest.COLORS[grade]))
+	var off=game.team==own_side
+	var own = game.owner==local
+	var board = game.phase==Game.Phase.BOARD
+	var shot=game.phase==Game.Phase.SHOT
+	var coming=game.phase==Game.Phase.PASS and game.receiver==local
+	var d = who.pos.distance_to(Game.RIM)
+	var attack_shot = "投籃" if d>=2.40 else ("灌籃" if career.role>=3 and d<1.82 else "上籃")
+	buttons["pass"].text="J\n"+("卡位" if board or shot else (("傳球" if own else "要球") if off else "盯防"))
+	buttons.dash.text="K\n"+(("%.1f"%who.rest) if who.rest>0 else (("突破" if own else "切入") if off else "抄截"))
+	buttons.shot.text="L\n"+("籃板" if board else ((attack_shot if own else "接球即投") if off else "火鍋"))
+	buttons.shot.disabled=not board and off and (shot or (not own and not coming))
+	buttons["pass"].disabled=game.drill>=0 and off and not (board or shot)
+	buttons.dash.disabled=board or shot or game.phase==Game.Phase.PASS
+	if coming: buttons.shot.text="L\n接球即投"
+	buttons.skill.text="I\n"+((Career.SKILLS[career.skill] if ability_cd<=0 else "%d 秒"%ceili(ability_cd)) if off else "加速")
+	buttons.skill.disabled=game.phase!=Game.Phase.LIVE or (off and (not own or ability_cd>0)) or (not off and who.rest>0)
+	if board:
+		badges.hint.text="按住 J 卡位，球落向白圈時按 L 搶板"
+	elif game.phase==Game.Phase.RESET:
+		badges.hint.text="我方發球" if game.next_team==own_side else "換邊防守"
+	elif not off:
+		badges.hint.text="按住 J 盯防，抓準出手時機按 L 蓋火鍋"
+	elif not own:
+		badges.hint.text="按 J 示意要球，接球前按住 L 直接投籃" if game.online else "跑位按 J 要球，接球前按住 L 可直接投籃"
+	else:
+		badges.hint.text="輕點 L 假投，按住跳投，方向加 J 傳球"
+
+	if practice: drill_hud()
+
+func movement():
+	var v=Vector2.ZERO
+	if Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): v.x-=1
+	if Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): v.x+=1
+	if Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): v.y-=1
+	if Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): v.y+=1
+	return (v+stick).limit_length(1)
+
+func _physics_process(dt):
+	if net_ui and net_ui.update(dt): return
+	if mode=="play":
+		if practice:
+			if speed_mode==2: return
+			skip_tick=not skip_tick
+			if speed_mode==1 and skip_tick: return
+			update_rep(dt)
+			return
+		game.step(dt,movement())
+		arena.sync(game,dt)
+		update_hud()
+		if game.phase==Game.Phase.FINAL:
+			finish()
+	elif mode=="home":
+		game.age+=dt
+		arena.sync(game,dt)
+
+func _exit_tree():
+	if net_ui and not OS.has_feature("web"): net_ui.cleanup()
+
+func _notification(what):
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and mode=="play":
+		if game.online:
+			net_ui.neutral()
+			clear_panel()
+		else: pause_game()
+
+func command(k,down):
+	if game.online:
+		if not net_ui.room: return
+		net_ui.room.press(k,down,movement())
+	else:
+		game.aim=movement()
+		game.action(k,down)
+
+func pointer(index,pos,down,moving):
+	if index==joy_id:
+		stick=((pos-JOY)/58.0).limit_length(1.0) if down else Vector2.ZERO
+		if not down: joy_id=-99
+	elif not down:
+		if fingers.has(index):
+			buttons[fingers[index]].scale=Vector2.ONE
+			command(fingers[index],false)
+			fingers.erase(index)
+	elif not moving and (not practice or practice.active):
+		if pos.distance_to(JOY)<=112 and joy_id==-99:
+			joy_id=index
+			stick=((pos-JOY)/58.0).limit_length()
+		else:
+			for k in buttons:
+				if not buttons[k].disabled and buttons[k].get_global_rect().has_point(pos):
+					fingers[index]=k
+					buttons[k].pivot_offset=buttons[k].size*0.5
+					buttons[k].scale=Vector2.ONE*0.91
+					command(k,true)
+					break
+	knob.position=JOY-Vector2(35,35)+stick*50
+
+func _input(e):
+	if e is InputEventKey and not e.echo:
+		var key=e.physical_keycode if e.physical_keycode!=0 else e.keycode
+		if e.pressed and key in [KEY_P,KEY_ESCAPE] and mode=="leaving":
+			net_ui.back_to_match()
+			return
+		if e.pressed and key in [KEY_P,KEY_ESCAPE] and mode in ["play","pause"]:
+			if mode=="pause": resume()
+			else: pause_game()
+			return
+		if mode=="play" and practice and e.pressed and key in [KEY_T,KEY_F]:
+			if key==KEY_T: toggle_speed()
+			else: advance_one()
+			return
+		if mode=="play" and practice and key==KEY_R and e.pressed:
+			retry()
+			return
+		if mode=="play" and key in KEYS and (not practice or practice.active or not e.pressed):
+			command(KEYS[key],e.pressed)
+			var key_button = buttons[KEYS[key]]
+			key_button.pivot_offset = key_button.size*0.5
+			key_button.scale=Vector2.ONE*(0.91 if e.pressed else 1.0)
+			get_viewport().set_input_as_handled()
+	if mode!="play" or e.device==InputEvent.DEVICE_ID_EMULATION:
+		return
+	if e is InputEventScreenTouch:
+		pointer(e.index,e.position,e.pressed,false)
+	elif e is InputEventScreenDrag:
+		pointer(e.index,e.position,true,true)
+	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+		pointer(-1,e.position,e.pressed,false)
+	elif e is InputEventMouseMotion and joy_id==-1:
+		pointer(-1,e.position,true,true)
+

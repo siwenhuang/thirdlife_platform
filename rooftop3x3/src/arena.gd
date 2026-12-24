@@ -1,0 +1,436 @@
+extends Node3D
+# Low-poly rooftop built from reusable materials and primitives.
+const NAVY = "131d36"
+const CHALK = "fff1ce"
+const GOLD = "ffca39"
+const SKY = preload("res://assets/taipei.jpg")
+var materials = {}
+var avatars = []
+var tags=[]
+var custom=[]
+var sphere
+var shadow
+var indicator
+var board_marker
+var ball_holder
+var hero_tag
+var net
+var cam
+var target_ring
+const Contest = preload("res://src/contest.gd")
+var pressure_root
+var rim_mat
+var zone_mat
+var block_glint
+var live_coverage=0.0
+var marked=-1
+var zone_enabled=true
+var lane_tag
+var handler_tag
+
+func mat(hex, glow=false):
+	var key = hex+str(glow)
+	if not materials.has(key):
+		var m = StandardMaterial3D.new()
+		m.albedo_color = Color(hex)
+		m.roughness = 0.89
+		if glow:
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		materials[key] = m
+	return materials[key]
+
+func group(parent, at):
+	var obj = Node3D.new()
+	parent.add_child(obj)
+	obj.position = at
+	return obj
+
+func add_shape(parent, mesh, at, color, glow=false):
+	var obj = MeshInstance3D.new()
+	obj.mesh = mesh
+	obj.material_override = mat(color,glow)
+	parent.add_child(obj)
+	obj.position = at
+	return obj
+
+func box(parent, at, size, color, glow=false):
+	var mesh = BoxMesh.new()
+	mesh.size = size
+	return add_shape(parent,mesh,at,color,glow)
+
+func oval(parent, at, size, color, glow=false):
+	var mesh = SphereMesh.new()
+	mesh.radial_segments = 16
+	mesh.rings = 8
+	var obj = add_shape(parent,mesh,at,color,glow)
+	obj.scale = size
+	return obj
+
+func tube(parent, at, lower, upper, height, color):
+	var mesh = CylinderMesh.new()
+	mesh.bottom_radius = lower
+	mesh.top_radius = upper
+	mesh.height = height
+	mesh.radial_segments = 12
+	return add_shape(parent,mesh,at,color)
+
+func rod(parent,a,b,r,col,glow=false):
+	var segment = box(parent,(a+b)*0.5,Vector3(r,r,a.distance_to(b)+0.007),col,glow)
+	var v = (a-b).normalized()
+	segment.basis = Basis.looking_at(v,Vector3.RIGHT if absf(v.y)>0.98 else Vector3.UP)
+	return segment
+
+func ring(parent, at, r, width, col, half=false):
+	var pivot = group(parent,at)
+	var count = 56 if half else 36
+	var step = (PI if half else TAU)/count
+	for j in count:
+		var a = step*j
+		rod(pivot,Vector3(cos(a)*r,0,sin(a)*r),Vector3(cos(a+step)*r,0,sin(a+step)*r),width,col,true)
+	return pivot
+
+func text3(parent,at,words,px,color,face=false):
+	var tag = Label3D.new()
+	tag.text = words
+	if OS.has_feature("web") and ResourceLoader.exists("res://assets/court.ttf"): tag.font=load("res://assets/court.ttf")
+	tag.font_size = 64
+	tag.pixel_size = px/64.0
+	tag.position = at
+	tag.modulate = Color(color)
+	tag.outline_size = 7
+	tag.outline_modulate = Color(NAVY)
+	if face:
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.no_depth_test = true
+		tag.render_priority = 3
+	parent.add_child(tag)
+	return tag
+
+func build(career,roster=[]):
+	custom=roster
+	name = "RooftopCourt"
+	var sky_layer = CanvasLayer.new()
+	sky_layer.layer = -3
+	add_child(sky_layer)
+	var bg = TextureRect.new()
+	bg.texture = SKY
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.size = Vector2(1280,283)
+	sky_layer.add_child(bg)
+	var world = WorldEnvironment.new()
+	world.environment = Environment.new()
+	world.environment.background_mode = Environment.BG_CANVAS
+	world.environment.background_canvas_max_layer = -2
+	world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	world.environment.ambient_light_color = Color("fff2e6")
+	world.environment.ambient_light_energy = 0.62
+	add_child(world)
+	var sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-51,-39,0)
+	sun.light_color = Color("ffe0bd")
+	sun.light_energy = 1.14
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 43
+	sun.shadow_opacity = 0.52
+	add_child(sun)
+	cam = Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.keep_aspect = Camera3D.KEEP_WIDTH
+	cam.size = 22.5
+	cam.position = Vector3(0,15,23.73)
+	cam.rotation_degrees.x = -36
+	cam.current = true
+	add_child(cam)
+	build_floor()
+	build_hoop()
+	for i in 6:
+		avatars.append(player(i,career))
+		if not custom.is_empty():
+			tags.append(text3(self,Vector3.ZERO,"",0.28,"ffffff",true))
+	indicator = ring(self,Vector3.ZERO,0.74,0.064,GOLD)
+	board_marker = ring(self,Vector3.ZERO,0.47,0.05,CHALK)
+	target_ring = ring(self,Vector3.ZERO,0.61,0.04,"56ffff")
+	build_pressure()
+	hero_tag = text3(self,Vector3.ZERO,"",0.34,GOLD,true)
+	shadow = oval(self,Vector3.ZERO,Vector3(0.43,0.02,0.3),"81523d")
+	ball_holder = group(self,Vector3.ZERO)
+	sphere = oval(ball_holder,Vector3.ZERO,Vector3.ONE*0.406,"ff6615")
+	for i in 3:
+		var seam = TorusMesh.new()
+		seam.inner_radius = 0.192
+		seam.outer_radius = 0.211
+		seam.rings = 18
+		seam.ring_segments = 5
+		var stripe = add_shape(ball_holder,seam,Vector3.ZERO,"492330")
+		if i>0:
+			stripe.rotation[i-1] = PI/2
+			if i==2:
+				stripe.rotation.z = PI/2
+
+func build_pressure():
+	pressure_root=group(self,Vector3.ZERO)
+	var band=TorusMesh.new()
+	band.inner_radius=0.973
+	band.outer_radius=1.0
+	band.rings=84
+	band.ring_segments=6
+	var edge=add_shape(pressure_root,band,Vector3.ZERO,"ffffff",true)
+	edge.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rim_mat=edge.material_override.duplicate()
+	edge.material_override=rim_mat
+	var disc=CylinderMesh.new()
+	disc.top_radius=0.985
+	disc.bottom_radius=0.985
+	disc.height=0.005
+	disc.radial_segments=80
+	var floor_zone=add_shape(pressure_root,disc,Vector3.ZERO,"ffffff",true)
+	floor_zone.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	zone_mat=rim_mat.duplicate()
+	zone_mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	floor_zone.material_override=zone_mat
+	lane_tag=text3(self,Vector3.ZERO,"",0.30,"ffffff",true)
+	handler_tag=text3(self,Vector3.ZERO,"▼",0.39,"ffe181",true)
+	block_glint=ring(self,Vector3.ZERO,0.31,0.039,"fff391")
+	block_glint.rotation.x=PI*0.30
+
+func sync_pressure(g):
+	var flying=g.phase==g.Phase.SHOT
+	var live=g.phase==g.Phase.LIVE
+	var active=zone_enabled and (live or (flying and g.tick-g.release_tick<15))
+	marked=-1
+	pressure_root.visible=false
+	handler_tag.visible=zone_enabled and g.owner!=g.active and live and not g.online and g.wind<=0
+	handler_tag.position=avatars[g.owner].base.position+Vector3.UP*2.96
+	lane_tag.visible=zone_enabled and g.boxing_at(g.active)>=0 and not flying
+	if lane_tag.visible:
+		lane_tag.text="卡位"
+		lane_tag.position=avatars[g.active].base.position+Vector3(0.92,0.46,0.1)
+	block_glint.visible=g.block_by>=0 and g.phase==g.Phase.BOARD and g.elapsed<0.19
+	if block_glint.visible:
+		block_glint.position=g.origin
+		block_glint.scale=Vector3.ONE*(0.6+g.elapsed*6)
+	if not active: return
+	# With the ball, visualize the dominant defender. Defending, show my own reach.
+	marked=g.active if g.defending(g.active) else (g.released_mark if flying else Contest.primary(g,g.owner))
+	if marked<0: return
+	pressure_root.visible=true
+	var p=g.actors[marked]
+	var radius=Contest.radius(g,marked)
+	pressure_root.scale=Vector3(radius,1,radius)
+	pressure_root.position=Vector3(p.pos.x,0.069,p.pos.y)
+	live_coverage=Contest.pressure(g,g.owner,marked)
+	if flying: live_coverage=g.actors[marked].pressure_at_release if g.online else g.release_pressure
+	var color=Color(Contest.COLORS[Contest.band(live_coverage)])
+	rim_mat.albedo_color=color
+	color.a=0.074+0.15*live_coverage
+	zone_mat.albedo_color=color
+
+func build_floor():
+	box(self,Vector3(0,-0.15,7),Vector3(26,0.23,16),"22757b",true)
+	box(self,Vector3(0,0.025,-0.84),Vector3(24,0.19,0.13),NAVY)
+	box(self,Vector3(0,0.134,-0.84),Vector3(24,0.03,0.14),"ffa04b",true)
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 73
+	var colors = ["e99e5c","f0b16d","eea765","e89c57","edac66"]
+	for j in 40:
+		var x = -7.5
+		while x<7.49:
+			var w = minf(7.5-x,rng.randf_range(1.3,4.2))
+			box(self,Vector3(x+w*0.5,-0.022,(j+0.5)*0.275),Vector3(maxf(w-0.008,0.002),0.04,0.268),colors[rng.randi_range(0,4)],true)
+			x+=w
+	box(self,Vector3(0,0.002,2.87),Vector3(4.9,0.012,5.74),"d75c46",true)
+	for side in [-1,1]:
+		for data in [[7.5,11.0],[2.45,5.74],[6.55,1.45]]:
+			box(self,Vector3(side*data[0],0.017,data[1]*0.5),Vector3(0.072,0.015,data[1]),CHALK,true)
+		for z in [1.6,2.46,3.55,4.45]:
+			box(self,Vector3(2.6*side,0.017,z),Vector3(0.31,0.016,0.065),CHALK,true)
+		for j in 10:
+			box(self,Vector3(8.0*side,0,j*1.0+0.56),Vector3(0.5,0.015,0.24),"ffc575",true).rotation.y = -side*0.48
+		for x in [8.9,10.15]:
+			box(self,Vector3(side*x,0.23,0.44),Vector3(0.13,0.46,0.3),NAVY)
+		box(self,Vector3(side*9.53,0.5,0.44),Vector3(2.05,0.14,0.61),"ab583a")
+		for k in 2:
+			tube(self,Vector3(side*(9.7+k*0.22),0.76,0.46),0.07,0.065,0.37,"daf8ff")
+	for z in [0,11,5.74]:
+		box(self,Vector3(0,0.018,z),Vector3(4.9 if z==5.74 else 15.07,0.016,0.07),CHALK,true)
+	ring(self,Vector3(0,0.022,1.45),6.55,0.065,CHALK,true)
+	ring(self,Vector3(0,0.022,1.45),1.25,0.055,CHALK,true)
+	ring(self,Vector3(0,0.022,5.74),1.79,0.06,CHALK)
+	ring(self,Vector3(0,0.022,11),1.75,0.06,CHALK,true).rotation.y=PI
+	var logo = text3(self,Vector3(0,0.035,10.32),"ROOFTOP   /   3×3",0.49,"ffe4a9")
+	logo.rotation.x=-PI/2
+
+func build_hoop():
+	box(self,Vector3(0,1.42,-0.38),Vector3(0.26,2.9,0.26),NAVY)
+	box(self,Vector3(0,0.88,-0.38),Vector3(0.62,1.74,0.58),"224672")
+	rod(self,Vector3(0,2.14,-0.38),Vector3(0,3.38,0.94),0.22,NAVY)
+	box(self,Vector3(0,3.51,0.91),Vector3(2.32,1.38,0.13),NAVY)
+	box(self,Vector3(0,3.51,0.99),Vector3(2.2,1.26,0.05),"b2d2df",true)
+	for z in [1.03]:
+		for w in [1.05,0.43]:
+			var h = 0.56 if w>1 else 0.31
+			var y = 3.51 if w>1 else 3.36
+			for s in [-1,1]:
+				box(self,Vector3(s*w,y,z),Vector3(0.05,2*h,0.025),"ffffff",true)
+				box(self,Vector3(0,y+s*h,z),Vector3(2*w,0.046,0.025),"ffffff",true)
+	box(self,Vector3(0,3.04,1.11),Vector3(0.31,0.115,0.16),"c62c1a")
+	ring(self,Vector3(0,3.05,1.45),0.347,0.057,"ff4922")
+	net=group(self,Vector3(0,3.03,1.45))
+	for i in 12:
+		var a = TAU*i/12
+		for s in [-1,1]:
+			rod(net,Vector3(cos(a)*0.33,0,sin(a)*0.33),Vector3(cos(a+s*0.85)*0.205,-0.51,sin(a+s*0.85)*0.205),0.016,"fff9ed",true)
+	ring(net,Vector3(0,-0.51,0),0.213,0.016,CHALK)
+
+func player(i,career):
+	var root = group(self,Vector3.ZERO)
+	var torso = group(root,Vector3.ZERO)
+	var jersey = "1374dc" if i<3 else "ef3b48"
+	var shorts = "133365" if i<3 else "791d38"
+	var trim = "61ffff" if i<3 else "ffbb57"
+	var skin = ["ffc596","f5ae82","ba6942","f5b383","ef9969","ba6742"][i]
+	var hair = ["182039","6f3621","a6abbf","563779"][custom[i].hair if not custom.is_empty() else career.hair] if (i==0 or not custom.is_empty()) else ["","623223","171827","3d2732","453567","251923"][i]
+	tube(torso,Vector3(0,1.0,0),0.31,0.365,0.64,jersey)
+	tube(torso,Vector3(0,0.725,0),0.34,0.34,0.072,trim)
+	tube(torso,Vector3(0,1.31,0),0.266,0.26,0.07,CHALK)
+	var arms = []
+	var legs = []
+	for s in [-1,1]:
+		var leg = group(torso,Vector3(s*0.183,0.73,0))
+		legs.append(leg)
+		tube(leg,Vector3(0,-0.16,0),0.18,0.16,0.33,shorts)
+		tube(leg,Vector3(0,-0.32,0),0.181,0.181,0.044,trim)
+		tube(leg,Vector3(0,-0.44,0),0.10,0.121,0.25,skin)
+		tube(leg,Vector3(0,-0.555,0),0.109,0.115,0.13,CHALK)
+		oval(leg,Vector3(0,-0.63,0.05),Vector3(0.285,0.23,0.44),"f9f7ed")
+		box(leg,Vector3(0,-0.69,0.07),Vector3(0.275,0.065,0.37),shorts)
+		box(leg,Vector3(0,-0.57,0.155),Vector3(0.24,0.066,0.065),jersey)
+		var arm = group(torso,Vector3(s*0.348,1.20,0))
+		arms.append(arm)
+		oval(arm,Vector3(0,-0.225,0),Vector3(0.23,0.64,0.23),skin)
+		tube(arm,Vector3(0,-0.396,0),0.111,0.111,0.09,CHALK)
+		oval(arm,Vector3(0,-0.528,0),Vector3.ONE*0.252,skin)
+		var tag = text3(torso,Vector3(0,1.006,s*0.354),str(custom[i].number if not custom.is_empty() else [career.number,11,35,4,23,15][i]),0.29,"ffffff")
+		if s<0:
+			tag.rotation.y=PI
+	var head = group(torso,Vector3(0,1.715,0))
+	oval(head,Vector3.ZERO,Vector3(0.91,0.885,0.844),skin)
+	oval(head,Vector3(0,0.195,-0.052),Vector3(1.0,0.79,0.914),hair)
+	oval(head,Vector3(0,-0.014,-0.17),Vector3(0.92,0.696,0.655),hair)
+	for s in [-1,1]:
+		oval(head,Vector3(0.438*s,-0.013,0.02),Vector3(0.164,0.224,0.14),skin)
+		oval(head,Vector3(0.169*s,-0.015,0.397),Vector3(0.143,0.194,0.059),"fff9eb")
+		oval(head,Vector3(0.153*s,-0.009,0.426),Vector3(0.086,0.162,0.035),NAVY)
+		box(head,Vector3(0.17*s,0.098,0.414),Vector3(0.175,0.04,0.044),NAVY).rotation.z=s*0.19
+	box(head,Vector3(0,-0.203,0.373),Vector3(0.119,0.023,0.02),"9b4937")
+	for k in 7:
+		var a = k*TAU/7.0
+		var tuft=tube(head,Vector3(cos(a)*0.295,0.438,sin(a)*0.227),0.158,0.014,0.31 if i%3!=2 else 0.14,hair)
+		tuft.rotation.z=-cos(a)*0.58
+		tuft.rotation.x=sin(a)*0.58
+	var short_hair=(i==0 or i==4) if custom.is_empty() else custom[i].hair==0
+	if short_hair:
+		tube(head,Vector3(0,0.207,-0.025),0.505,0.505,0.118,CHALK if i==0 else "ffb337")
+	var role=custom[i].role if not custom.is_empty() else (career.role if i==0 else (4 if i%3==2 else 1))
+	var size = [0.94,0.985,1.0,1.05,1.09][role]
+	torso.scale=Vector3.ONE*size
+	return {"base":root,"body":torso,"arms":arms,"legs":legs}
+
+func sync(game,dt):
+	var t = game.age
+	for i in 6:
+		var a = avatars[i]
+		var p = game.actors[i]
+		a.base.visible=p.enabled
+		if not p.enabled: continue
+		var loc = p.pos
+		var running = minf(1.0,p.velocity.length()/3.0)
+		var jump = sin(PI*p.jump/0.64)
+		var owns = game.owner==i
+		var finishing=owns and game.phase==game.Phase.SHOT
+		var attack = (i<3)==(game.team==0)
+		var target_pos = game.RIM if attack else game.actors[game.owner].pos
+		if finishing and game.shot_kind!=Contest.Kind.JUMPER:
+			var glide=0.92 if game.dunk else 0.43
+			var approach=game.release_pos.direction_to(game.RIM)
+			var travel=maxf(0,game.release_pos.distance_to(game.RIM)-0.44)
+			loc=game.release_pos+approach*travel*glide*clampf((game.tick-game.release_tick)/18.0,0,1)
+		var dir = target_pos - p.pos
+		if p.velocity.length()>1.5 and not owns:
+			dir = p.velocity
+		if game.boxing_at(i)>=0:
+			dir=game.landing-p.pos
+		var angle = atan2(dir.x,dir.y)
+		a.base.rotation.y = lerp_angle(a.base.rotation.y,angle,minf(1,dt*14))
+		a.base.position = Vector3(loc.x,0,loc.y)
+		var swing = sin(p.stride)*running
+		a.body.position.y = jump*0.92 + absf(swing)*0.085 + sin(t*3+i)*0.018
+		a.body.rotation.x = 0.12*running + (0.18 if p.dash>0 else 0.0)
+		a.body.rotation.z=-p.lean*game.hand_side*1.12
+		if owns and game.wind>0:
+			a.body.position.y+=clampf((0.18-game.wind)/0.18,0,1)*0.7
+		if finishing and game.dunk:
+			a.body.position.y=maxf(a.body.position.y,0.76+0.48*sin(PI*game.elapsed/0.33))
+		if p.jump>0 and game.tick-p.block_tick<38:
+			var hand_age=game.tick-p.block_tick
+			a.body.position.y=1.13*sin(PI*pow(clampf(hand_age/38.0,0,1),0.65))
+		if p.freeze>0 and p.jump<=0:
+			a.body.rotation.x=-0.18
+		if owns and game.stop_window>0:
+			a.body.rotation.x-=game.stop_window*0.85
+		if game.guarding_at(i):
+			a.body.position.y-=0.075
+			a.body.rotation.x+=0.12
+		for j in 2:
+			var side = 2*j-1
+			a.legs[j].rotation.x = side*swing*0.57+jump*0.36
+			if finishing and game.shot_kind!=Contest.Kind.JUMPER:
+				a.legs[j].rotation.x = jump*(0.86 if j==0 else -0.83)
+			a.arms[j].scale.y=1.0
+			a.arms[j].rotation.z = side*(0.24 if attack else (1.37 if game.guarding_at(i) else 1.0))
+			a.arms[j].rotation.x = -side*swing*0.43
+			if p.jump>0 and game.tick-p.block_tick<38:
+				a.arms[j].rotation.x=Contest.arm_angle(game,i)
+				if Contest.hand_up(game,i): a.arms[j].scale.y=1.17
+				a.arms[j].rotation.z=-side*0.18
+			elif finishing and game.shot_kind!=Contest.Kind.JUMPER:
+				a.arms[j].rotation.z=side*0.23
+				a.arms[j].rotation.x=(-3.0+game.elapsed*2.72) if j==0 or game.dunk else -0.97
+			elif game.boxing_at(i)>=0:
+				a.arms[j].rotation.x=0.47
+				a.arms[j].rotation.z=side*1.24
+			elif p.jump>0 or (owns and (game.charge>=0 or game.wind>0 or game.fake_time>0)):
+				a.arms[j].rotation.x = -2.84
+				a.arms[j].rotation.z = -side*0.23
+			elif p.hand>0:
+				a.arms[j].rotation.x=-1.55
+			elif owns and j==(0 if not game.human(i) or game.hand_side>0 else 1):
+				a.arms[j].rotation.x=-0.55-absf(sin(t*7.5))*0.76
+	var pos = avatars[game.active].base.position
+	indicator.position = pos+Vector3.UP*0.083
+	hero_tag.position = pos+Vector3.UP*(avatars[game.active].body.position.y+2.78)
+	hero_tag.visible=not (game.drill==2 or game.actors[game.active].jump>0 or (game.owner==game.active and game.charge>=0))
+	hero_tag.text = game.profile.nick
+	if game.online:
+		hero_tag.text="我  #"+str(game.actors[game.active].number)
+		for j in 6:
+			var tag=tags[j]
+			tag.visible=j!=game.active
+			tag.position=avatars[j].base.position+Vector3.UP*(avatars[j].body.position.y+2.65)
+			var mine=(j<3)==(game.active<3)
+			var call=mine and game.actors[j].called>0 and game.owner!=j
+			var holder=game.owner==j and game.phase==game.Phase.LIVE
+			tag.text=("要球！  " if call else ("▼ " if holder else ""))+custom[j].nick+" #"+str(custom[j].number)
+			tag.modulate=Color("ffda4f" if call or holder else ("71fff5" if j<3 else "ffa393"))
+	ball_holder.position = game.ball_position()
+	ball_holder.rotation.z=t*6
+	shadow.position = Vector3(ball_holder.position.x,0.061,ball_holder.position.z)
+	shadow.scale = Vector3(0.42,0.018,0.32)*(1.0-minf(0.52,ball_holder.position.y*0.10))
+	board_marker.visible = game.phase==game.Phase.BOARD
+	board_marker.position = Vector3(game.landing.x,0.067,game.landing.y)
+	sync_pressure(game)
+	target_ring.visible = game.drill<0 and game.owner==game.active and game.phase==game.Phase.LIVE and game.charge<0
+	if target_ring.visible:
+		target_ring.position = avatars[game.target()].base.position + Vector3.UP*0.069
+	net.scale.y = 1.0+0.38*sin(minf(1.0,game.elapsed*2.6)*PI) if game.last_shot_hit else 1.0
+

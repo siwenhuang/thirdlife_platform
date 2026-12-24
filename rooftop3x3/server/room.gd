@@ -22,7 +22,7 @@ func broadcast(data,_fast=false):
 	for link in links.values(): link.write(packet)
 
 func roster():
-	broadcast(["room",epoch,members,note,deadlines.keys()])
+	broadcast(["room",epoch,members,note,deadlines.keys(),state])
 	dirty=false
 
 func admit(link,card):

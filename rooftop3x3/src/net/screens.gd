@@ -3,6 +3,7 @@ const Internet=preload("res://src/net/internet.gd")
 var public_mode=OS.has_feature("web")
 var invited=""
 var copied
+var latency_label
 const Session=preload("res://src/net/session.gd")
 const Check=preload("res://src/net/check.gd")
 const Career=preload("res://src/career.gd")
@@ -153,7 +154,7 @@ func lobby():
 	var ip=ips[ip_index] if room.hosting and not ips.is_empty() else room.address
 	if room is Internet:
 		m.button(p,"複製邀請連結",440,75,270,45,share,"25446c",19)
-		m.words(p,str(room.rtt)+" ms",718,75,130,45,17,m.CYAN)
+		latency_label=m.words(p,"測量中",718,75,130,45,17,m.CYAN)
 	elif room.hosting and ips.size()>1:
 		m.button(p,"房主 IP   "+ip+"    ›",442,75,397,45,cycle_ip,"20375a",19)
 	else:
@@ -282,6 +283,9 @@ func update(dt):
 		"closed": menu(room.problem)
 		"lobby":
 			if m.mode!="net_lobby" or revision!=room.revision: lobby()
+			if room is Internet and room.rtt>0:
+				latency_label.text=str(room.rtt)+" ms"
+				latency_label.add_theme_color_override("font_color",Color(m.CYAN if room.rtt<150 else m.GOLD))
 		"loading","countdown":
 			if m.game!=room.game:
 				m.clear_panel()

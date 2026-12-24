@@ -69,7 +69,7 @@ jobs:
           docker build -t "$IMAGE" bundle
           docker push "$IMAGE"
           gcloud run deploy "$SERVICE" --image "$IMAGE" --project "$PROJECT" --region "$REGION" \
-            --allow-unauthenticated --port=8080 --cpu=1 --memory=1Gi --min-instances=0 \
+            --service-account "mkt-run@${PROJECT}.iam.gserviceaccount.com" --allow-unauthenticated --port=8080 --cpu=1 --memory=1Gi --min-instances=0 \
             --max-instances=1 --concurrency=100 --timeout=3600 --no-use-http2 --quiet
           URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format='value(status.url)')
           echo "trial=$URL" >> "$GITHUB_OUTPUT"
@@ -119,3 +119,4 @@ jobs:
             console.log("PASS: same room and seat after Chrome reload");
           }finally{await browser.close()}
           JS
+

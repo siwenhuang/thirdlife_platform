@@ -13,7 +13,6 @@ var heard=0
 var rtt=0
 var blocked=false
 var predict=Vector2.ZERO
-var live=false
 
 static func storage():
 	if not OS.has_feature("web"): return null
@@ -110,7 +109,8 @@ func receive_text(text):
 			hosting=local_id==1
 			outage=0
 			tries=0
-			state="lobby"
+			# The roster may arrive in the next browser frame.
+			state="connecting"
 			blocked=false
 		"room":
 			if not valid_members(data[2]): return

@@ -230,3 +230,31 @@
  #vPrompt{max-width:97vw;white-space:normal}
 }
 @media(max-height:530px){#spark{top:38%}}
+
+#discipline{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+#testSkill,#tryBack{background:#71f6d1;color:#05233c;border-color:#cfffee}
+#club .track{--accent:#71f6d1;--tint:#084451;border-top:1px solid #ffffff26;padding:14px 0 11px}
+#club .batterTree{--accent:#ffdf6b;--tint:#443827}
+#club .track strong{font-size:17px;overflow-wrap:anywhere}
+#club .track .between small{color:var(--accent);white-space:nowrap}
+#club .branch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:11px 0}
+#club .branch button{display:block;text-align:left;white-space:normal;padding:11px 12px;height:auto;font-size:13px;color:#d2e6ff;background:#0b2950;border:1px solid #6180a1;border-radius:12px;line-height:1.5}
+#club .branch button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+#club .branch b{color:var(--accent);font-size:17px;margin-right:4px}
+#club .branch small{display:block;font-size:12px;color:#afc3e3;margin-top:4px}
+#club .branch .rare{color:var(--gold)}
+#club .nodes{display:flex;margin:8px 0;color:#a1bad9;font-size:12px}
+#club .nodes span{display:flex;align-items:center;white-space:nowrap}
+#club .nodes span+span{flex:1}
+#club .nodes span+span:before{content:"";flex:1;height:2px;margin:0 6px;background:currentColor;opacity:.55}
+#club .nodes .done{color:var(--accent)}
+@media(max-width:460px){
+ #club #discipline button{padding:0;font-size:13px}
+ #club .track strong{font-size:14px}
+ #club .branch button{padding:8px;font-size:12px}
+ #club .branch b{font-size:15px;display:block}
+ #club .nodes{font-size:11px}
+ #club .nodes span+span:before{margin:0 3px}
+ #tryBack{padding:0 8px}
+ #hud:has(#tryBack:not([hidden])) #help{display:none}
+}

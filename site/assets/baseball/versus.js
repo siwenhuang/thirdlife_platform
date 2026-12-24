@@ -185,10 +185,10 @@ const Versus=(()=>{
   const cls=battle?'melee':pitching()&&!d.ball?'throwing':'batting';
   if(root.className!==cls)root.className=cls;
   if(battle){p=null;melee();fightHUD(error);return true}
-  if(d.ball&&!d.play&&!p)p={...d.ball,start:d.ball.start-skew,id};
+  if(d.ball&&!d.play&&!p)p={...d.ball,person:players[d.pitcher],start:d.ball.start-skew,id};
   if(d.play&&!seen){
    seen=true;p=null;fx=d.play.at-skew;
-   result={...d.play,x:d.ball.x,y:d.ball.y,pts:d.play.points,kind:d.ball.kind};
+   result={...d.play,person:players[d.batter],x:d.ball.x,y:d.ball.y,pts:d.play.points,kind:d.ball.kind};
    if(d.play.err!==null&&!shot)swung=fx-100
   }
   fieldHUD(error);return false

@@ -1,4 +1,4 @@
-import {grade,rank,pitchStats,grow,type Gear} from "./games/ball-skills.ts";
+import {grade,rank,pitchStats,batBoost,grow,type Gear} from "./games/ball-skills.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newDb } from "pg-mem";
@@ -202,7 +202,8 @@ test("打者三招分別改變碰球、時機和長打，沒有發動時維持�
 test("真人房：禁止異常技能，套用投手自己的必殺球及打者自己的技能",async()=>{
  const {play,at}=await setup(true);
  const gear=loadout();
- for(const change of [{px:[1]},{px:Array(9).fill(25)},{signature:3},{title:"<b>"},{bat:5},{focus:-1}]){
+ for(const change of [{px:[1]},{px:Array(9).fill(25)},{signature:3},{paths:[1]},{paths:[2,3]},{paths:[1.5,1]},
+   {stars:[1]},{stars:Array(12).fill(1)},{stars:Array(12).fill(-1)},{title:"<b>"},{bat:5},{focus:-1}]){
   await assert.rejects(play(2,"join",{card:rookie({...gear,...change})}),/技能|名稱/);
  }
  await play(2,"join",{card:rookie(loadout(1))});
@@ -235,4 +236,50 @@ test("五球賽：技能只扣一次，重送與重連不重置，再戰結算�
  const next=(await play(1,"again",{match:match.id})).players[0];
  assert.equal(next.previous.activated,true);assert.equal(next.previous.gear.bat,2);
  assert.equal(next.activated,undefined);
+});
+
+test("技能樹：分支加成只套用在必殺球與發動的打者技",()=>{
+ const g={...loadout(1),paths:[1,1],bx:[0,24,0]};
+ for(const [xp,bonus] of [[0,1],[8,2],[24,3]]){
+  g.px[7]=xp;
+  const fast=pitchStats(7,g),base=pitchStats(7,{...g,paths:undefined});
+  assert.equal(fast.speed,base.speed+bonus);
+  assert.equal(fast.pressure,xp===24?8:0);
+  const bend=pitchStats(7,{...g,paths:[2,1]});
+  assert.equal(bend.lateRead,xp===24);
+  assert.ok(bend.bend>base.bend);
+ }
+ assert.deepEqual(pitchStats(6,g),pitchStats(6));
+ const fast={kind:7,x:0,y:0,...pitchStats(7,g)};
+ const swing={x:0,y:0,strong:false,t:fast.ms+151};
+ assert.equal(grade([0,0,0],fast,swing).level,0);
+ assert.equal(grade([0,0,0],{...fast,pressure:0},swing).level,1);
+ assert.ok(grade([0,0,0],fast,swing,0,g).points>0);
+ assert.equal(batBoost(g).window,82);
+ const power=batBoost({...g,paths:[0,2]});
+ assert.equal(power.radius,.04);assert.equal(power.power,.045);
+});
+test("突破：滿級後每場每招至多一次，換裝與重複出手不會覆蓋其他進度",()=>{
+ const g={...loadout(),px:Array(9).fill(24),bx:[24,24,24]};
+ const first=grow(g,{thrown:[7,7,1,1],activated:true});
+ assert.deepEqual(first.stars,[0,1,0,0,0,0,0,1,0,1,0,0]);
+ const second=grow({...first,focus:6,bat:1},{gear:g,activated:false});
+ assert.deepEqual(second.stars,[0,1,0,0,0,0,0,2,0,1,0,0]);
+ assert.equal(first.stars[7],1);
+ const max=grow(grow(second,{gear:g,activated:true}),{gear:g,activated:true});
+ assert.equal(max.stars[7],3);assert.equal(max.stars[9],3);
+ assert.ok(pitchStats(7,max).speed>pitchStats(7,g).speed);
+ assert.ok(batBoost({...max,bat:0}).radius>batBoost(g).radius);
+ const fresh=grow({...g,px:Array(9).fill(23),bx:[22,0,0]},{thrown:[7],activated:true});
+ assert.deepEqual(fresh.stars,Array(12).fill(0));
+});
+test("真人房：伺服器以開賽配備決定突破與天賦，舊版球員可同場打擊",async()=>{
+ const {play}=await setup(true);
+ const gear={...loadout(),px:Array(9).fill(24),paths:[1,0],stars:[0,0,0,0,0,0,0,3,0,0,0,0]};
+ await play(2,"join",{card:rookie(loadout())});
+ await play(1,"ready",{ready:true,card:rookie(gear)});await play(2,"ready",{ready:true});
+ const match=(await play(1,"start")).match.id;
+ const {ball}=(await play(1,"throw",{turn:0,match,kind:7,x:0,y:0,pressure:0,speed:200})).match.duel;
+ assert.equal(ball.speed,140);assert.equal(ball.pressure,8);
+ assert.deepEqual((await play(2,"poll")).match.duel.ball,ball);
 });

@@ -26,9 +26,14 @@ function parseGear(g:any):Gear|undefined {
   const xp=(v:any,n:number)=>Array.isArray(v)&&v.length===n&&v.every(x=>legal(x,25));
   if(!g||!xp(g.px,9)||!xp(g.bx,3)||!legal(g.focus,9)||!legal(g.signature,9)||g.signature<6||
       !legal(g.bat,3)||typeof g.title!=="string"||g.title.length>8)throw new BallError("技能資料有誤");
+  const {paths,stars}=g;
+  const levels=[...g.px,...g.bx];
+  if(paths!==undefined&&(!Array.isArray(paths)||paths.length!==2||!paths.every(v=>legal(v,3)))||
+     stars!==undefined&&(!Array.isArray(stars)||stars.length!==12||!stars.every((v,i)=>legal(v,4)&&(!v||levels[i]===24))))
+    throw new BallError("技能路線或突破進度有誤");
   const title=checkNickname(g.title);
   if(g.title&&!title.ok)throw new BallError("必殺球名稱有誤");
-  return {px:g.px,bx:g.bx,focus:g.focus,signature:g.signature,title:title.ok?title.value:"",bat:g.bat};
+  return {paths,stars,px:g.px,bx:g.bx,focus:g.focus,signature:g.signature,title:title.ok?title.value:"",bat:g.bat};
 }
 function card(b: any): Card {
   const nick = checkNickname(b?.name);

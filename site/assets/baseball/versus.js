@@ -139,7 +139,9 @@ const Versus=(()=>{
     }else tip+='　傳向'+baseNames[f.base]
    }
   }else if(g&&d.play){
-   tip='<strong>'+d.play.name+'</strong>　'+(g.over?'比賽結束':g.outs===3?'攻守交換':d.play.level===1?'繼續打擊':'')
+   const err=d.play.err;
+   const timing=batting()&&err!==null&&!d.field?(err<-55?'揮早了':err>55?'揮晚了':'時機正確，調整準星'):'';
+   tip='<strong>'+d.play.name+'</strong>　'+(g.over?'比賽結束':g.outs===3?'攻守交換':timing||(d.play.level===1?'繼續打擊':''))
   }else if(d.play){
    tip=(d.play.skill!==undefined?'<b>'+BallSkills.batNames[d.play.skill]+'</b>　':'')+'<strong>'+d.play.name+(d.play.points?' ＋'+d.play.points:'')+'</strong>　'+(turn===11?'即將結算':'準備換人');
   }else if(!b&&pitching()){
@@ -237,5 +239,19 @@ const Versus=(()=>{
   fieldHUD(error);return false
  }
  el('exitSolo').onclick=()=>Club.quit();
- return {innings:()=>!!d?.diamond,open,close,frame,key,action,canArm,batting,marked,aiming,redBat};
+ function guide(){
+  if(!d?.diamond||!batting()||d.play||shot||d.ball?.hbp)return;
+  const ms=d.ball?.ms??800;
+  const before=d.ball?time-d.ball.start:-2000;
+  const x=x0-z*.91,y=y0+z*1.22,span=1.82*z;
+  if(before<0||before>ms+180)return;
+  const a=clamp(before/(ms+160)),target=ms/(ms+160);
+  c.save();c.lineCap='round';
+  line(x,y,x+span,y,'#051730ca',10);
+  line(x+span*(target-.105),y,x+span*(target+.105),y,'#ffe145',6);
+  line(x,y,x+span*a,y,'#46d9ff',4);
+  oval(x+span*a,y,5,5,'#fff','#052448',1.5);
+  c.restore()
+ }
+ return {guide,innings:()=>!!d?.diamond,open,close,frame,key,action,canArm,batting,marked,aiming,redBat};
 })();

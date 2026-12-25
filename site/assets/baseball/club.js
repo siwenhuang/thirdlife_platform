@@ -42,7 +42,7 @@ const Club=(()=>{
  }
  function promptProfile(body){
   tab='restore';root.hidden=false;
-  root.innerHTML='<div class="wrap"><div class="panel restore"><h2>第三人生 · 棒球生涯</h2>'+body+'</div></div>'
+  root.innerHTML='<div class="wrap"><div class="panel restore ballIntro"><div class="opTag">THIRD LIFE　/　BASEBALL</div><h2>三人上場</h2>'+body+'</div></div>'
  }
 // 聯盟頁與配對共用平台登入，伺服器決定任務進度與獎勵。
  const leagueTabs=['每日任務','賽季獎勵','裝備升階','球隊公會','聊天室','公會商店'];
@@ -166,6 +166,7 @@ const Club=(()=>{
  }
  function watchChat(guild,friend){
   const session=chatSession={guild,friend,input:el('chatInput'),feed:el('chatFeed'),status:el('chatStatus'),send:el('chatSend'),rev:leagueRev,seq:0,last:0};
+  if(friend)session.send.disabled=true;
   session.input.onkeydown=e=>{
    if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();void refreshChat(session,true)}
   };
@@ -176,6 +177,7 @@ const Club=(()=>{
   if(!inChat(c)||c.busy)return;
   const text=c.input.value.trim();
   if(c.stopped)return;
+  if(send&&c.friend&&!c.channel){notify('正在連接私訊，請等連線完成再送出');return}
   if(send&&!text){notify('請先輸入訊息');return}
   clearTimeout(chatTimer);
   const seq=++c.seq;
@@ -186,8 +188,8 @@ const Club=(()=>{
     if(c.retry?.text!==text)c.retry={text,nonce:Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join('')};
    }
    const {messages,channel}=await leagueAPI(c.friend?{op:send?'dmSend':'dm',name:c.friend,channel:c.channel,...(send?c.retry:{})}:send?{op:'say',guild:c.guild,...c.retry}:{op:'chat',guild:c.guild});
-   if(c.friend)c.channel=channel;
    if(!inChat(c)||seq<c.last)return;
+   if(c.friend){c.channel=channel;c.send.disabled=!!c.busy}
    c.last=seq;
    if(send){
     if(c.input.value.trim()===text)c.input.value='';
@@ -482,7 +484,7 @@ const Club=(()=>{
   }
   if(!cloud.profile){
    promptProfile('<p>歡迎，'+clean(cloud.nickname)+'！可以帶入這台裝置的球員，或從新秀開始。訪客存檔會保留。</p>'+
-    '<h3>'+clean(user.name)+'　Lv.'+level()+'　'+user.games+' 場</h3><div class="buttons"><button class="gold" data-do="import">帶入本機球員</button><button data-do="fresh">建立新球員</button></div>');return
+    '<h3>'+clean(user.name)+'　Lv.'+level()+'　'+user.games+' 場</h3><div class="buttons"><button class="gold" data-do="import">帶入本機球員</button><button data-do="fresh">建立新球員</button></div><button class="guestStart" data-do="guest">先用訪客試玩　↗</button>');return
   }
   useProfile(cloud.profile);void BallAccount.flush();entry()
  }
@@ -840,7 +842,10 @@ const Club=(()=>{
   if(action==='league'){await league(i);return}
   if(tab==='league'&&['merch','claim','upgrade','found','guildJoin','guildCopy','guildLeave'].includes(action)){await leagueAction(action,i);return}
   if(action==='reload'){location.reload();return}
-  if(action==='guest'){entry();return}
+  if(action==='guest'){
+   if(cloud?.profile||cloud?.alternative)return;
+   cloud=null;delete user.gear.quality;entry();return
+  }
   if(action==='import'||action==='fresh'){
    if(action==='fresh'){
     user=empty();

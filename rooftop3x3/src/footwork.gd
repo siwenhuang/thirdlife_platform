@@ -188,6 +188,9 @@ static func separate(g):
 					var normal=-line if anchor else line
 					share=0.0 if anchor else 1.0
 					if runner.velocity.dot(normal)<0:
+						var power=-runner.velocity.dot(normal)/10.9
+						Balance.Rhythm.hit(runner,normal,power)
+						Balance.Rhythm.hit(a if anchor else b,-normal,power*0.47)
 						runner.velocity=runner.velocity.slide(normal)
 						if runner.dash>0: runner.dash=0.0
 				var offset=line*(space-dist)

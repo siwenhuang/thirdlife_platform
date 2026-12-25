@@ -29,9 +29,12 @@ var zone_enabled=true
 var lane_tag
 var handler_tag
 var dribble_age=0.0
+var audio
+var was_bouncing=false
 var last_tick=-1
 var last_holder=-1
 var shown_hand=1.0
+var spin_angle=0.0
 
 func mat(hex, glow=false):
 	var key = hex+str(glow)
@@ -315,6 +318,7 @@ func player(i,career):
 	var legs = []
 	var knees=[]
 	var elbows=[]
+	var shoes=[]
 	for s in [-1,1]:
 		var leg = group(torso,Vector3(s*0.183,0.73,0))
 		legs.append(leg)
@@ -324,9 +328,11 @@ func player(i,career):
 		knees.append(knee)
 		tube(knee,Vector3(0,-0.11,0),0.096,0.121,0.28,skin)
 		tube(knee,Vector3(0,-0.23,0),0.106,0.115,0.14,CHALK)
-		oval(knee,Vector3(0,-0.305,0.05),Vector3(0.26,0.214,0.42),colors[0])
-		box(knee,Vector3(0,-0.365,0.07),Vector3(0.253,0.065,0.37),shorts)
-		box(knee,Vector3(0,-0.245,0.155),Vector3(0.22,0.066,0.065),jersey)
+		var shoe=group(knee,Vector3(0,-0.305,0))
+		shoes.append(shoe)
+		oval(shoe,Vector3(0,0,0.05),Vector3(0.26,0.214,0.42),colors[0])
+		box(shoe,Vector3(0,-0.06,0.07),Vector3(0.253,0.065,0.37),shorts)
+		box(shoe,Vector3(0,0.06,0.155),Vector3(0.22,0.066,0.065),jersey)
 		var arm = group(torso,Vector3(s*0.348,1.20,0))
 		arms.append(arm)
 		oval(arm,Vector3(0,-0.127,0),Vector3(0.226,0.45,0.226),skin)
@@ -362,24 +368,48 @@ func player(i,career):
 	var role=custom[i].role if not custom.is_empty() else (career.role if i==0 else (4 if i%3==2 else 1))
 	var size = [0.94,0.985,1.0,1.05,1.09][role]
 	torso.scale=Vector3(0.89,1.06,0.92)*size
-	return {"base":root,"body":torso,"arms":arms,"legs":legs,"knees":knees,"elbows":elbows,"step":0.0,"weight":0.0,"stance":0.0,"load":0.0}
+	return {"pose":preload("res://src/pose.gd").new(),"head":head,"shoes":shoes,"base":root,"body":torso,"arms":arms,"legs":legs,"knees":knees,"elbows":elbows,"step":0.0,"weight":0.0,"stance":0.0,"load":0.0}
 
 func sync(game,dt,display_positions=[],local_hand=1.0):
 	var t = game.age
 	var bouncing=game.phase==game.Phase.LIVE and game.charge<0 and game.wind<=0 and game.fake_time<=0
 	var local_view=not display_positions.is_empty()
 	var wanted=local_hand if local_view and game.owner==game.active else game.dribble_hand()
-	var fresh=game.owner!=last_holder or game.tick<last_tick or dt>0.1
+	var reset=game.tick<last_tick or dt>0.1 or last_tick<0
+	var fresh=game.owner!=last_holder or reset
+	var previous_cycle=dribble_age
 	if fresh or not local_view:
-		dribble_age=game.dribble_phase()
+		dribble_age=fposmod(game.age*1.62+0.5,1.0) if not zone_enabled and game.tick==0 else game.dribble_phase()
 		shown_hand=wanted
 	else:
-		var cadence=5.65+game.actors[game.owner].velocity.length()*0.592
-		dribble_age=lerp_angle(dribble_age+dt*cadence,game.dribble_phase(),minf(1,dt*15))
-		shown_hand=move_toward(shown_hand,wanted,dt*24)
+		var next=fposmod(dribble_age+dt*game.rhythm.hz(),1.0)
+		var error=wrapf(game.dribble_phase()-next,-0.5,0.5)
+		dribble_age=fposmod(next+error*minf(1,dt*16.0),1.0)
+		var old_hand=shown_hand
+		shown_hand=move_toward(shown_hand,wanted,dt*26)
+		if absf(shown_hand)<0.99:
+			if absf(shown_hand-game.dribble_hand())<0.05:
+				dribble_age=game.dribble_phase()
+			elif absf(shown_hand)<absf(old_hand):
+				var ratio=absf(shown_hand)/maxf(absf(old_hand),0.001)
+				dribble_age=1.0-minf(previous_cycle,1.0-previous_cycle)*ratio
+			else:
+				dribble_age=0.24*absf(shown_hand)
+	var bounce=4.0*dribble_age*(1.0-dribble_age)
+	var ball=game.dribble_position(dribble_age,shown_hand) if bouncing else game.ball_position()
+	if local_view and game.phase==game.Phase.PASS:
+		var to=game.receiver
+		var drift=display_positions[to]-game.actors[to].pos
+		ball+=Vector3(drift.x,0,drift.y)*smoothstep(0.0,game.duration,game.elapsed)
+	if local_view and game.phase==game.Phase.LIVE:
+		var offset=display_positions[game.owner]-game.actors[game.owner].pos
+		ball+=Vector3(offset.x,0,offset.y)
+	if audio and not reset and zone_enabled:
+		var hit=bouncing and was_bouncing and not fresh and previous_cycle>0.65 and dribble_age<0.35 and game.rhythm.blend<=0
+		audio.update(game,avatars,dt,hit,game.owner!=last_holder and game.phase==game.Phase.LIVE)
+	was_bouncing=bouncing
 	last_holder=game.owner
 	last_tick=game.tick
-	var bounce=absf(sin(dribble_age))*absf(shown_hand)
 	for i in 6:
 		var a = avatars[i]
 		var p = game.actors[i]
@@ -391,21 +421,22 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 			var last=Vector2(a.base.position.x,a.base.position.z)
 			if last.distance_to(loc)<0.25: motion=(loc-last)/dt
 		var running = minf(1.0,motion.length()/3.0)
-		var jump = sin(PI*p.jump/0.64)
+		var jump = sin(PI*clampf(p.jump/0.64,0,1))
 		var owns = game.owner==i
 		var finishing=owns and game.phase==game.Phase.SHOT
 		var driving=owns and game.at_rim()
 		var scoop=finishing and game.shot_kind==Contest.Kind.REVERSE
-		var gather=owns and game.phase==game.Phase.LIVE and (game.charge>=0 or game.fake_time>0)
+		var gather=owns and game.phase==game.Phase.LIVE and (game.charge>=0 or game.fake_time>0 or game.wind>0)
 		var pump=gather and game.fake_time>0
 		var lift_pose=game.Finish.lift(game) if gather else 0.0
+		if owns and game.wind>0: lift_pose=smoothstep(0,0.19,0.40-game.wind)
 		var charge_frame=game.gather_frame()
 		var brake=0.0
 		if gather and not pump:
 			brake=sin(PI*clampf(charge_frame/9.0,0,1))
 		elif pump:
 			brake=lift_pose*0.70
-		var retreat=owns and game.stop_window>0.215 and not driving and game.phase==game.Phase.LIVE
+		var retreat=owns and p.stepback and game.stop_window>0.215 and not driving and game.phase==game.Phase.LIVE
 		var hop=sin(PI*clampf((0.39-game.stop_window)/0.17,0,1)) if retreat else 0.0
 		var protected=game.screening(i)
 		var attack = (i<3)==(game.team==0)
@@ -426,13 +457,15 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 				var across=forward.cross(motion.normalized())
 				dir=forward.rotated(across*0.48)
 			else: dir=motion
+		if game.phase==game.Phase.PASS:
+			if owns: dir=game.actors[game.receiver].pos-p.pos
+			elif game.receiver==i: dir=game.actors[game.owner].pos-p.pos
 		if game.boxing_at(i)>=0:
 			dir=game.landing-p.pos
-		var angle = atan2(dir.x,dir.y)
+		var angle = atan2(dir.x,dir.y) if not dir.is_zero_approx() else a.base.rotation.y
 		a.base.rotation.y = lerp_angle(a.base.rotation.y,angle,minf(1,dt*21))
 		a.base.position = Vector3(loc.x,0,loc.y)
-		if display_positions.is_empty(): a.step=p.stride
-		else: a.step=fmod(a.step+motion.length()*dt*3.7,TAU)
+		a.pose.prepare(a,p,motion,dt,reset)
 		var swing = sin(a.step)*running
 		a.body.position.y = jump*0.92 + absf(swing)*0.042 + sin(t*3+i)*0.018
 		a.body.rotation.x = 0.12*running + (0.18 if p.dash>0 else 0.0)
@@ -442,7 +475,7 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 		a.weight=lerpf(a.weight,clampf(sideways/6.0,-1,1) if handling else 0.0,minf(1,dt*21))
 		if handling:
 			var transfer=1.0-absf(shown_hand)
-			a.body.rotation.z=0.13*a.weight+0.052*shown_hand
+			a.body.rotation.z=0.17*a.weight+0.086*shown_hand
 			a.body.rotation.x+=0.06+0.09*transfer
 			a.body.position.y-=0.05+0.07*transfer+0.03*(1.0-bounce)
 		a.load=lerpf(a.load,1.0 if handling else 0.0,minf(1,dt*24))
@@ -496,16 +529,17 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 			a.body.rotation.z-=0.37*loaded
 			a.body.position.y-=0.12*tilt
 			a.body.rotation.y=lerpf(a.body.rotation.y,0.35*loaded,minf(1,dt*17))
-		if p.contact_load>0:
-			var impact=sin(PI*clampf(p.contact_load/0.14,0,1))
-			a.body.rotation.x-=0.24*impact
-			a.body.position.y-=0.07*impact
 		var lateral=clampf(motion.dot(Vector2(cos(angle),-sin(angle)))/4.0,-1,1)
 		a.stance=move_toward(a.stance,1.0 if sliding else 0.0,dt*15)
 		if a.stance>0:
 			a.body.rotation.z-=0.135*lateral*a.stance
 			a.body.position.y-=0.105*a.stance
 			a.body.rotation.x+=0.105*a.stance
+		var airborne=p.jump>0 or hop>0.06 or (owns and game.wind>0 and game.wind<0.18) or (driving and charge_frame>=game.TAKEOFF) or (finishing and a.body.position.y>0.08)
+		var blocking=p.jump>0 and game.tick-p.block_tick<38
+		a.pose.trunk(a,dt,airborne,diving)
+		var hand=game.finish_hand() if driving else shown_hand
+		if gather and not driving: hand=game.hand_side
 		for j in 2:
 			var side = 2*j-1
 			a.legs[j].rotation.z=a.stance*(0.32*side+0.17*swing*lateral)+a.load*(0.14*side+0.16*swing*a.weight)
@@ -527,7 +561,7 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 			if checking:
 				a.arms[j].rotation.z=side*(1.24-0.38*tilt)+0.31*loaded
 				a.legs[j].rotation.z+=0.19*loaded
-			if p.jump>0 and game.tick-p.block_tick<38:
+			if blocking:
 				a.elbows[j].rotation.x=0.0
 				a.arms[j].rotation.x=Contest.arm_angle(game,i)
 				if Contest.hand_up(game,i): a.arms[j].scale.y=1.17
@@ -590,6 +624,9 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 				var reach=clampf(game.elapsed/maxf(0.01,game.duration),0,1)
 				a.arms[j].rotation.x=-1.37*(1.0-reach if owns else reach)
 				a.elbows[j].rotation.x=-0.26
+			a.pose.legs(a,j,dt,not airborne and not diving)
+			a.pose.arms(a,j,dt,game,i,ball,hand,handling,gather,blocking)
+		a.pose.initialized=true
 	var pos = avatars[game.active].base.position
 	indicator.position = pos+Vector3.UP*0.083
 	hero_tag.position = pos+Vector3.UP*(avatars[game.active].body.position.y+2.78)
@@ -606,11 +643,10 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 			var holder=game.owner==j and game.phase==game.Phase.LIVE
 			tag.text=("要球！  " if call else ("▼ " if holder else ""))+custom[j].nick+" #"+str(custom[j].number)
 			tag.modulate=Color("ffda4f" if call or holder else ("71fff5" if j<3 else "ffa393"))
-	ball_holder.position = game.dribble_position(dribble_age,shown_hand) if bouncing else game.ball_position()
-	if not display_positions.is_empty() and game.phase==game.Phase.LIVE:
-		var offset=display_positions[game.owner]-game.actors[game.owner].pos
-		ball_holder.position+=Vector3(offset.x,0,offset.y)
-	ball_holder.rotation.z=t*6
+	ball_holder.position=ball
+	spin_angle+=dt*(5.8+4.5*game.rhythm.pace)*(-1 if game.hand_side<0 else 1)
+	var squash=0.07*(1.0-smoothstep(0.21,0.32,ball.y)) if bouncing else 0.0
+	ball_holder.basis=Basis(Vector3.BACK,spin_angle).scaled(Vector3(1.0+squash*0.48,1.0-squash,1.0+squash*0.48))
 	shadow.position = Vector3(ball_holder.position.x,0.061,ball_holder.position.z)
 	shadow.scale = Vector3(0.42,0.018,0.32)*(1.0-minf(0.52,ball_holder.position.y*0.10))
 	board_marker.visible = game.phase==game.Phase.BOARD

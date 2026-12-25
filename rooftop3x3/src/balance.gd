@@ -4,6 +4,7 @@ extends RefCounted
 # simulation order so a defender on either team has the same read.
 const RECOVERY=0.28
 const WIDTH=0.93
+const Rhythm=preload("res://src/rhythm.gd")
 
 static func clear(p):
 	p.load_velocity=Vector2.ZERO
@@ -14,6 +15,7 @@ static func clear(p):
 	p.contact_load=0.0
 
 static func sample(p,dt):
+	p.impact_left=maxf(0,p.impact_left-dt)
 	p.start_pos=p.pos
 	p.entry_velocity=p.velocity
 	p.load_velocity=p.load_velocity.lerp(p.velocity,minf(1,dt*20))
@@ -90,6 +92,11 @@ static func collide(g,driver,mark,normal,share):
 	var dot=driver.burst.dot(normal)
 	var square=dot>(0.86 if planted else (0.98 if d.recover>0 else 0.93))
 	var stop=driver.dash>0 and not driver.stepback and square and approach>0
+	if closing>2.35:
+		var power=clampf(closing/11.4,0.0,1.0)
+		if not stop: power*=0.54
+		Rhythm.hit(driver,-normal,power)
+		Rhythm.hit(d,normal,power*(0.54 if planted else 0.88))
 	if stop:
 		driver.dash=0
 		driver.contact_load=0.14

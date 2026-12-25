@@ -69,8 +69,15 @@ var stick_label
 var keyboard_line
 var cloud_button
 var cloud_poll=0.0
+var court_audio=preload("res://src/court_audio.gd").new()
+var sound_button
+
+func toggle_sound():
+	court_audio.toggle()
+	sound_button.text="音效 關" if court_audio.muted else "音效 開"
 
 func _ready():
+	add_child(court_audio)
 	Input.use_accumulated_input=false
 	Input.joy_connection_changed.connect(on_pad_connection)
 	if not test_mode:
@@ -150,6 +157,7 @@ func rebuild(match_state=null):
 		remove_child(arena)
 		arena.queue_free()
 	arena=Arena.new()
+	arena.audio=court_audio
 	add_child(arena)
 	game=match_state if match_state else Game.new(career)
 	arena.court_font=ui.theme.default_font
@@ -232,6 +240,7 @@ func create_hud():
 	badges.block_tip=words(screen,"",363,590,480,48,22,GOLD)
 	badges.block_tip.add_theme_constant_override("outline_size",10)
 	badges.block_tip.add_theme_color_override("font_outline_color",Color(INK))
+	sound_button=button(screen,"音效 關" if court_audio.muted else "音效 開",224,22,109,48,toggle_sound,INK,18)
 	pause_button=button(screen,"暫停  P",1140,22,116,48,pause_game,INK)
 	stick_pad=plate(screen,31,512,162,162,"10203d77",81,"ffffff9f",3)
 	knob=plate(screen,77,558,70,70,"e1efffc3",35,"ffffff",3)
@@ -698,7 +707,7 @@ func update_hud():
 		buttons.shot.text="L\n籃板"
 		buttons["pass"].disabled=true
 		buttons.shot.disabled=true
-		buttons.dash.disabled=who.rest>0 or who.pos.distance_to(game.landing)>3.55 or who.jump>0 or who.freeze>0
+		buttons.dash.disabled=who.pos.distance_to(game.landing)>3.55 or game.floor_delay(who)>Game.BUFFER_TICKS/60.0
 	if compact:
 		keyboard_line.text=("%s   %s   %s   %s"%[buttons["pass"].text,buttons.dash.text,buttons.shot.text,buttons.skill.text]).replace("\n"," ")
 	if board and game.block_by>=0 and game.drill<0:

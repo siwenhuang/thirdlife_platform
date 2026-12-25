@@ -93,6 +93,7 @@ func run():
 	pump(4)
 	for peer in peers:
 		var runner=peer.client.game.actors[0]
+		check(g.rhythm.pace>0.90 and absf(peer.client.game.rhythm.pace-g.rhythm.pace)<0.001 and absf(peer.client.game.rhythm.phase-g.rhythm.phase)<0.0001,"burst cadence synced")
 		check(runner.cut_used and runner.burst.x<0 and peer.client.game.hand_side<0,"six clients agree on cut")
 	creator.client.move(Vector2.ZERO)
 	pump(4)
@@ -116,6 +117,16 @@ func run():
 	pump(16)
 	for peer in peers: check(peer.client.game.actors[3].recover==0,"recovery cleared")
 	g.setup(0)
+	pump(2)
+	g.actors[3].pos=g.actors[0].pos+Vector2.UP*1.04
+	creator.client.press("dash",true,Vector2.UP)
+	creator.client.press("dash",false,Vector2.UP)
+	pump(4)
+	for peer in peers:
+		var players=peer.client.game.actors
+		check(players[0].impact_left>0 and players[0].impact.y>0 and players[3].impact.y<0,"opposite impulses on all seats")
+	g.setup(0)
+	creator.client.move(Vector2.ZERO)
 	pump(2)
 	defender.press("pass",true,Vector2.ZERO)
 	defender.press("skill",true,Vector2.RIGHT)
@@ -243,6 +254,7 @@ func run():
 	check(defender.remaining(creator.id)==43,"visible seconds")
 	check(enter(0,code,"x".repeat(48)).error!="","token denied")
 	var restored=enter(0,code,creator.client.token)
+	check(absf(restored.client.game.rhythm.phase-g.rhythm.phase)<0.0001,"restore rhythm")
 	check(restored.id==1 and restored.client.game.tick==frozen,"resumed")
 	check(restored.client.game.actors[0].stats==[1,1,0,0,1,1] and restored.client.game.actors[0].talents==[2,0],"restore original growth")
 	peers[0]=restored

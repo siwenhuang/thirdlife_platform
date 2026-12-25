@@ -214,7 +214,7 @@ func decide(g):
 			g.cpu_pass=to
 			kickouts+=1
 	elif g.possession<1.3 or (gap>2.11 and dist<7.85 and (dist<=g.ARC or a.role<=1)):
-		g.wind=0.46
+		g.wind_up()
 	elif better or (can_pass and (to==rolling or to==cut) and g.gap(to)>1.42 and g.actors[to].pos.distance_to(g.RIM)<3.25):
 		g.give(to)
 	elif pick>=0 and planted<0 and g.tick-next_screen<99 and g.possession>4 and gap>=1.08:
@@ -230,4 +230,4 @@ func decide(g):
 	elif can_pass and (pressure>0.38 or dist>7.85):
 		g.give(to)
 	else:
-		g.wind=0.46
+		g.wind_up()

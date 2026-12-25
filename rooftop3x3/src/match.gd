@@ -4,6 +4,7 @@ const Contest = preload("res://src/contest.gd")
 const Growth=preload("res://src/growth.gd")
 const Finish=preload("res://src/finish.gd")
 var chain=Finish.new()
+var rhythm=preload("res://src/rhythm.gd").new()
 var tactics=preload("res://src/tactics.gd").new()
 const Balance=preload("res://src/balance.gd")
 const Feet = preload("res://src/footwork.gd")
@@ -226,6 +227,8 @@ class Athlete:
 	var protect=0.0
 	var beaten=false
 	var contact_load=0.0
+	var impact=Vector2.ZERO
+	var impact_left=0.0
 	var stats=Growth.BASE
 	var talents=Growth.NONE
 	func train(data):
@@ -234,6 +237,9 @@ class Athlete:
 	func speed():
 		return SPEEDS[role]*(1.0+0.012*stats[0])
 	var pending=""
+	var board_key=""
+	var board_until=0
+	var board_released=false
 	var expires=0
 	var context=-1
 	var queued_direction=Vector2.ZERO
@@ -291,6 +297,7 @@ func _init(career, game_seed = 0):
 	setup(0)
 
 func setup(t):
+	rhythm.reset()
 	chain.clear()
 	tactics.reset(self)
 	counter=false
@@ -325,10 +332,12 @@ func setup(t):
 	for i in 6:
 		var p = actors[i]
 		Balance.clear(p)
+		p.impact_left=0.0
 		if tick==0: p.read_again=-1
 		p.pos = OFFENSE[i%3] if (i < 3) == (team == 0) else DEFENSE[i%3]
 		p.velocity = Vector2.ZERO
 		p.pending=""
+		p.board_key=""
 		p.guard=false
 		p.plant=0
 		p.box=-1
@@ -382,6 +391,7 @@ func exchange(t):
 
 # Live changes of possession keep the rebounder or interceptor at the ball.
 func secure(i):
+	rhythm.reset(ball_position()-ball_at(actors[i].pos,0))
 	chain.clear()
 	tactics.reset(self)
 	team=0 if i<3 else 1
@@ -407,6 +417,7 @@ func secure(i):
 	for a in actors:
 		Balance.clear(a)
 		a.pending=""
+		a.board_key=""
 		a.putback=false
 		a.guard=false
 		a.plant=0
@@ -465,10 +476,10 @@ func ball_at(v,h):
 	return Vector3(v.x,h,v.y)
 
 func dribble_phase():
-	return age*5.65+actors[owner].stride*0.16
+	return rhythm.phase
 
 func dribble_hand():
-	return Feet.hand_offset(hand_side,actors[owner].lean) if human(owner) or drill==8 else 1.0
+	return Feet.hand_offset(hand_side,actors[owner].lean)
 
 func change_hand(side,committed=false):
 	var p=actors[owner]
@@ -484,20 +495,14 @@ func handle_ball(p,stick):
 	if absf(lateral)>0.46:
 		change_hand(signf(lateral))
 
-func dribble_position(phase_angle,hand):
-	var p=actors[owner]
-	var side=Feet.lateral_axis(p.pos,RIM)
-	var forward=Vector2(side.y,-side.x)
-	var run=clampf(p.velocity.length()/9.0,0,1)
-	var bounce=absf(sin(phase_angle))
-	var height=0.205+bounce*(0.89-0.28*run)*absf(hand)
-	var offset=side*(0.46*hand)+forward*(0.12+0.28*(1.0-absf(hand)))
-	return ball_at(p.pos+offset,height)
+func dribble_position(cycle,hand):
+	return rhythm.position(self,cycle,hand)
+
 func ball_position():
 	var p = actors[owner]
 	var t = clampf(elapsed/maxf(duration,0.01),0,1)
 	if phase == Phase.PASS:
-		return origin.lerp(ball_at(actors[receiver].pos,1.2),t)+Vector3.UP*0.35*sin(PI*t)
+		return origin.lerp(pass_target(),t)+Vector3.UP*(0.35+maxf(0,1.1-origin.y)*0.28)*sin(PI*t)
 	if phase == Phase.SHOT:
 		var dest = ball_at(RIM,3.06)
 		if not good:
@@ -526,14 +531,20 @@ func ball_position():
 	if at_rim(): return gather_ball()
 	if charge>=0 or fake_time>0: return Finish.ball(self,p)
 	if wind>0:
-		return ball_at(p.pos,2.05+clampf((0.18-wind)/0.18,0,1)*0.70)+Vector3(0.18,0,0)
+		var lift=smoothstep(0.0,0.19,0.40-wind)
+		var high=ball_at(p.pos,2.05+clampf((0.18-wind)/0.18,0,1)*0.70)
+		return (ball_at(p.pos,0)+origin).lerp(high+Vector3(0.18*hand_side,0,0),lift)
 	return dribble_position(dribble_phase(),dribble_hand())
+
+func pass_target():
+	var at=actors[receiver].pos
+	return ball_at(at+at.direction_to(actors[owner].pos)*0.39,1.24)
 
 func give(to):
 	if to<0: return
 	assister=owner
 	tactics.after_pass(self,owner)
-	var pass_origin=ball_position() if charge>=0 or fake_time>0 else ball_at(actors[owner].pos,1.2)
+	var pass_origin=ball_position()
 	fake_time=0.0
 	catch_window=0.0
 	actors[to].called=0.0
@@ -797,6 +808,27 @@ func consume(i):
 	if online: p.intent=old
 	else: aim=old
 
+# Scope landing inputs to the current board. A dive cannot turn into
+# a steal or a drive if possession changes before the player lands.
+func floor_delay(p):
+	var ready=maxf(p.jump,p.freeze)
+	if p.landing_lock:
+		# At 60 Hz the first frame below 80 ms begins a six-tick brace.
+		ready=maxf(ready,(maxi(1,floori((p.jump-0.08)*60)+1)+6)/60.0)
+	return maxf(ready,maxf(p.rest,p.dash) if block_by>=0 and drill<0 else 0.0)
+
+func consume_board(i):
+	var p=actors[i]
+	if p.board_key=="": return
+	if tick>p.board_until:
+		p.board_key=""
+		return
+	if floor_delay(p)>0: return
+	var key=p.board_key
+	p.board_key=""
+	control(i,key)
+	if p.board_released: p.putback=false
+
 func control(i,key,down=true):
 	var p=actors[i]
 	var stick=direction_of(i)
@@ -806,7 +838,9 @@ func control(i,key,down=true):
 		if key=="pass" and not screening(i):
 			if online: p.guard=false
 			else: guarding=false
-		if key=="shot": p.putback=false
+		if key=="shot":
+			p.putback=false
+			if p.board_key=="shot": p.board_released=true
 		if key=="shot" and p.pending=="shot": p.tapped=true
 		if key=="shot" and owner==i and at_rim() and (counter or gather_frame()>=TAKEOFF): return
 		if key=="shot" and owner==i and charge>=FAKE and phase==Phase.LIVE:
@@ -818,7 +852,16 @@ func control(i,key,down=true):
 	if phase in [Phase.FINAL,Phase.RESET]:
 		return
 	if drill>=0 and drill!=6 and phase==Phase.LIVE and team==0 and key=="pass": return
-	if phase==Phase.BOARD and block_by>=0 and drill<0 and key!="dash": return
+	if phase==Phase.BOARD:
+		var loose=block_by>=0 and drill<0
+		if loose and key!="dash": return
+		if key==("dash" if loose else "shot") and not p.rebounding and not p.diving:
+			var wait=floor_delay(p)
+			if wait>0 and wait<=BUFFER_TICKS/60.0:
+				p.board_key=key
+				p.board_until=tick+BUFFER_TICKS
+				p.board_released=false
+				return
 	if key=="pass" and (defense or phase in [Phase.SHOT,Phase.BOARD]):
 		if online: p.guard=true
 		else: guarding=true
@@ -867,6 +910,7 @@ func control(i,key,down=true):
 	if p.jump>0 or p.freeze>0:
 		return
 	if phase==Phase.BOARD:
+		p.board_key=""
 		if key=="dash" and block_by>=0 and drill<0 and p.rest<=0 and p.dash<=0:
 			dive(p)
 			return
@@ -939,6 +983,10 @@ func control(i,key,down=true):
 				used = true
 			msg(profile.SKILLS[s],0.65)
 
+func wind_up(seconds=0.46):
+	origin=ball_position()-ball_at(actors[owner].pos,0)
+	wind=seconds
+
 func think(dt):
 	if wind>0:
 		wind -= dt
@@ -968,7 +1016,7 @@ func think(dt):
 			fake_time=Feet.COUNTER_WINDOW
 			ai_wait=0.39
 		else:
-			wind=0.40
+			wind_up(0.40)
 		return
 	var to = target()
 	if to>=0 and possession>3 and passes<2 and (gap(to)>gap(owner)+0.6 or rng.randf()<0.36):
@@ -979,7 +1027,7 @@ func think(dt):
 	elif actors[owner].pos.distance_to(RIM)<=RIM_RANGE and actors[owner].jump<=0:
 		bot_finish()
 	else:
-		wind = 0.46
+		wind_up()
 		msg(roster[owner].nick+" 準備投籃" if online else ("準備投籃" if team else "隊友出手"),0.24)
 
 func dive(p):
@@ -998,6 +1046,7 @@ func walk(i,dt):
 	for k in ["dash","freeze","rest","jump","hand","lean","cd","credit","called"]:
 		p.set(k,maxf(0,p.get(k)-dt))
 	if p.jump<=0: p.rebounding=false
+	if p.diving and p.hand<=0: p.diving=false
 	if p.landing_lock and p.jump<0.08:
 		p.landing_lock=false
 		p.freeze=maxf(p.freeze,0.085)
@@ -1139,11 +1188,17 @@ func move_all(dt):
 		box_target=-1
 	if phase==Phase.LIVE: Balance.read_cut(self)
 	Feet.separate(self)
-	if phase==Phase.LIVE: Balance.check_lane(self)
+	if phase==Phase.LIVE:
+		Balance.check_lane(self)
+		var carrier=actors[owner]
+		if not human(owner) and charge<0 and fake_time<=0 and wind<=0 and carrier.velocity.length()>1.6:
+			handle_ball(carrier,carrier.velocity.normalized())
+		rhythm.advance(self,dt)
 
 func resolve():
 	match phase:
 		Phase.PASS:
+			rhythm.reset(pass_target()-ball_at(actors[receiver].pos,0))
 			owner = receiver
 			chain.clear()
 			actors[owner].lean=0.0
@@ -1294,7 +1349,7 @@ func step(dt,direction):
 		elif drill==2:
 			ai_wait-=dt
 			if ai_wait<=0 and wind<=0:
-				wind=0.46
+				wind_up()
 				msg("出手準備",0.42)
 			if wind>0:
 				wind-=dt
@@ -1306,6 +1361,8 @@ func step(dt,direction):
 	if phase==Phase.LIVE:
 		for i in 6:
 			if actors[i].pending!="": consume(i)
+	elif phase==Phase.BOARD:
+		for i in 6: consume_board(i)
 	if phase==Phase.SHOT:
 		elapsed=(tick-release_tick)/60.0
 		check_blocks()

@@ -197,6 +197,7 @@ func receive_text(text):
 				return
 			Game.Balance.apply(game,data[10] if data.size()>10 else [])
 			if data.size()>11: game.chain.apply(game,data[11])
+			game.rhythm.apply(game,data[12] if data.size()>12 else null)
 			state=data[3]
 			countdown=data[4]
 			game.wind=data[8] if data.size()>8 else 0.0
@@ -219,6 +220,7 @@ func receive_text(text):
 			if data.size()>7: read_bursts(data[7])
 			Game.Balance.apply(game,data[8] if data.size()>8 else [])
 			if data.size()>9: game.chain.apply(game,data[9])
+			game.rhythm.apply(game,data[10] if data.size()>10 else null)
 			if data[0]=="finish":
 				state="results"
 				revision+=1

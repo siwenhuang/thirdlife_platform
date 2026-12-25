@@ -22,7 +22,7 @@ font=https://raw.githubusercontent.com/google/fonts/main/ofl/notosanstc
 curl -fsSL --retry 3 "$font/NotoSansTC%5Bwght%5D.ttf" -o assets/court.ttf
 curl -fsSL --retry 3 "$font/OFL.txt" -o assets/OFL.txt
 "$G" --headless --path . --import
-for suite in network net_flow public growth cloud equipment feel duel handles balance finish tactics timing flow drills sim; do
+for suite in network net_flow public growth cloud equipment feel duel handles balance finish tactics motion timing flow drills sim; do
   timeout 150 "$G" --headless --path . --script "tests/$suite.gd" >"build/$suite.log" 2>&1 || { tail -50 "build/$suite.log"; exit 1; }
   tail -8 "build/$suite.log"
   if grep -q 'SCRIPT ERROR' "build/$suite.log"; then exit 1; fi

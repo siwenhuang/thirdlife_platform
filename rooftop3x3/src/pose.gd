@@ -21,19 +21,28 @@ var rate=0.0
 var recoil=Vector2.ZERO
 var impact=false
 var was_hit=false
+var rebound=Vector2.ZERO
+var recoil_speed=Vector2.ZERO
+var push_off=[Vector3.ZERO,Vector3.ZERO]
+var foot_yaw=[0.0,0.0]
+var was_grounded=[false,false]
 var did_brake=false
 
 # Analytic two-link IK, with a pole to keep the knee forward or elbow out.
 static func solve(upper,lower,end,pole,len_a,len_b):
-	var delta=end-upper.position
+	var q=links(end-upper.position,pole,len_a,len_b)
+	upper.quaternion=q[0]
+	lower.quaternion=q[1]
+
+static func links(delta,pole,len_a,len_b):
 	var axis=delta.normalized() if delta.length_squared()>0.00001 else Vector3.DOWN
 	var length=clampf(delta.length(),absf(len_a-len_b)+0.003,len_a+len_b-0.0002)
 	var along=(length*length+len_a*len_a-len_b*len_b)/(2.0*length)
 	var bend=pole.slide(axis)
 	if bend.length_squared()<0.00001: bend=axis.cross(Vector3.RIGHT if absf(axis.x)<0.8 else Vector3.UP)
 	var joint=axis*along+bend.normalized()*sqrt(maxf(0,len_a*len_a-along*along))
-	upper.quaternion=Quaternion(Vector3.DOWN,joint.normalized())
-	lower.quaternion=upper.quaternion.inverse()*Quaternion(Vector3.DOWN,(axis*length-joint).normalized())
+	var q=Quaternion(Vector3.DOWN,joint.normalized())
+	return [q,q.inverse()*Quaternion(Vector3.DOWN,(axis*length-joint).normalized())]
 
 func prepare(a,p,motion,dt,reset):
 	initialized=initialized and not reset
@@ -50,9 +59,22 @@ func prepare(a,p,motion,dt,reset):
 	prev_velocity=motion
 	impact=initialized and p.impact_left>0 and not was_hit
 	was_hit=p.impact_left>0
-	var age=1.0-p.impact_left/0.18
-	var pulse=smoothstep(0,0.21,age)*(1.0-smoothstep(0.21,1.0,age))
-	recoil=p.impact*pulse
+	# A damped counter-motion after absorbing shoulder contact. This does
+	# not add movement locks, even when we plant into the next drive.
+	if impact:
+		recoil_speed=(recoil_speed+p.impact*42.0).limit_length(42.0)
+	if not initialized:
+		rebound=Vector2.ZERO
+		recoil_speed=Vector2.ZERO
+		was_grounded=[false,false]
+	else:
+		var step=minf(dt,1.0/60)
+		recoil_speed-=step*(rebound*548.0+recoil_speed*24.0)
+		rebound+=step*recoil_speed
+		if rebound.length_squared()<0.000004 and recoil_speed.length()<0.06:
+			rebound=Vector2.ZERO
+			recoil_speed=Vector2.ZERO
+	recoil=rebound.limit_length(1.0)
 	if not initialized:
 		gait=0
 		brake=0
@@ -73,7 +95,7 @@ func trunk(a,dt,air,dive):
 	var forward=Vector2(a.base.basis.z.x,a.base.basis.z.z)
 	var stop=sin(PI*brake/0.16)
 	var absorb=sin(PI*land/0.165)
-	var lean=recoil*0.38+plant*(stop*0.135)
+	var lean=recoil*0.34+plant*(stop*0.135)
 	var target=a.body.rotation
 	target.x+=lean.dot(forward)+0.20*absorb
 	target.z-=lean.dot(right)
@@ -88,6 +110,9 @@ func trunk(a,dt,air,dive):
 	# Bend at the pelvis. Rotating about the court used to drag both feet.
 	var pivot=Vector3.UP*0.73
 	a.body.position=Vector3.UP*(hip_height+0.73*a.body.scale.y)-a.body.basis*pivot
+	if not air and not dive:
+		var shift=a.base.basis.inverse()*Vector3(recoil.x,0,recoil.y)
+		a.body.position+=shift*0.084
 	a.head.rotation=Vector3(-torso_angles.x*0.66,-torso_angles.y*0.48,-torso_angles.z*0.53)
 
 func legs(a,j,dt,grounded):
@@ -99,27 +124,53 @@ func legs(a,j,dt,grounded):
 		var local=a.base.basis.inverse()*Vector3(prev_velocity.x,0,prev_velocity.y)
 		var lateral=absf(local.normalized().x)
 		var width=0.18+0.145*a.stance+0.075*a.load+0.055*brake/0.16
-		var stride=rate*lerpf(0.257,0.132,lateral)
+		# Gait advances in metres. Keep the shoe anchored in world space
+		# throughout stance, then lift and pass the support foot.
+		var stance=lerpf(0.30,0.255,lateral)
+		var stride=minf(0.265,stance*PI/3.8)*smoothstep(0.0,1.8,prev_velocity.length())
 		var u=fposmod(gait/TAU+0.5*j,1.0)
-		var swing=smoothstep(0.37,1.0,u)
-		var center=Vector3(width*side,0.107*a.body.scale.y,0.027*side)
+		var swing=smoothstep(stance,1.0,u)
+		var height=(0.0955 if a.rig else 0.107)*a.body.scale.y
+		var center=Vector3(width*side,height,0.027*side)
 		var home=a.base.transform*center
 		var reach=a.base.basis*local.normalized()*stride
-		var target=home+reach*lerpf(-1,1,swing)
-		target.y+=sin(PI*swing)*rate*0.155
-		if u<0.37 and rate>0.10:
-			if not pinned[j]: foot[j]=home+reach
+		var step_in=home+reach
+		var yaw=a.base.rotation.y
+		if not was_grounded[j] or not initialized:
+			foot[j]=home
+			foot_yaw[j]=yaw
+			push_off[j]=home
+		var moving=rate>0.1
+		if u<stance and moving:
+			if not pinned[j]:
+				foot[j]=step_in
+				foot_yaw[j]=yaw
+			# Break a planted foot loose on abrupt turns or a teleport.
+			if home.distance_to(foot[j])>0.39:
+				foot[j]=home+(foot[j]-home).limit_length(0.31)
 			pinned[j]=true
-			foot[j]=home+(foot[j]-home).limit_length(stride+0.04)
+			push_off[j]=foot[j]
 		else:
+			if pinned[j]: push_off[j]=foot[j]
 			pinned[j]=false
-			foot[j]=foot[j].lerp(target,1.0-exp(-dt*46.0)) if initialized else home
+			var target=push_off[j].lerp(step_in,swing)
+			# Lateral slides keep the passing ankle outside the knee.
+			var offset=a.base.basis.inverse()*(target-home)
+			offset.x=side*maxf(side*offset.x,0.108-width)
+			target=home+a.base.basis*offset.limit_length(0.34)
+			target.y=height+sin(PI*swing)*rate*lerpf(0.16,0.095,lateral)
+			if not moving:
+				push_off[j]=home
+				target=home
+			foot[j]=foot[j].lerp(target,1.0-exp(-dt*(57.0 if moving else 24.0)))
+			foot_yaw[j]=lerp_angle(foot_yaw[j],yaw,minf(1.0,dt*26.0))
 		var local_foot=a.body.transform.affine_inverse()*(a.base.transform.affine_inverse()*foot[j])
 		solve(leg,shin,local_foot,Vector3(side*0.24,0,1),0.325,0.305)
 	else:
 		pinned[j]=false
 		foot[j]=a.base.transform*(a.body.transform*(leg.transform*(shin.transform*ankle.position)))
-	var follow=1.0 if not initialized else 1.0-exp(-dt*(48.0 if grounded else 31.0))
+	was_grounded[j]=grounded
+	var follow=1.0 if not initialized or pinned[j] else 1.0-exp(-dt*(48.0 if grounded else 31.0))
 	leg_q[j]=leg_q[j].slerp(leg.quaternion,follow).normalized()
 	shin_q[j]=shin_q[j].slerp(shin.quaternion,follow).normalized()
 	leg.quaternion=leg_q[j]

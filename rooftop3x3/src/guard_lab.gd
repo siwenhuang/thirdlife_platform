@@ -45,9 +45,36 @@ func open():
 	m.words(p,"林曜",69,31,130,71,40,"ffffff",true)
 	m.words(p,"07    /    PG     控球後衛",210,43,362,44,22,m.CYAN,true)
 	m.words(p,"07",32,37,593,503,337,"1c3b5d")
+	stage(p,28,79)
+	m.button(p,"左轉",51,486,91,45,turn.bind(-1),"234365",17)
+	m.button(p,"右轉",523,486,91,45,turn.bind(1),"234365",17)
+	title=m.words(p,"",51,546,375,49,26,"ffffff",true)
+	counter=m.words(p,"",411,551,206,40,17,"b8cbdf")
+	m.plate(p,51,606,561,4,"375272",2)
+	bar=m.plate(p,51,606,1,4,m.CYAN,2)
+	pause_btn=m.button(p,"暫停",51,629,173,46,toggle,"264562",19)
+	rate_btn=m.button(p,"速度  1×",242,629,175,46,slower,"264562",19)
+	m.button(p,"下一格   F",435,629,177,46,step,"264562",19)
+	m.words(p,"控衛動作室",677,30,368,56,32,"ffffff",true)
+	m.button(p,"返回主場",1091,36,155,48,exit_lab,"233a5e",18)
+	mode_buttons.clear()
+	items.clear()
+	for group in 3:
+		mode_buttons.append(m.button(p,["控球","進攻","防守"][group],677+group*193,110,181,51,select.bind(group*10),"224262",21))
+	for slot in 10:
+		items.append(m.button(p,"",677+(slot%2)*290,180+floori(slot/2.0)*65,278,54,pick.bind(slot),"192e4d",20))
+	tip=m.words(p,"",675,510,576,53,19,m.CYAN)
+	m.words(p,"試玩不計戰績，也不會更動你的球員。",675,554,576,39,17,"9bb4cf")
+	drill_btn=m.button(p,"練習",677,614,276,68,drill,"245b79",21)
+	m.button(p,"單挑搶五    1v1",966,614,279,68,start.bind(8),m.GOLD,23)
+	paused=false
+	rate=1.0
+	select(index)
+
+func stage(p,x,y):
 	# Separate world keeps the showroom camera and lighting out of live play.
 	var holder=SubViewportContainer.new()
-	m.place(p,holder,28,79,606,483)
+	m.place(p,holder,x,y,606,483)
 	holder.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var view=SubViewport.new()
 	view.size=Vector2i(606,483)
@@ -74,30 +101,6 @@ func open():
 	var light=DirectionalLight3D.new()
 	light.rotation_degrees=Vector3(-42,-32,0)
 	view.add_child(light)
-	m.button(p,"左轉",51,486,91,45,turn.bind(-1),"234365",17)
-	m.button(p,"右轉",523,486,91,45,turn.bind(1),"234365",17)
-	title=m.words(p,"",51,546,375,49,26,"ffffff",true)
-	counter=m.words(p,"",411,551,206,40,17,"b8cbdf")
-	m.plate(p,51,606,561,4,"375272",2)
-	bar=m.plate(p,51,606,1,4,m.CYAN,2)
-	pause_btn=m.button(p,"暫停",51,629,173,46,toggle,"264562",19)
-	rate_btn=m.button(p,"速度  1×",242,629,175,46,slower,"264562",19)
-	m.button(p,"下一格   F",435,629,177,46,step,"264562",19)
-	m.words(p,"控衛動作室",677,30,368,56,32,"ffffff",true)
-	m.button(p,"返回主場",1091,36,155,48,exit_lab,"233a5e",18)
-	mode_buttons.clear()
-	items.clear()
-	for group in 3:
-		mode_buttons.append(m.button(p,["控球","進攻","防守"][group],677+group*193,110,181,51,select.bind(group*10),"224262",21))
-	for slot in 10:
-		items.append(m.button(p,"",677+(slot%2)*290,180+floori(slot/2.0)*65,278,54,pick.bind(slot),"192e4d",20))
-	tip=m.words(p,"",675,510,576,53,19,m.CYAN)
-	m.words(p,"試玩不計戰績，也不會更動你的球員。",675,554,576,39,17,"9bb4cf")
-	drill_btn=m.button(p,"練習",677,614,276,68,drill,"245b79",21)
-	m.button(p,"單挑搶五    1v1",966,614,279,68,start.bind(8),m.GOLD,23)
-	paused=false
-	rate=1.0
-	select(index)
 
 func exit_lab():
 	m.arena.visible=true
@@ -217,5 +220,6 @@ func show_frame():
 		ball.visible=fly<0.31
 	ball.position=pos
 	ball.rotation.x=-t*TAU
+	if not is_instance_valid(counter): return
 	counter.text="%02d / %02d 格   ·   60 Hz"%[roundi(t*length*60),roundi(length*60)]
 	bar.size.x=maxf(1,561*t)

@@ -26,8 +26,8 @@ const PAD={JOY_BUTTON_A:"pass",JOY_BUTTON_B:"dash",JOY_BUTTON_X:"shot",JOY_BUTTO
 var pad_id=-1
 var pad_hints=false
 var pressed_by={}
-var joy_center=Vector2(112,593)
-const JOY = Vector2(112,593)
+var joy_center=Vector2(151,573)
+const JOY = Vector2(151,573)
 var career = Career.new()
 var game
 var arena
@@ -59,6 +59,11 @@ var net_ui
 var pause_button
 var online_edit=false
 var lab
+var lobby
+var profile_only=false
+var controls
+var free_ui
+var reset_button
 var gym
 var gear
 var timing_meter
@@ -67,7 +72,6 @@ var hold_start=-1
 var compact=false
 var stick_pad
 var stick_label
-var keyboard_line
 var cloud_button
 var cloud_poll=0.0
 var court_audio=preload("res://src/court_audio.gd").new()
@@ -102,11 +106,14 @@ func _ready():
 	gym=preload("res://src/training_room.gd").new(self)
 	gear=preload("res://src/locker_kit.gd").new(self)
 	lab=preload("res://src/guard_lab.gd").new(self)
+	lobby=preload("res://src/lobby.gd").new(self)
+	free_ui=preload("res://src/free_ui.gd").new(self)
 	create_hud()
 	rebuild()
-	home()
 	if OS.has_feature("web"):
 		career.cloud=JavaScriptBridge.get_interface("CourtCloud")
+	home()
+	if OS.has_feature("web"):
 		if career.cloud and career.cloud.resume(career.portable()):
 			overlay("cloud_loading")
 			words(panel,"正在讀取雲端球員…",300,303,680,80,28,CYAN)
@@ -214,6 +221,7 @@ func button(parent,value,x,y,w,h,callback,tone="263c61",px=20,r=10):
 	var b=Button.new()
 	b.text=value
 	b.focus_mode=Control.FOCUS_NONE
+	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	style_button(b,tone,r)
 	b.add_theme_font_size_override("font_size",px)
 	if callback.is_valid():
@@ -246,17 +254,11 @@ func create_hud():
 	badges.block_tip.add_theme_color_override("font_outline_color",Color(INK))
 	sound_button=button(screen,"音效 關" if court_audio.muted else "音效 開",224,22,109,48,toggle_sound,INK,18)
 	pause_button=button(screen,"暫停  P",1140,22,116,48,pause_game,INK)
-	stick_pad=plate(screen,31,512,162,162,"10203d77",81,"ffffff9f",3)
-	knob=plate(screen,77,558,70,70,"e1efffc3",35,"ffffff",3)
-	stick_label=words(screen,"WASD",38,679,148,30,16)
-	for row in [["pass",980,562,100],["dash",1070,454,95],["shot",1101,559,126],["skill",850,602,109]]:
-		var id=row[0]
-		var b=button(screen,"",row[1],row[2],row[3],row[3] if id!="skill" else 76,Callable(),GOLD if id=="shot" else (CYAN if id=="skill" else "162644ee"),21 if id=="shot" else 18,16 if id=="skill" else 68)
-		b.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		buttons[id]=b
-	keyboard_line=words(screen,"",859,654,407,52,17,"eef6ff")
-	keyboard_line.add_theme_constant_override("outline_size",7)
-	keyboard_line.add_theme_color_override("font_outline_color",Color(INK))
+	stick_pad=plate(screen,70,492,162,162,"10203d77",81,"ffffff9f",3)
+	knob=plate(screen,116,538,70,70,"e1efffc3",35,"ffffff",3)
+	stick_label=words(screen,"WASD  移動",77,663,148,32,16)
+	controls=preload("res://src/controls.gd").new(self)
+	controls.build()
 	plate(screen,282,658,550,46,"0b162ef0",23)
 	badges.hint=words(screen,"",282,658,550,46,17)
 	badges.flash=words(screen,"",767,142,485,47,26,GOLD)
@@ -278,7 +280,7 @@ func create_hud():
 	plate(training,397,8,486,104,INK,16)
 	tally=words(training,"",402,14,476,44,21,CYAN)
 	badges.report=words(training,"",402,55,476,45,18,GOLD)
-	button(training,"重來  R",1007,22,120,48,retry,INK,19)
+	reset_button=button(training,"重來  R",1007,22,120,48,retry,INK,19)
 	slow_button=button(training,"速度  1×",892,22,106,48,toggle_speed,INK,17)
 	advance_button=button(training,"下一格  F",892,79,123,43,advance_one,GOLD,17)
 	timeline=plate(training,23,141,346,112,"0a1832f2",13)
@@ -290,7 +292,13 @@ func create_hud():
 	hand_bar=plate(timeline,190,81,54,16,CYAN,4)
 	cursor=plate(timeline,190,43,3,60,"ffffff",1)
 
+	free_ui.build()
+
 func clear_panel():
+	if mode=="home":
+		lobby.preview=null
+		arena.cam.cull_mask=1
+		arena.visible=true
 	if is_instance_valid(panel):
 		ui.remove_child(panel)
 		panel.queue_free()
@@ -322,21 +330,14 @@ func home():
 	training.visible=false
 	arena.zone_enabled=false
 	arena.sync(game,1)
-	plate(panel,35,31,317,101,"0d1a34f5",15)
-	words(panel,"天台鬥牛",57,32,280,66,44,"ffffff",true)
-	words(panel,"ROOFTOP    /    3 × 3",60,89,270,31,19,GOLD,true)
-	button(panel,"六人連線    3 對 3",978,34,263,63,net_ui.menu,CYAN,23)
-	button(panel,"球員培養    ·    %d 點"%career.available(),978,110,263,56,gym.open,"215875",20)
-	cloud_control(panel,978,179,263,52)
-	button(panel,"裝備與潛能",978,245,263,52,gear.open,"274566",20)
-	plate(panel,36,586,1208,104,"0c172ff7",16)
-	words(panel,"Lv.%d   /   #"%career.level()+str(career.number)+"   "+career.nick,61,596,395,47,26,CYAN,true)
-	words(panel,Career.POSITIONS[career.role]+"    ·    "+Career.SKILLS[career.skill]+"  Lv."+str(1+career.mastery[career.skill]),62,641,460,35,19,"e0eaf8",true)
-	button(panel,"控衛試玩    /    30 招",978,313,263,56,lab.open,GOLD,21)
-	button(panel,"練習場",490,608,158,60,drill_menu,CYAN,22)
-	button(panel,"玩法",664,608,115,60,help)
-	button(panel,"球員與拜師",793,608,178,60,locker)
-	button(panel,"單機比賽" if career.learned.size()>0 else "建立球員",986,605,231,66,start_or_enroll,GOLD,25)
+	arena.cam.cull_mask=0
+	lobby.draw()
+
+func free_play():
+	begin_drill(Game.FREE)
+
+func edit_profile():
+	locker(false,true)
 
 func start_or_enroll():
 	if career.learned.is_empty():
@@ -357,29 +358,24 @@ func start():
 	update_hud()
 
 func drill_menu():
+	if practice and practice.index==Game.FREE: practice=null
 	if lab.trial:
 		lab.open()
 		return
 	overlay("drills")
-	plate(panel,113,49,1054,618,INK,18,"456080",2)
-	words(panel,"練習場",157,76,240,55,36,GOLD,true)
-	words(panel,"T 速度　 F 逐格　 R 重來　 P 暫停　 ·　 不計戰績",495,80,618,46,19,CYAN)
-	words(panel,"干擾圈",157,137,111,46,19,"ffffff",true)
-	for i in 3:
-		plate(panel,283+i*165,146,25,25,Contest.COLORS[i],14)
-		words(panel,Contest.DESCRIPTIONS[i],318+i*165,135,122,46,19,Contest.COLORS[i],true)
-	for i in 6:
-		var x=156+(i%3)*328
-		var y=204+floori(i/3.0)*153
-		var tip=["煞停拔起，或突破後換手","騙起防守者，往空檔切入","球離手前起跳","追上舉球動作","等對手往籃框移動","擋住身後對手再跳"][i]
-		button(panel,Practice.NAMES[i]+"\n"+tip,x,y,310,134,begin_drill.bind(i),"213d5d" if i<2 or i in [5,6] else "214d53",20,13)
-	for i in 4:
-		button(panel,Practice.NAMES[i+10],156+i*174,507,159,55,begin_drill.bind(i+10),"225976",20)
-	button(panel,"變向過人",854,507,270,55,begin_drill.bind(9),CYAN,22)
-	button(panel,"返回主場",156,581,206,56,abandon)
-	button(panel,"籃下三選一",382,581,218,56,begin_drill.bind(6),"225976",20)
-	button(panel,"兩拍封阻",618,581,218,56,begin_drill.bind(7),"225976",20)
-	button(panel,"1 對 1    搶五",854,579,270,59,begin_drill.bind(8),GOLD,22)
+	plate(panel,62,35,1156,650,"0c1932fa",22)
+	words(panel,"專項練習",106,64,337,60,37,"ffffff",true)
+	words(panel,"挑一個想練的動作，完成後會自動重來。",107,125,685,40,20,"bcd2ea",true)
+	button(panel,"返回主場",1000,72,168,60,abandon)
+	var groups=[[0,9,1,11,10],[12,13,6,8],[2,3,4,7,5]]
+	for group in 3:
+		var x=107+group*361
+		words(panel,["運球與跳投","攻框與實戰","防守與籃板"][group],x,177,323,49,23,CYAN,true)
+		for j in groups[group].size():
+			var id=groups[group][j]
+			button(panel,Practice.NAMES[id],x,238+j*75,339,62,begin_drill.bind(id),"245070" if id==8 else "1b3353",22)
+	button(panel,"自由練球",468,538,339,62,free_play,GOLD,23)
+	words(panel,"T   切換速度　　　 F   逐格　　　 R   重來　　　 P   暫停",125,616,1030,45,18,"bbcee2")
 
 func begin_drill(i,guest=null):
 	clear_panel()
@@ -387,6 +383,7 @@ func begin_drill(i,guest=null):
 	advance_button.visible=false
 	slow_button.text="速度  1×"
 	practice=Practice.new(guest if guest else career,i)
+	free_ui.configure(i==Game.FREE)
 	mode="play"
 	screen.visible=true
 	training.visible=true
@@ -423,6 +420,9 @@ func update_rep(dt):
 
 func drill_hud():
 	var i=practice.index
+	if i==Game.FREE:
+		free_ui.refresh()
+		return
 	if i==8:
 		timeline.visible=false
 		advance_button.text="下一格  F" if practice.active else "再戰  F"
@@ -497,7 +497,8 @@ func options(items,index,x,w):
 	style_button(box,"1f3455")
 	return place(panel,box,x,172,w,53)
 
-func locker(for_network=false):
+func locker(for_network=false,profile=false):
+	profile_only=profile
 	online_edit=for_network
 	overlay("locker")
 	plate(panel,145,40,990,640,INK,20,"546b8a",2)
@@ -525,11 +526,19 @@ func locker(for_network=false):
 	guide=words(panel,"",190,448,896,47,20,CYAN,true)
 	words(panel,"使用招式並完賽後升 1 級，最高 5 級。"+("已啟用雲端同步。" if career.connected else "進度儲存在這台裝置。"),190,497,906,36,18,"c7d3e9",true)
 	error_label=words(panel,"",190,538,915,40,19,RED,true)
-	button(panel,"返回",190,589,172,59,net_ui.menu if online_edit else home)
-	button(panel,"儲存並返回連線" if online_edit else "裝備上場",812,585,276,65,submit,GOLD,24)
+	button(panel,"返回",190,589,172,59,cancel_locker)
+	var save_label="儲存球員" if profile_only else ("儲存並開房" if net_ui.pending_action=="host" else "儲存並加入" if net_ui.pending_action=="join" else "儲存並返回連線") if online_edit else "裝備上場"
+	button(panel,save_label,812,585,276,65,submit,GOLD,24)
 	if not online_edit or net_ui.pending_action=="":
 		button(panel,"儲存並培養",387,589,212,59,submit.bind(true),"235a73",20)
 	choose(career.skill)
+
+func cancel_locker():
+	if online_edit and net_ui.pending_action=="join": net_ui.join_screen()
+	elif online_edit and net_ui.pending_action=="": net_ui.menu()
+	else:
+		net_ui.pending_action=""
+		home()
 
 func choose(i):
 	selected=i
@@ -550,6 +559,9 @@ func submit(train=false):
 	if train:
 		gym.open(online_edit)
 		return
+	if profile_only:
+		home()
+		return
 	if online_edit:
 		net_ui.after_editor()
 		return
@@ -559,20 +571,26 @@ func submit(train=false):
 
 func help():
 	overlay("help")
-	plate(panel,242,67,796,585,INK,18)
-	words(panel,"半場規則",280,93,700,58,34,GOLD,true)
+	plate(panel,117,33,1046,654,"0b1931fc",21)
+	words(panel,"操作說明",165,59,355,60,37,"ffffff",true)
+	button(panel,"返回主場",944,64,161,55,home)
+	words(panel,"用 WASD、方向鍵或左搖桿移動。右下大鍵會跟著球權切換。",166,125,950,52,22,CYAN,true)
+	for col in 3:
+		words(panel,["鍵盤   /   手把","進攻","防守"][col],[166,401,789][col],190,285,38,19,GOLD,true)
 	var rows=[
-		"2 分鐘搶 11 分，平手加賽。抄截、搶板後可直接反攻。",
-		"手把左搖桿移動，A 傳球、B 突破、X 投籃、Y 招牌技。",
-		"WASD 移動，Shift 控速。L 起手接 K 切入，起跳初段可按 J 分球。",
-		"J    傳球或要球，防守盯防，出手後卡位。火鍋後按 K 撲球。",
-		"K   突破時左右連切，鬆開方向急停。再按 K 後撤，防守時抄截。",
-		"L   外線綠區放開。籃下按住直接攻框，抬球接 K 拉桿或 J 分球。",
-		"I     持球用招牌技，無球按住掩護，防守回追。L 封阻或搶板。"]
+		["L   /   X","按住投籃，綠區放開","火鍋、搶籃板"],
+		["K   /   B","突破，再按一次後撤","抄截、撲球"],
+		["J   /   A","傳球、無球時要球","按住盯防或卡位"],
+		["I    /   Y","招牌技、無球時掩護","加速回追"]]
 	for i in rows.size():
-		words(panel,rows[i],282,157+53*i,730,49,20,CYAN if i==2 else "ffffff",true)
-	button(panel,"返回主場",478,554,324,63,home,GOLD,23)
-	button(panel,"授權資訊",819,566,159,43,licenses,"253656",16)
+		var y=239+i*57
+		plate(panel,159,y,956,1,"304461",0)
+		for col in 3:
+			words(panel,rows[i][col],[168,401,789][col],y+2,[192,370,319][col],51,21,"ffffff",true)
+	words(panel,"輕點投籃或按 U 假投。靠近籃框按住投籃可直接攻框，抬球時按 K 拉桿。",166,470,961,45,19,"c3d6ee",true)
+	words(panel,"半場 3 對 3，兩分鐘搶 11 分。抄截或搶到籃板就能反攻。",166,516,963,41,19,"c3d6ee",true)
+	button(panel,"授權資訊",164,588,154,54,licenses,"253656",17)
+	button(panel,"開始練球",790,580,320,66,free_play,GOLD,24)
 
 func licenses():
 	overlay("credits")
@@ -601,6 +619,9 @@ func pause_game():
 	game.catch_press=false
 	game.actors[game.active].pending=""
 	overlay("pause")
+	if practice and practice.index==Game.FREE:
+		free_ui.pause()
+		return
 	plate(panel,378,164,524,390,INK,18)
 	words(panel,"練習暫停" if practice else "比賽暫停",385,192,510,59,33,GOLD)
 	words(panel,"練習不影響生涯紀錄" if practice else "返回主場會放棄這場比賽的進度",390,253,500,45,19)
@@ -716,8 +737,6 @@ func update_hud():
 		buttons["pass"].disabled=true
 		buttons.shot.disabled=true
 		buttons.dash.disabled=who.pos.distance_to(game.landing)>3.55 or game.floor_delay(who)>Game.BUFFER_TICKS/60.0
-	if compact:
-		keyboard_line.text=("%s   %s   %s   %s"%[buttons["pass"].text,buttons.dash.text,buttons.shot.text,buttons.skill.text]).replace("\n"," ")
 	if board and game.block_by>=0 and game.drill<0:
 		badges.hint.text="地板球　往白圈移動，靠近時按 K 撲球"
 	elif board:
@@ -754,8 +773,8 @@ func update_hud():
 	if who.recover>0 and not off:
 		badges.hint.text="失去重心　按住 J 鬆開方向站穩，再回追"
 	if practice: drill_hud()
+	controls.update(off,own,board,shot,coming)
 	if pad_hints:
-		keyboard_line.text=pad_text(keyboard_line.text)
 		badges.hint.text=pad_text(badges.hint.text)
 
 func pad_text(value):
@@ -812,9 +831,8 @@ func _physics_process(dt):
 		update_hud()
 		if game.phase==Game.Phase.FINAL:
 			finish()
-	elif mode=="home":
-		game.age+=dt
-		arena.sync(game,dt)
+	elif mode=="home" and lobby.preview:
+		lobby.preview.update(dt)
 
 func _exit_tree():
 	if net_ui and not OS.has_feature("web"): net_ui.cleanup()
@@ -869,7 +887,10 @@ func pointer(index,pos,down,moving):
 			stick=radial((pos-joy_center)/STICK_TRAVEL,0.085)
 		else:
 			for k in buttons:
-				if not buttons[k].disabled and buttons[k].get_global_rect().has_point(pos):
+				if buttons[k].visible and not buttons[k].disabled and buttons[k].get_global_rect().get_center().distance_to(pos)<=buttons[k].size.x*0.5+6:
+					if k=="fake":
+						controls.fake()
+						break
 					fingers[index]=k
 					route(k,true,index)
 					break
@@ -879,11 +900,10 @@ func pointer(index,pos,down,moving):
 func set_compact(value):
 	if compact==value: return
 	compact=value
-	for b in buttons.values(): b.visible=not value
+	controls.device(value)
 	stick_pad.visible=not value
 	stick_label.visible=not value
 	knob.visible=not value
-	keyboard_line.visible=value
 
 func _input(e):
 	if mode=="play":
@@ -924,12 +944,28 @@ func _input(e):
 			if mode=="pause": resume()
 			else: pause_game()
 			return
+		if e.pressed and key==KEY_ESCAPE and mode in ["drills","join","help","net_menu","locker","credits"]:
+			if mode=="credits": help()
+			elif mode=="drills": abandon()
+			elif mode=="net_menu": net_ui.leave()
+			elif mode=="locker": cancel_locker()
+			else: home()
+			return
+		if mode=="home" and key==KEY_ENTER and e.pressed:
+			free_play()
+			return
+		if mode=="play" and practice and practice.index==Game.FREE and key==KEY_Q and e.pressed:
+			free_ui.next_spot()
+			return
 		if mode=="play" and practice and e.pressed and key in [KEY_T,KEY_F]:
 			if key==KEY_T: toggle_speed()
 			else: advance_one()
 			return
 		if mode=="play" and practice and key==KEY_R and e.pressed:
 			retry()
+			return
+		if mode=="play" and key==KEY_U and e.pressed and not buttons.fake.disabled and (not practice or practice.active):
+			controls.fake()
 			return
 		if mode=="play" and key in KEYS and (not practice or practice.active or not e.pressed):
 			route(KEYS[key],e.pressed,"key"+str(key))

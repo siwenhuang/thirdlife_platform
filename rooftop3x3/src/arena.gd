@@ -642,7 +642,7 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 			a.pose.legs(a,j,dt,not airborne and not diving)
 			a.pose.arms(a,j,dt,game,i,ball,hand,handling,gather,blocking)
 		if a.rig:
-			a.rig.match_pose(game,i,a,motion,dt,airborne,blocking,handling or gather or (game.phase==game.Phase.PASS and (owns or game.receiver==i)))
+			a.rig.match_pose(game,i,a,motion,dt,airborne,blocking,handling or gather or (game.phase==game.Phase.PASS and (owns or game.receiver==i)),ball,dribble_age,shown_hand)
 		a.pose.initialized=true
 	var pos = avatars[game.active].base.position
 	indicator.position = pos+Vector3.UP*0.083

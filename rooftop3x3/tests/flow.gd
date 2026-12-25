@@ -65,8 +65,8 @@ func run():
 	m.resume()
 	m.game.scores=[10,8]
 	m.game.actors[3].pos=Vector2(6,0.5)
-	m.pointer(3,Vector2(893,638),true,false)
-	m.pointer(3,Vector2(893,638),false,false)
+	m.pointer(3,m.buttons.skill.get_global_rect().get_center(),true,false)
+	m.pointer(3,m.buttons.skill.get_global_rect().get_center(),false,false)
 	for j in 70: m._physics_process(1.0/60)
 	await process_frame
 	verify(m.mode=="final" and m.career.games==1 and m.career.wins==1,"finish")
@@ -84,8 +84,8 @@ func run():
 			m.pointer(11,Vector2(1160,610),true,false)
 			for j in 13: m._physics_process(1.0/60)
 			verify(not m.timing_meter.visible and m.buttons.dash.text.contains("拉桿"),"context controls")
-			m.pointer(12,Vector2(1111,503),true,false)
-			m.pointer(12,Vector2(1111,503),false,false)
+			m.pointer(12,m.buttons.dash.get_global_rect().get_center(),true,false)
+			m.pointer(12,m.buttons.dash.get_global_rect().get_center(),false,false)
 			m.pointer(11,Vector2(1160,610),false,false)
 			for j in 14: m._physics_process(1.0/60)
 			verify(m.game.shot_kind==3 and m.game.at_rim(),"multi-touch reverse")

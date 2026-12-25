@@ -1,7 +1,7 @@
 extends RefCounted
 const Game = preload("res://src/match.gd")
 const Contest = preload("res://src/contest.gd")
-const NAMES = ["急停與變向","假投真切","跳投封阻","上籃封阻","灌籃封阻","卡位搶板","籃下三選一","兩拍封阻","單挑搶五","變向過人","急停跳投","後撤跳投","切入上籃","突破灌籃"]
+const NAMES = ["急停與變向","假投真切","跳投封阻","上籃封阻","灌籃封阻","卡位搶板","籃下三選一","兩拍封阻","單挑搶五","變向過人","急停跳投","後撤跳投","切入上籃","突破灌籃","自由練球"]
 const GUIDE = [
 	"橫移後放開方向，立即按住 L。也可按 K 突破再反向。",
 	"點一下 L 騙起防守者，接著按 K，切入後按住 L。",
@@ -16,8 +16,15 @@ const GUIDE = [
 	"按 K 突破，途中按住 L，綠區放開。",
 	"連按兩次 K 後撤，接著按住 L，綠區放開。",
 	"按 K 往前切，進入上籃距離後按住 L。",
-	"按 K 衝向籃框，靠近籃框時按住 L 完成灌籃。"
+	"按 K 衝向籃框，靠近籃框時按住 L 完成灌籃。",
+	"按住 L 投籃，指針到綠區時放開。"
 ]
+const SPOTS=[Vector2(0,5.74),Vector2(0,8.57),Vector2(-5.58,5.85),Vector2(5.58,5.85),Vector2(-1.22,3.05),Vector2(1.22,3.05)]
+const LOCATIONS=["罰球線","弧頂三分","左翼三分","右翼三分","籃下左側","籃下右側"]
+var spot=0
+var streak=0
+var best=0
+var feedback=0.0
 var index
 var game
 var profile
@@ -49,6 +56,13 @@ func reset_rep():
 		game.actors[i].enabled=i==0 or (i==3 and index!=0 and index<10)
 	var me=game.actors[0]
 	var rival=game.actors[3]
+	if index==Game.FREE:
+		game.drill=Game.FREE
+		game.rng.randomize()
+		me.pos=SPOTS[spot]
+		feedback=0
+		game.msg(LOCATIONS[spot],0.95)
+		return
 	if index==1:
 		me.pos=Vector2(0,6.2)
 		rival.pos=Vector2(0,4.85)
@@ -59,7 +73,7 @@ func reset_rep():
 		rival.pos=game.RIM+lane*distance
 		me.pos=rival.pos-lane*1.16
 		game.ai_wait=1.38
-	if index>=10:
+	if index>=10 and index<Game.FREE:
 		game.drill=index
 		me.pos=Vector2(0,[7.65,6.65,5.72,5.12][index-10])
 		if index>=12: me.role=2 if index==12 else 4
@@ -102,7 +116,32 @@ func record(ok,label,why):
 	report=why
 	countdown=2.25
 
+func free_step(dt,direction):
+	var g=game
+	feedback=maxf(0.0,feedback-dt)
+	g.step(dt,direction)
+	# The return starts exactly once when the shot reaches the rim.
+	if g.phase!=Game.Phase.RESET or g.elapsed!=0.0: return
+	attempts+=1
+	if g.good: hits+=1
+	streak=streak+1 if g.good else 0
+	best=maxi(best,streak)
+	var move=Contest.NAMES[g.shot_kind]
+	if g.shot_kind==Contest.Kind.JUMPER:
+		move="三分" if g.pts==3 else "跳投"
+		if g.dunk: move="灌籃"
+		elif g.release_special==1: move="弧光三分"
+		elif absi(g.release_offset)<=Game.GREEN*60: move+="・完美出手"
+		else: move+="・%s %d 格"%["偏早" if g.release_offset<0 else "偏晚",absi(g.release_offset)]
+	report="%s   %.1f m"%[move,g.release_pos.distance_to(Game.RIM)]
+	result="命中" if g.good else "未進"
+	feedback=2.2
+	g.msg(result+"   "+report,1.25)
+
 func step(dt,direction):
+	if index==Game.FREE:
+		free_step(dt,direction)
+		return
 	if not active:
 		countdown-=dt
 		if countdown<=0:
@@ -112,7 +151,7 @@ func step(dt,direction):
 		passed_in_air=game.origin.y>1.53 and game.actors[0].jump>0
 	game.step(dt,direction)
 	var g=game
-	if index>=10:
+	if index>=10 and index<Game.FREE:
 		if g.phase==Game.Phase.SHOT:
 			took_shot=true
 			# Let the shot and landing finish before freezing the report.

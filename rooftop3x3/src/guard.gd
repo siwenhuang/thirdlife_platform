@@ -9,6 +9,7 @@ const IDS=["BounceR","BounceL","Push","DriveR","DriveL","CrossR","CrossL","Plant
 const TITLES=["右手控球","左手控球","推進運球","右路突破","左路突破","換到右手","換到左手","急停煞車","後撤步","無球空切",
 	"收球起手","跳投壓腕","假投","跨步上籃","空中拉桿","雙手灌籃","胸前傳球","迎球接應","無球跑動","站定掩護",
 	"防守預備","向右滑步","向左滑步","轉身回追","伸手抄球","起跳封阻","背身卡位","雙手搶板","飛撲救球","對抗卸力"]
+const Pose=preload("res://src/pose.gd")
 var model
 var sk
 var player
@@ -130,7 +131,38 @@ func choose(g,i,a,velocity):
 	elif p.dash>0: return [9,1-p.dash/0.28]
 	return [18,cycle if velocity.length()>0.4 else 0.0]
 
-func match_pose(g,i,a,motion,dt,air,blocking,ball):
+# Solve against the final animated armature, including the kit's non-uniform
+# scale. The original joint chain remains the target for unplanted limbs.
+func plant(a,j,thigh,shin,foot):
+	var hip=sk.get_bone_global_pose(bones.Hips)
+	var origin=hip*sk.get_bone_rest(thigh).origin
+	var ankle=sk.to_local(a.pose.foot[j])
+	var pole=Vector3((2*j-1)*0.24,0,1)
+	var q=Pose.links(ankle-origin,pole,0.325,0.305)
+	sk.set_bone_pose_rotation(thigh,hip.basis.get_rotation_quaternion().inverse()*q[0])
+	sk.set_bone_pose_rotation(shin,q[1])
+	var turn=Quaternion(Vector3.UP,wrapf(a.pose.foot_yaw[j]-a.base.rotation.y,-PI,PI))
+	sk.set_bone_pose_rotation(foot,(q[0]*q[1]).inverse()*turn)
+
+func follow_ball(a,j,arm,elbow,suffix,ball_pos,cycle,hand):
+	# The centre of the palm is one ball radius plus the palm pad above
+	# the surface. Flatten the fingers into the upward catch and push.
+	var side=1.0 if j==0 else -1.0
+	var weight=smoothstep(0.52,0.99,hand*side)*(1.0-smoothstep(0.10,0.245,absf(cycle-0.5)))
+	if weight<0.001: return
+	var hand_id=bones["Hand"+suffix]
+	var chest=sk.get_bone_global_pose(bones.Chest)
+	var origin=chest*sk.get_bone_rest(arm).origin
+	var palm=sk.to_local(ball_pos+Vector3.UP*0.265)
+	var flat=Quaternion(Vector3.RIGHT,-1.50+0.6*(cycle-0.5))
+	var wrist=palm-flat*Vector3(0,-0.056,0.008)
+	var q=Pose.links(wrist-origin,Vector3(-side*0.46,-0.4,-1),0.28,0.24)
+	var up=chest.basis.get_rotation_quaternion().inverse()*q[0]
+	sk.set_bone_pose_rotation(arm,sk.get_bone_pose_rotation(arm).slerp(up,weight))
+	sk.set_bone_pose_rotation(elbow,sk.get_bone_pose_rotation(elbow).slerp(q[1],weight))
+	sk.set_bone_pose_rotation(hand_id,angles[hand_id].slerp((q[0]*q[1]).inverse()*flat,weight))
+
+func match_pose(g,i,a,motion,dt,air,blocking,ball,ball_pos,cycle,hand):
 	var state=choose(g,i,a,motion)
 	var hip=sample(state[0],state[1],dt)
 	var body=a.body
@@ -161,4 +193,7 @@ func match_pose(g,i,a,motion,dt,air,blocking,ball):
 		sk.set_bone_pose_rotation(thigh,(pelvis.inverse()*core*a.legs[j].quaternion).slerp(angles[thigh],weight))
 		sk.set_bone_pose_rotation(shin,a.knees[j].quaternion.slerp(angles[shin],weight))
 		sk.set_bone_pose_rotation(foot,a.shoes[j].quaternion.slerp(angles[foot],weight))
+		if not air and a.pose.was_grounded[j]: plant(a,j,thigh,shin,foot)
+		if ball and g.phase==g.Phase.LIVE and g.charge<0 and g.wind<=0 and g.fake_time<=0 and g.rhythm.blend<=0:
+			follow_ball(a,j,arm,elbow,suffix,ball_pos,cycle,hand)
 	labels()

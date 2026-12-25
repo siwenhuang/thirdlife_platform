@@ -41,8 +41,29 @@ func launch():
 	var previous=Internet.cached()
 	if previous and (invited=="" or invited==previous[1]):
 		connect_cloud(previous[1],previous[2])
+	elif invited!="": join_screen()
 	elif fragment=="pg": m.lab.open()
-	else: menu()
+	elif fragment=="free": m.free_play()
+	elif m.mode!="home": m.home()
+
+func join_screen():
+	cleanup()
+	pending_action=""
+	m.overlay("join")
+	var p=m.panel
+	m.plate(p,320,139,640,442,"0e1d36",23,"395476",2)
+	m.words(p,"加入好友房",358,174,564,62,36,m.GOLD)
+	m.words(p,"請輸入朋友提供的六位數房號",350,239,580,48,21)
+	pin=m.field(invited,380,520,6)
+	pin.position.y=303
+	pin.placeholder_text="六位數房號"
+	pin.alignment=HORIZONTAL_ALIGNMENT_CENTER
+	pin.text_submitted.connect(func(_s): join())
+	status=m.words(p,"加入前可設定球員" if m.career.learned.is_empty() else "已帶入邀請房號" if invited!="" else "",355,370,570,55,18,m.CYAN)
+	m.button(p,"返回主場",380,464,186,66,leave)
+	m.button(p,"加入房間",579,464,321,66,join,m.GOLD,23)
+	if invited=="": pin.grab_focus()
+
 
 func connect_cloud(code="",token="",entry=""):
 	cleanup()
@@ -79,7 +100,7 @@ func menu(message="",success=false):
 	var c=m.career
 	var fresh=c.learned.is_empty()
 	m.plate(p,130,157,1020,86,"1c3052")
-	var profile="第一次上場？選擇開房或加入，接著設定你的球員。" if fresh and public_mode else "請先建立你的球員，選擇位置與招式。" if fresh else "Lv.%d   #%d   %s    /    %s    /    %s"%[c.level(),c.number,c.nick,Career.POSITIONS[c.role],Career.SKILLS[c.skill]]
+	var profile="先建立球員，再開房或加入好友。" if fresh and public_mode else "請先建立你的球員，選擇位置與招式。" if fresh else "Lv.%d   #%d   %s    /    %s    /    %s"%[c.level(),c.number,c.nick,Career.POSITIONS[c.role],Career.SKILLS[c.skill]]
 	m.words(p,profile,157,173,760,54,22,m.GOLD,true)
 	m.button(p,"建立球員" if fresh else "編輯球員",938,173,188,54,editor,m.GOLD if fresh else "375074")
 	m.plate(p,130,269,380,228,"152843")
@@ -146,7 +167,7 @@ func host():
 	lobby()
 
 func join():
-	last_ip=address.text.strip_edges()
+	if not public_mode: last_ip=address.text.strip_edges()
 	var code=pin.text.strip_edges()
 	if public_mode:
 		if code.length()!=6 or not code.is_valid_int() or code.to_int()<100000:

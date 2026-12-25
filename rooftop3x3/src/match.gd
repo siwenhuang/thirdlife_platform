@@ -15,6 +15,9 @@ const OFFENSE = [Vector2(0,8.9),Vector2(-6.22,5.4),Vector2(4.3,3.75)]
 const DEFENSE = [Vector2(1.23,7.3),Vector2(-4.72,4.28),Vector2(2.69,2.78)]
 const SPEEDS = [4.9,4.42,4.55,4.22,3.97]
 const GOAL = 11
+const FREE = 14
+var release_offset=0
+var release_special=-1
 var profile
 var online=false
 var roster=[]
@@ -167,6 +170,7 @@ func bot_finish():
 
 func release_jump():
 	var error=charge-PURE
+	release_offset=roundi(error*60)
 	var miss=maxf(0.0,absf(error)-GREEN)
 	var label=("後撤跳投" if chain.step_shot else "急停跳投") if pull_up else ""
 	var mark="完美出手" if miss<=0 else ("出手偏早" if error<0 else "出手偏晚")
@@ -526,6 +530,13 @@ func ball_position():
 		if drill<0:
 			return origin.lerp(ball_at(landing,2.28),t)+Vector3.UP*2.5*t*(1-t)
 		return origin.lerp(ball_at(landing,0.4),t)+Vector3.UP*3.1*t*(1-t)
+	if phase==Phase.RESET and drill==FREE:
+		# A single bounce back to the moving ball handler.
+		var dest=ball_at(p.pos,1.18)
+		var u=clampf((t-0.13)/0.87,0.0,1.0)
+		var point=origin.lerp(dest,u)
+		point.y=0.21+(origin.y-0.21)*(1.0-pow(u/0.62,2)) if u<0.62 else 0.21+0.97*(1.0-pow((1.0-u)/0.38,2))
+		return point
 	if phase == Phase.RESET and last_shot_hit:
 		return ball_at(RIM,maxf(0.23,3.05-7*elapsed*elapsed))
 	if at_rim(): return gather_ball()
@@ -568,6 +579,7 @@ func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 	released_mark=Contest.primary(self,owner)
 	var tight=Contest.pressure(self,owner,released_mark) if released_mark>=0 else 0.0
 	release_tick=tick
+	release_special=special
 	block_by=-1
 	block_frame=-1
 	last_pressure=tight
@@ -590,7 +602,7 @@ func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 	if (p.role==1 and pts==3) or (p.role==2 and pts==2) or (p.role>=3 and d<2):
 		rate += 0.12
 	rate -= tight*0.35 + maxf(0,d-7.5)*0.11
-	if drill<0 and pts==3:
+	if (drill<0 or drill==FREE) and pts==3:
 		# Range, defensive position and balance apply to both sides.
 		rate-=0.07+0.21*tight+0.052*maxf(0,d-ARC)
 		if p.role>=3: rate-=0.11
@@ -1212,6 +1224,14 @@ func resolve():
 				consume(owner)
 				if charge>=0: drifting=false
 		Phase.SHOT:
+			if drill==FREE:
+				last_shot_hit=good
+				if good:
+					stats.hits+=1
+					scores[0]+=pts
+				origin=ball_position()
+				transition(Phase.RESET,clampf(0.35+release_pos.distance_to(RIM)*0.048,0.48,0.82))
+				return
 			if good:
 				scores[team] += pts
 				actors[owner].points+=pts
@@ -1299,17 +1319,26 @@ func step(dt,direction):
 	cooldown = maxf(0,cooldown-dt)
 	if phase==Phase.RESET:
 		elapsed += dt
+		if drill==FREE:
+			walk(0,dt)
+			Feet.separate(self)
+			if elapsed>=duration:
+				rhythm.reset(ball_position()-ball_at(actors[0].pos,0))
+				chain.clear()
+				last_shot_hit=false
+				phase=Phase.LIVE
+			return
 		if elapsed>=duration:
 			setup(next_team)
 		return
 	age += dt
 	if phase==Phase.LIVE and not at_rim() and charge>=FAKE and ((not overtime and clock<=dt) or possession<=dt):
 		release_jump()
-	clock = maxf(0,clock-dt)
+	if drill!=FREE: clock = maxf(0,clock-dt)
 	if clock<=0 and not overtime and phase!=Phase.SHOT and check_end():
 		return
 	if phase in [Phase.LIVE,Phase.PASS]:
-		possession = maxf(0,possession-dt)
+		if drill!=FREE: possession = maxf(0,possession-dt)
 		if possession<=0:
 			msg("進攻超時・交換球權")
 			exchange(1-team)

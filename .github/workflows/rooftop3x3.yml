@@ -1,14 +1,10 @@
 name: 天台鬥牛主站瀏覽器測試
 on:
-  push:
-    branches: [main]
-    paths: [".github/workflows/rooftop3x3.yml"]
   workflow_call:
   workflow_dispatch:
 permissions: {}
 jobs:
   browser:
-    if: github.event_name != 'push' || github.workflow == '平台上版' || startsWith(github.event.head_commit.message, '[browser-test]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -34,17 +30,13 @@ jobs:
             if(!s.url().endsWith("/games/basketball/court"))return;
             const socket=++serial;
             s.on("framesent",({payload})=>{
-              if(socket===1&&payload.toString().startsWith('["enter"'))console.log("Opening growth",JSON.stringify(JSON.parse(payload.toString())[3][6]));
               if(socket>1&&payload.toString().startsWith('["move"'))input=true;
             });
             s.on("framereceived",({payload})=>{
             const [k,room,id]=JSON.parse(payload.toString());
             if(k==="room" && id[0]?.ready)ready=true;
             const trained=()=>JSON.stringify(id[0]?.growth)==="[1,[2,1,0,0,0,0],[0,0]]";
-            if(k==="room" && socket===1 && !trainingSaved){
-              console.log("Received roster growth",JSON.stringify(id[0]?.growth));
-              if(trained())trainingSaved=true;
-            }
+            if(k==="room" && socket===1 && trained())trainingSaved=true;
             if(k==="restore" && trained())trainingRestored=true;
             if(k==="start")mixed=id.filter(m=>m?.bot).length===5;
             if(["welcome","restore","go","reject","start"].includes(k))console.log("Socket",socket,k);
@@ -65,10 +57,9 @@ jobs:
             await wait(4500);
             for(const [x,y] of [[1025,198],[945,617],[428,608],[542,163],[1080,647]]){
               await p.mouse.click(x,y,{delay:180});
-              await wait(3000);
-              if(x===542 || x===1080)console.log("Gym preview "+x+" "+(await p.screenshot({type:"jpeg",quality:48})).toString("base64"));
+              await wait(x===1080?650:3000);
             }
-            await wait(9000);
+            // Reload immediately after the Save click, before delayed file sync.
             await p.reload();
             await p.locator("#status").waitFor({state:"detached",timeout:90000});
             await wait(4500);
@@ -77,7 +68,7 @@ jobs:
             if(!welcomes)throw Error("No room welcome after enrollment");
             for(let i=0;i<20&&!trainingSaved;i++)await wait(300);
             if(!trainingSaved)throw Error("Position preset not persisted across reload");
-            console.log("PASS: Chrome created a room with saved point allocation after reload");
+            console.log("PASS: Chrome restored saved point allocation on a quick reload");
             await wait(1400);
             await p.mouse.click(780,610,{delay:180});
             for(let i=0;i<30&&!ready;i++)await wait(400);

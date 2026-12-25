@@ -42,9 +42,44 @@ func equip(stats,picks):
 	paths[skill]=picks.duplicate()
 	return true
 
+# The web filesystem syncs asynchronously. Keep a small synchronous copy of
+# career values only, never the room token. A later file save takes priority.
+const WEB_KEY="thirdlife.basketball.career.v1"
+func encode_backup(cfg):
+	var data={}
+	for section in ["player","growth"]:
+		if not cfg.has_section(section): continue
+		data[section]={}
+		for k in cfg.get_section_keys(section):
+			data[section][k]=cfg.get_value(section,k)
+	return Marshalls.variant_to_base64(data,false)
+
+func recover(cfg,encoded):
+	if not encoded is String or encoded.is_empty() or encoded.length()>16384: return false
+	var data=Marshalls.base64_to_variant(encoded,false)
+	if not data is Dictionary or not data.get("player") is Dictionary: return false
+	var version=data.player.get("updated",0)
+	if not version is int or version<=int(cfg.get_value("player","updated",0)): return false
+	if not data.player.get("nick") is String: return false
+	for section in ["player","growth"]:
+		if not data.get(section,{}) is Dictionary: return false
+		for key in data.get(section,{}):
+			if not key is String: return false
+			var value=data[section][key]
+			if section=="player" and not (value is int or value is bool or value is String): return false
+	cfg.clear()
+	for section in ["player","growth"]:
+		for key in data.get(section,{}):
+			cfg.set_value(section,key,data[section][key])
+	return true
+
 func restore(path = SAVE):
 	var cfg = ConfigFile.new()
-	if cfg.load(path) != OK:
+	var loaded=cfg.load(path)==OK
+	if OS.has_feature("web") and path==SAVE:
+		var db=JavaScriptBridge.get_interface("localStorage")
+		if db and recover(cfg,db.getItem(WEB_KEY)): loaded=true
+	if not loaded:
 		return
 	nick = str(cfg.get_value("player","nick","阿風")).strip_edges().left(8)
 	number = clampi(int(cfg.get_value("player","number",7)),1,99)
@@ -79,7 +114,14 @@ func store_data(path = SAVE):
 		if not builds[i].is_empty(): cfg.set_value("growth","role"+str(i),builds[i])
 	for i in 3:
 		if not paths[i].is_empty(): cfg.set_value("growth","skill"+str(i),paths[i])
+	cfg.set_value("player","updated",int(Time.get_unix_time_from_system()*1000000))
 	saved = cfg.save(path) == OK
+	if OS.has_feature("web") and path==SAVE:
+		var db=JavaScriptBridge.get_interface("localStorage")
+		if db:
+			var encoded=encode_backup(cfg)
+			db.setItem(WEB_KEY,encoded)
+			saved=db.getItem(WEB_KEY)==encoded or saved
 
 func can_learn(i):
 	return i >= 0 and i <= 2 and (i in learned or learned.size() < games+1)

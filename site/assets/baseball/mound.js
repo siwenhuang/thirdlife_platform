@@ -96,7 +96,7 @@ const Mound=(()=>{
   if(height<h){c.fillStyle=grad(0,height*.86,0,height,'#03132300','#092140');c.fillRect(0,height*.86,w,h-height*.86)}
   const swingAge=Date.now()-swung;
   c.save();c.translate(hitter,plate);c.scale(-u/bs,u/bs);c.translate(-bx,-by);
-  batter(t,swung?Math.min(clamp(swingAge/405),clamp((730-swingAge)/325)):0);c.restore();
+  batter(t,swung?Math.min(clamp(swingAge/405),clamp((730-swingAge)/325)):0,true);c.restore();
   receiver(g,red,hbp?x:X,hbp?y:Y);
   pitcherBack(g,t,p?age:-2000,red);
   c.save();c.fillStyle='#0a24412b';c.fillRect(x-rx,y-ry,rx*2,ry*2);

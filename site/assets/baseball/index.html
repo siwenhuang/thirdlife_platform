@@ -118,7 +118,7 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
  <dt>選單</dt><dd>方向鍵移動　A 確認　B 返回</dd></dl>
  <p>PlayStation 對應　A＝✕　B＝○　X＝□　Y＝△<br>LB＝L1　RB＝R1　同機對戰投打輪流使用一支手把。</p>
 </dialog>
-<script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/diamond.js?v=1"></script><script src="/assets/baseball/versus.js?v=13"></script><script src="/assets/baseball/club.js?v=13"></script><script src="/assets/baseball/mound.js?v=1"></script><script src="/assets/baseball/gamepad.js?v=1"></script>
+<script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/diamond.js?v=1"></script><script src="/assets/baseball/versus.js?v=13"></script><script src="/assets/baseball/club.js?v=13"></script><script src="/assets/baseball/mound.js?v=2"></script><script src="/assets/baseball/gamepad.js?v=1"></script>
 <script>
 const makeFight=function makeFight(id,bat,impact,ai=false){
  const f={id,bat,start:impact+2650,actions:[],ai};
@@ -223,7 +223,7 @@ function oval(x,y,a,b,col,s,l=1,r=0){c.beginPath();c.ellipse(x,y,a,b,r,0,7);c.fi
 function line(x,y,X,Y,color,width){c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.strokeStyle=color;c.lineWidth=width;c.stroke()}
 function grad(x,y,X,Y,...colors){let g=c.createLinearGradient(x,y,X,Y);colors.forEach((v,i)=>g.addColorStop(i/(colors.length-1),v));return g}
 const ink='#0c1c39',blue='#13479e',cream='#fffdf0',skin='#ffb87e';
-function batter(t,sw){
+function batter(t,sw,reverse=false){
  const blue=Club.live()&&Versus.redBat()?'#c51e40':'#13479e';
  c.save();c.translate(bx,by);c.scale(bs,bs);c.lineJoin=c.lineCap='round';
  const turn=Math.sin(Math.PI*sw),breath=Math.sin(t*.003)*1.5;
@@ -239,7 +239,7 @@ function batter(t,sw){
  path('M-34 -177Q-6 -197 28 -174Q45 -160 35 -131L39 -96Q-5 -82 -55 -104Q-54 -147 -34 -177Z',grad(-47,-110,35,-147,'#89a1c2','#dfeafa','#fffef2','#fff'),ink,3);
  path('M-53 -112Q-7 -93 37 -104L38 -95Q-7 -84 -55 -103Z',blue,ink,2);
  path('M-28 -173Q-8 -151 20 -169M-44 -150L-45 -113',null,blue,3);
- c.save();c.translate(0,-140);c.rotate(.12);c.font='900 46px Arial';c.textAlign='center';c.lineWidth=4;c.strokeStyle=cream;const no=String(Club.shirtNo());if(no.length===2)c.font='900 37px Arial';c.strokeText(no,0,29);c.fillStyle=blue;c.fillText(no,0,29);c.restore();
+ c.save();c.translate(0,-140);c.rotate(.12);if(reverse)c.scale(-1,1);c.font='900 46px Arial';c.textAlign='center';c.lineWidth=4;c.strokeStyle=cream;const no=String(Club.shirtNo());if(no.length===2)c.font='900 37px Arial';c.strokeText(no,0,29);c.fillStyle=blue;c.fillText(no,0,29);c.restore();
  c.save();c.translate(5+turn*7,-221);c.rotate(.082+turn*.15);
  path('M-66 0Q-71 49 -29 56L-22 48L-8 57L8 39L30 25L46 3Z','#422636',ink,3);
  path('M12 -28L69 -20L66 6Q83 13 67 22Q66 47 36 50Q6 55 -20 29Z',grad(4,14,66,5,'#c66c51','#ffad70','#ffdc99'),ink,3);

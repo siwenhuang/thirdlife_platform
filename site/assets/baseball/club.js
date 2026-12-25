@@ -32,6 +32,7 @@ const Club=(()=>{
   if(action)notify(message+'，請到球員養成處理')
  }
  function accountLine(){
+  if(!cloud&&tab==='league')return '<span>訪客 · 聯盟預覽</span><a href="'+clean(leagueLogin())+'">登入第三人生</a>';
   if(!cloud)return '<span>'+(bootError?clean(bootError):persistent?'訪客 · 本機存檔':'訪客 · 暫存至關閉分頁')+'</span><a href="'+clean(loginLink())+'">登入第三人生</a>';
   return '<span>'+clean(cloud.nickname)+' · 雲端'+clean(syncText)+'</span>'+
    (syncAction?'<button data-do="'+syncAction+'">'+(syncAction==='resolve'?'選擇存檔':'重試同步')+'</button>':'<a href="'+clean(loginLink())+'">平台帳號</a>')
@@ -43,12 +44,131 @@ const Club=(()=>{
   tab='restore';root.hidden=false;
   root.innerHTML='<div class="wrap"><div class="panel restore"><h2>第三人生 · 棒球生涯</h2>'+body+'</div></div>'
  }
+// 聯盟頁與配對共用平台登入，伺服器決定任務進度與獎勵。
+ const leagueTabs=['每日任務','賽季獎勵','裝備升階','球隊公會'];
+ const leagueSlugs=['daily','season','forge','guild'];
+ let leagueData,leaguePage=0,leagueRev=0,queueTimer,queueBusy=false,cancelling=false;
+ const tierBadge=n=>'<small class="tier t'+n+'">'+BallSkills.rarities[n]+'</small>';
+ const emblem='<svg class="emblem" viewBox="0 0 100 100" aria-hidden="true"><path fill="#122c60" stroke="#ffe37e" stroke-width="4" d="M10 11L50 4 90 11 86 60Q82 77 50 94Q18 77 14 60Z"/><path fill="#ffc531" stroke="#ffec9e" d="M30 24H70V37Q70 55 56 59L55 68H67V74H33V68H45L44 59Q30 55 30 37Z"/><path d="M30 29H19Q19 49 34 49M70 29H81Q81 49 66 49" fill="none" stroke="#ffdd57" stroke-width="4"/><path fill="#995319" stroke="none" d="M50 29L53 36 61 37 55 42 57 50 50 46 43 50 45 42 39 37 47 36Z"/></svg>';
+ function leagueLogin(){
+  return '/account?back='+encodeURIComponent(location.origin+location.pathname+(tab==='league'?'?league='+leagueSlugs[leaguePage]:'?lobby=1'))
+ }
+ async function leagueAPI(body){
+  const headers=cloud?await BallAccount.headers():{};
+  if(body){headers['content-type']='application/json';headers['x-ball-player']=token()}
+  const response=await fetch('/api/baseball/league',{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(7000)});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||'聯盟目前無法連線');
+  return data
+ }
+ function setQuality(quality){
+  if(!cloud)return;
+  cloud.quality=quality||Array(6).fill(0);user.gear.quality=cloud.quality;
+ }
+ function taskRows(tasks){
+  return tasks.map((t,i)=>{
+   const done=t.value>=t.target,amount=Math.min(t.value,t.target);
+   const action=cloud?'<button class="'+(done&&!t.claimed?'gold':'')+'" data-do="claim" data-i="'+i+'" '+(t.claimed||!done?'disabled':'')+'>'+(t.claimed?'已領取':done?'領取':'進行中')+'</button>':'';
+   return '<div class="objective"><div><strong>'+clean(t.label)+'</strong><div class="tiny">'+(cloud?amount+' / '+t.target+'　':'')+'<b>＋'+t.amount+' 獎章</b></div>'+
+     (cloud?'<div class="exp"><i style="width:'+100*amount/t.target+'%"></i></div>':'')+'</div>'+action+'</div>'
+  }).join('')
+ }
+ function forge(info){
+  return '<div class="forge">'+info.quality.map((tier,i)=>{
+   const cost=BallSkills.upgradeCosts[tier],next=tier+1;
+   return '<div class="weapon">'+tierBadge(tier)+'<b>'+BallSkills.equipment[Math.floor(i/2)].names[i%2]+'</b><small>'+BallSkills.itemEffect(i,tier)+(cost?' → '+BallSkills.itemEffect(i,next):'')+'</small>'+
+    '<button data-do="upgrade" data-i="'+i+'" '+(!cloud||!cost||info.medals<cost?'disabled':'')+'>'+(cost?'升至'+BallSkills.rarities[next]+' · '+cost+' 獎章':'已達傳說')+'</button></div>'
+  }).join('')+'</div><p class="helptext">每一件裝備獨立升階。練習與一般對戰享受加成，排位統一為普通。到球員養成的裝備頁穿戴。</p>'
+ }
+ function guildPanel(team){
+  if(!team)return '<h2>組一支自己的球隊</h2><p class="tiny">每人可加入一隊，上限 30 人。用 8 碼邀請碼找隊友，一起累積本季勝場與安打。</p>'+
+    '<div class="teamForm"><label>建立球隊<input id="guildName" placeholder="2～12 字隊名" maxlength="12" autocomplete="off"></label><button data-do="found" class="gold" '+(cloud?'':'disabled')+'>創隊</button></div>'+
+    '<div class="teamForm"><label>加入球隊<input id="guildCode" placeholder="8 碼邀請碼" maxlength="8" autocomplete="off"></label><button data-do="guildJoin" '+(cloud?'':'disabled')+'>加入</button></div>';
+  const total=k=>team.members.reduce((sum,m)=>sum+m[k],0);
+  return '<div class="between"><h2>'+clean(team.title)+'</h2><span class="badge">'+team.members.length+' / 30 人</span></div>'+
+    '<div class="between teamCode"><b>邀請碼　'+clean(team.code)+'</b><button data-do="guildCopy">複製</button></div>'+
+    (group?'':'<div class="buttons"><button class="gold" data-do="guildPractice">進入球隊練習房</button></div><p class="helptext">隊員共用一間練習房，可由電腦補位，不計排位積分。</p>')+
+    '<div class="tiny">本季入隊後貢獻　'+total('wins')+' 勝 · '+total('hits')+' 安打</div>'+
+    team.members.map(m=>'<div class="teamMember"><span>'+(m.captain?'★ 隊長　':'')+clean(m.name)+(m.me?'（你）':'')+'</span><span>'+m.wins+' 勝 · '+m.hits+' 安打</span></div>').join('')+
+    '<div class="buttons"><button data-do="guildLeave">離開球隊</button><button data-do="league" data-i="3">更新名單</button></div>'
+ }
+ function leagueView(){
+  const d=leagueData;
+  let body='';
+  if(leaguePage===0)body=taskRows(d.missions)+'<p class="helptext">台灣時間每日 00:00 重置。排位需親自投球、揮棒或參與格鬥，獎章請於當日領取。</p>';
+  if(leaguePage===1)body=(cloud?'<div class="tiny">本季積分 '+d.rating+' · '+BallSkills.division(d.rating)+'　實戰 '+d.games+' 場 · '+d.wins+' 勝</div>':'')+
+    taskRows(d.rewards)+'<p class="helptext">每月一季，里程碑於月底前領取。參加過排位，下個月可依結算段位再領 40 到 160 枚獎章。賽季積分從 1,000 開始，總排行榜持續累積。</p>';
+  if(leaguePage===2)body=forge(d);
+  if(leaguePage===3)body=guildPanel(d.guild);
+  el('leagueBody').innerHTML='<div class="seasonTop">'+emblem+'<div><small>'+d.month+'　棒球聯盟</small><h2>'+leagueTabs[leaguePage]+'</h2></div><div class="coin">'+(cloud?d.medals+' 獎章':'訪客預覽')+'</div></div>'+
+   '<div class="sorters">'+leagueTabs.map((label,i)=>'<button data-do="league" data-i="'+i+'" aria-pressed="'+(leaguePage===i)+'">'+label+'</button>').join('')+'</div>'+body+
+   '<div class="buttons">'+(!cloud?'<a class="leagueJoin" href="'+clean(leagueLogin())+'">登入第三人生參加聯盟</a>':group?'<button data-do="lobby">回到球房</button>':'<button data-do="lobby">組隊大廳</button><button class="gold" data-do="auto">自動配對排位</button>')+'</div>'
+ }
+ async function league(page=0,body){
+  const rev=++leagueRev;
+  if(!body){
+   leaguePage=leagueTabs[page]?page:0;tab='league';root.scrollTop=0;
+   frame('棒球聯盟','<div class="panel leaguePanel" id="leagueBody">正在讀取聯盟…</div>')
+  }
+  try{
+   const data=await leagueAPI(body);
+   if(tab!=='league'||rev!==leagueRev)return;
+   leagueData=data;setQuality(data.quality);leagueView();
+   if(body)notify(({claim:'獎章已入帳',upgrade:'裝備已升階',found:'球隊已成立',join:'已加入球隊',leave:'已離開球隊'})[body.op])
+  }catch(err){
+   if(tab!=='league'||rev!==leagueRev)return;
+   if(!body)el('leagueBody').innerHTML='<button data-do="league" data-i="'+leaguePage+'">重新載入聯盟</button>';
+   notify(err.message)
+  }
+ }
+ async function leagueAction(action,i){
+  if(!cloud)return;
+  let body;
+  if(action==='claim')body={op:action,id:(leaguePage?leagueData.rewards:leagueData.missions)[i].id};
+  if(action==='upgrade')body={op:action,item:i,from:leagueData.quality[i]};
+  if(action==='found')body={op:action,name:el('guildName').value.trim()};
+  if(action==='guildJoin')body={op:'join',code:el('guildCode').value.trim()};
+  if(action==='guildCopy'){
+   try{await navigator.clipboard.writeText(leagueData.guild.code);notify('已複製球隊邀請碼')}catch{prompt('球隊邀請碼',leagueData.guild.code)}
+  }
+  if(action==='guildLeave'&&group?.guild){notify('請先離開球隊練習房');return}
+  if(action==='guildLeave'&&confirm('確定離開球隊？隊長會交給最早加入的隊員，最後一人離開將解散球隊。'))body={op:'leave',code:leagueData.guild.code};
+  if(body){locked=true;try{await league(leaguePage,body)}finally{locked=false}}
+ }
+ function queuePage(){
+  tab='queue';root.hidden=false;Academy.close();
+  history.replaceState(null,'','?queue=1');
+  root.innerHTML='<div class="wrap"><div class="panel restore searching">'+emblem+'<h2>3 對 3 排位配對</h2><div id="queueStatus" role="status">正在尋找球員…</div><p class="tiny">六位真人到齊就會自動開賽。請保持此頁開啟，戰績以平台暱稱公開。</p><button data-do="cancelQueue">取消配對</button></div></div>'
+ }
+ async function queueTick(op){
+  if(queueBusy||tab!=='queue')return;
+  queueBusy=true;clearTimeout(queueTimer);
+  try{
+   const result=await leagueAPI({op,card:op==='queue'?payload():undefined});
+   if(result.code){
+    el('queueStatus').textContent='已配對，進入球場…';
+    await rpc('join',{code:result.code,card:payload()});return
+   }
+   if(result.cancelled||result.expired){
+    resetLink();open('lobby');notify(result.cancelled?'已取消配對':'配對已過期，請重新加入');return
+   }
+   el('queueStatus').innerHTML='<div class="lineup">'+Array.from({length:6},(_,i)=>'<i class="'+(i<result.waiting?'here':'')+'"></i>').join('')+'</div>'+result.waiting+' / 6 人已排隊'
+  }catch(err){
+   if((op==='queue'&&!cancelling)||op==='cancel'){resetLink();open('lobby');notify(op==='cancel'?'連線異常，未配對的席位將在 18 秒後釋出':err.message);return}
+   el('queueStatus').textContent=err.message+'，正在重試…'
+  }finally{
+   queueBusy=false;
+   if(tab==='queue')queueTimer=setTimeout(()=>queueTick(cancelling?'cancel':'check'),cancelling&&op!=='cancel'?0:2500)
+  }
+ }
  function entry(){
   root.hidden=true;tab='';
   const q=new URLSearchParams(location.search);
   if(q.has('room')||q.has('lobby')){
    open('lobby');if(q.has('room'))act('join')
-  }else if(q.has('board'))board(0);
+  }else if(q.has('queue')&&cloud){queuePage();queueTick('check')}
+  else if(q.has('league'))league(leagueSlugs.indexOf(q.get('league')));
+  else if(q.has('board'))board(0);
   else if(q.has('player'))open('training',q.get('player')==='pitch'?1:q.get('player')==='bat'?2:q.get('player')==='tree'?3:q.get('player')==='kit'?4:0)
  }
  function useProfile(x){
@@ -62,6 +182,7 @@ const Club=(()=>{
    promptProfile('<p>'+clean(bootError)+'</p><div class="buttons"><a href="'+clean(loginLink())+'">前往平台帳號</a><button data-do="reload">重新連接</button><button data-do="guest">訪客試玩</button></div>');return
   }
   if(!cloud){entry();return}
+  setQuality(cloud.quality);
   syncText='已同步';
   if(cloud.alternative){
    syncText='存檔有衝突';syncAction='resolve';
@@ -118,7 +239,10 @@ const Club=(()=>{
   }
  }
  function save(upload=true){
-  if(cloud){if(upload)BallAccount.save(user)}
+  if(cloud){
+   setQuality(cloud.quality);
+   if(upload)BallAccount.save({...user,gear:{...user.gear,quality:undefined}})
+  }
   else try{localStorage.setItem(key,JSON.stringify(user))}catch{persistent=false}
   el('playerEntry').innerHTML='<b>LV.'+level()+'</b> 球員養成'+(budget()>cost(user.skills)?' ＋'+(budget()-cost(user.skills)):'');
  }
@@ -213,6 +337,7 @@ const Club=(()=>{
   root.innerHTML='<div class="wrap"><div class="bar"><h1>'+label+'</h1><div class="tabs">'+
     '<button data-do="training" class="'+(tab==='training'?'chosen':'')+'">球員養成</button>'+
     '<button data-do="lobby" class="'+(tab==='lobby'?'chosen':'')+'">組隊大廳</button>'+
+    '<button data-do="league" data-i="0" class="'+(tab==='league'?'chosen':'')+'">聯盟</button>'+
     '<button data-do="board" class="'+(tab==='board'?'chosen':'')+'">排行榜</button>'+
     '<button data-do="'+(group?'leave':'field')+'">'+(group?'離開房間':'回球場')+'</button></div></div><div id="cloudBar">'+accountLine()+'</div>'+html+'</div>';
  }
@@ -222,6 +347,7 @@ const Club=(()=>{
   root.scrollTop=0;
   if(which==='training'){
    tab=which;draft={...user,gear:Academy.read(user.gear),skills:[...user.skills]};
+   if(cloud)draft.gear.quality=cloud.quality;
    frame('我的球員','<div class="spread">'+card()+'<div class="panel">'+
     '<div id="discipline"></div><div id="basePanel"><div class="idform"><label>球員暱稱<input id="nick" maxlength="12" autocomplete="off" value="'+clean(draft.name)+'"></label><label>背號<input id="jersey" inputmode="numeric" maxlength="2" value="'+draft.number+'"></label></div>'+
     '<div class="between"><h2>能力訓練</h2><span class="badge" id="available"></span></div><div id="workout"></div>'+
@@ -243,7 +369,8 @@ const Club=(()=>{
     '<div class="buttons"><button class="gold" data-do="versus">建立真人投打房</button><button data-do="create">電腦投球 · 五球賽</button></div><div class="divider"></div>'+
     '<div class="rankInvite"><div class="between"><h3>3 對 3 排位賽</h3><button data-do="ranked">'+(cloud?'建立排位房':'登入參賽')+'</button></div>'+
     (cloud?'<div id="personalRank">'+rankLine(cloud.record)+'</div>':'')+
-    '<div class="tiny">六個不同帳號，統一三項能力及技能為 Lv.3，保留裝備和路線。戰績以平台暱稱公開。勝 +20、敗 −20。</div></div>'+
+    '<div class="buttons"><button class="gold" data-do="auto">自動配對</button><button data-do="league" data-i="0">每日任務</button><button data-do="league" data-i="3">球隊公會</button></div>'+
+    '<div class="tiny">滿六人自動配對開賽。六個不同帳號，統一三項能力及技能為 Lv.3，保留裝備和路線。戰績以平台暱稱公開。勝 +20、敗 −20。</div></div>'+
     '<h3>加入好友的房間</h3><div class="joinline"><input id="joinCode" maxlength="6" aria-label="房號" placeholder="輸入六碼房號" autocomplete="off" value="'+clean(code.slice(0,6))+'"><button data-do="join">加入房間</button></div>'+
     '<p class="helptext">進房後可換隊，空位由電腦補齊。真人投打包含觸身球群架，五球賽只比打擊總分。</p>'+
     '<div class="buttons"><button data-do="field">單人練習</button><button data-do="preview">3 對 3 動畫</button></div></div></div>')
@@ -282,7 +409,7 @@ const Club=(()=>{
   const stamp=group.rev+':'+group.finished+':'+group.players.map(v=>+v.online).join('');
   if(!force&&stamp===lastStamp)return;lastStamp=stamp;
   const ready=(!group.ranked||group.players.length===6)&&group.players.every(v=>v.ready&&v.online),tot=sums();
-  let heading=group.ranked?'3 對 3 排位賽':group.versus?'3 對 3 真人投打':'組隊大廳',actions='',desc='';
+  let heading=group.guild?'球隊練習房':group.ranked?'3 對 3 排位賽':group.versus?'3 對 3 真人投打':'組隊大廳',actions='',desc='';
   if(group.finished){
    heading=tot[0]===tot[1]?'平手！':inkTeam[Number(tot[0]<tot[1])]+'獲勝！';
    actions=u.host?'<button class="gold" data-do="again">原班再戰</button>':'<span>等待房主重開</span>';
@@ -293,10 +420,10 @@ const Club=(()=>{
    desc=group.ranked&&group.players.length<6?'排位需六位會員，還差 '+(6-group.players.length)+' 人。':ready?(u.host?'全員準備完成，可以開賽。':'等待房主開賽。'):'全員準備後由房主開賽。數字依序為擊球、力量、時機。'
   }
   frame(heading,'<div class="panel"><div class="between"><div><div class="tiny">'+(group.finished?heading:group.ranked?'排位賽 · 能力與技能 Lv.3':group.versus?'真人投打 · 觸身球亂鬥':'五球打擊賽')+'</div><div class="roomCode">'+group.code+'</div></div>'+
-  (!group.match?'<button data-do="copy">複製邀請連結</button>':'<h2>'+tot[0]+' 比 '+tot[1]+'</h2>')+'</div>'+
+  (!group.match?group.guild?'<span class="badge">隊員限定</span>':'<button data-do="copy">複製邀請連結</button>':'<h2>'+tot[0]+' 比 '+tot[1]+'</h2>')+'</div>'+
   '<div class="sides">'+roomView(0)+roomView(1)+'</div><div class="tiny">'+desc+'</div>'+
   (group.finished&&group.ranked&&cloud?'<div id="personalRank">'+rankLine(cloud.record)+'</div>':'')+
-  '<div class="buttons">'+actions+'</div><div class="liveText" id="signal">'+(latestError||roomHint())+'</div>'+
+  '<div class="buttons">'+actions+(group.finished&&group.ranked?'<button data-do="league" data-i="0">查看任務獎勵</button>':'')+'</div><div class="liveText" id="signal">'+(latestError||roomHint())+'</div>'+
    (group.versus&&!group.finished?'<p class="helptext">投球前拖曳瞄準，選球後按投球。★ 是你的必殺球，紫色三招共用一次。按 F 預備打者技能，觸身球每隊一次。打擊時移動準星，按空白鍵或揮棒。亂鬥時點選對手或按 1～3，再用 J 快拳、K 重拳、L 防禦、I 閃避。快拳可打斷重拳，重拳能破防。</p>':'')+'</div>')
  }
  function roomHint(){
@@ -343,7 +470,7 @@ const Club=(()=>{
  }
  async function rpc(op,more={}){
   const seq=epoch;
-  const auth=cloud&&(group?.ranked||more.ranked||op==='join')?await BallAccount.headers():{};
+  const auth=cloud&&(group?.ranked||group?.guild||more.card)?await BallAccount.headers():{};
   if(seq!==epoch)return;
   const begin=Date.now();
   const response=await fetch('/api/baseball/room',{method:'POST',headers:{'content-type':'application/json','x-ball-player':token(),...auth},
@@ -378,6 +505,22 @@ const Club=(()=>{
  }
  async function act(action,i){
   if(locked||active)return;
+  if(action==='guildPractice'&&cloud&&!group){
+   locked=true;
+   try{
+    const {code}=await leagueAPI({op:'practice',card:payload()});
+    tab='lobby';await rpc('join',{code,card:payload()})
+   }catch(err){tab='league';notify(err.message)}finally{locked=false}
+   return
+  }
+  if(action==='auto'){
+   if(!cloud){location.href=leagueLogin();return}
+   if(group){notify('請先離開房間');return}
+   cancelling=false;queuePage();await queueTick('queue');return
+  }
+  if(action==='cancelQueue'){cancelling=true;await queueTick('cancel');return}
+  if(action==='league'){await league(i);return}
+  if(tab==='league'&&['claim','upgrade','found','guildJoin','guildCopy','guildLeave'].includes(action)){await leagueAction(action,i);return}
   if(action==='reload'){location.reload();return}
   if(action==='guest'){entry();return}
   if(action==='import'||action==='fresh'){
@@ -395,7 +538,7 @@ const Club=(()=>{
    delete cloud.alternative;entry();return
   }
   if(action==='sort'||action==='board'){await board(action==='sort'?i:0);return}
-  if(action==='ranked'&&!cloud){location.href=loginLink();return}
+  if(action==='ranked'&&!cloud){location.href=leagueLogin();return}
   if(tab==='training'&&action==='testSkill'){
    if(!Academy.validTitle(draft.gear.title)){notify('請先修正必殺球名或留空');return}
    trial=true;root.hidden=true;retry();return

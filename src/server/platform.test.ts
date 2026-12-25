@@ -462,3 +462,20 @@ test("棒球存檔沿用會員身分，拒絕冒用、過期版本、無效裝�
     assert.equal((await t.call(url,{as:"amy"})).status,403);
   }finally{t.close()}
 });
+
+test("棒球聯盟訪客可預覽，會員領取獎章、升階和公會資料依登入者分開",async()=>{
+  const t=await boot(),path="/api/baseball/league",as="amy";
+  try{
+    const daily=(await t.call(path)).data.missions[0],body={op:"claim",id:daily.id};
+    assert.equal((await t.call(path,{body})).status,401);
+    await t.call("/api/me",{as,body:{nickname:"小雨"}});
+    assert.equal((await t.call(path,{as,body})).data.medals,10);
+    assert.equal((await t.call(path,{as,body})).status,409);
+    await t.call(path,{as,body:{op:"upgrade",item:3,from:0}});
+    assert.equal((await t.call("/api/baseball/profile",{as})).data.quality[3],1);
+    assert.equal((await t.call(path,{as,body:{op:"found",name:"冬羽隊"}})).data.guild.title,"冬羽隊");
+    const guest=(await t.call(path)).data;
+    assert.equal(guest.guild,null);assert.equal(guest.quality[3],0);
+    assert.equal((await t.call(path,{as,body:{op:"queue"}})).status,401);
+  }finally{t.close()}
+});

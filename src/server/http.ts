@@ -303,9 +303,22 @@ export function createHandler(d: Deps) {
     if (path === "/api/baseball/board" && m === "GET"){
       return json(res,200,{players:await s.ballCareer.leaderboard(url.searchParams.get("sort")??"rating")});
     }
+    if(path==="/api/baseball/league"&&(m==="GET"||m==="POST")){
+      if(m==="GET"&&!req.headers.authorization)return json(res,200,await s.ballLeague.load("",now()));
+      const a=await member(req);
+      try{
+        if(m==="GET")return json(res,200,await s.ballLeague.load(a.uid,now()));
+        const b=await readJson(req,4096,true);
+        const result=await s.ballLeague.act(a.uid,b,now(),req.headers["x-ball-player"]);
+        return json(res,200,result);
+      }catch(err){
+        if(err instanceof BallError)throw new HttpError(err.status,err.message);
+        throw err;
+      }
+    }
     if (path === "/api/baseball/profile" && (m==="GET"||m==="POST")){
       const a=await member(req);
-      if(m==="GET")return json(res,200,await s.ballCareer.load(a.uid,a.nickname));
+      if(m==="GET")return json(res,200,{...await s.ballCareer.load(a.uid,a.nickname),quality:await s.ballLeague.quality(a.uid)});
       const b=await readJson(req,8192,true);
       try{return json(res,200,await s.ballCareer.save(a.uid,b,now()))}
       catch(err){
@@ -318,7 +331,8 @@ export function createHandler(d: Deps) {
       const b=await readJson(req, 2048, true);
       try {
         const uid=req.headers.authorization?(await member(req)).uid:undefined;
-        const result=await s.baseball(req.headers["x-ball-player"],b,now,uid);
+        const quality=uid&&b?.card?await s.ballLeague.quality(uid):undefined;
+        const result=await s.baseball(req.headers["x-ball-player"],b,now,uid,quality);
         return json(res,200,result);
       } catch (err) {
         if(err instanceof BallError)throw new HttpError(err.status,err.message);
@@ -817,7 +831,7 @@ export function createHandler(d: Deps) {
       // 系統紀錄：會改資料的 API（不管成功或失敗），加上 AI 代理的每一次呼叫
       const c = ctxs.get(req);
       const method = req.method ?? "GET";
-      if (path.startsWith("/api/") && path !== "/api/baseball/room" && !path.startsWith("/api/tasks/") && method !== "OPTIONS" && (method !== "GET" || c?.via === "agent")) {
+      if (path.startsWith("/api/") && path !== "/api/baseball/room" && path !== "/api/baseball/league" && !path.startsWith("/api/tasks/") && method !== "OPTIONS" && (method !== "GET" || c?.via === "agent")) {
         const detail = [c?.error ? `錯誤：${c.error}` : "", method === "GET" && url.search ? url.search : "", summarize(c?.body)].filter(Boolean).join(" ");
         await s.log({ via: c?.via ?? "web", actor: c?.actor || "（沒登入）", action: `${method} ${path}`, status: res.statusCode, detail }, now()).catch((err) => console.error("寫系統紀錄失敗", err));
       }

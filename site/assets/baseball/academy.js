@@ -62,8 +62,10 @@ const Academy=(()=>{
    'M7 12L33 4l9 31-26 8ZM10 20l26-8M14 35l26-8M26 16l-6 11 9-3-4 7'
   ];
   return BallSkills.equipment.map((slot,i)=>'<div class="locker"><div class="itemIcon"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="'+icons[i]+'"/></svg>'+slot.slot+'</div>'+
-   slot.names.map((name,k)=>'<button data-do="kit" data-i="'+(2*i+k)+'" aria-pressed="'+(g.kit[i]===k+1)+'"><b>'+(g.kit[i]===k+1?'✓ ':'')+name+'</b><small>'+slot.effects[k]+'</small></button>').join('')+'</div>').join('')+
-   '<p class="helptext">每個部位選一件，再點一次卸下。六件裝備免費使用。儲存球員後可帶進練習與組隊賽，或先到技能樹試招。</p>'
+   slot.names.map((name,k)=>{
+    const id=i*2+k,tier=g.quality?.[id]??0;
+    return '<button data-do="kit" data-i="'+(2*i+k)+'" aria-pressed="'+(g.kit[i]===k+1)+'"><b>'+(g.kit[i]===k+1?'✓ ':'')+name+'</b><small class="tier t'+tier+'">'+BallSkills.rarities[tier]+'</small><small>'+BallSkills.itemEffect(id,tier)+'</small></button>'}).join('')+'</div>').join('')+
+   '<p class="helptext">每個部位選一件，再點卸下。儲存球員後可帶進練習與一般賽。排位統一使用普通品階。前往聯盟前請先儲存配置。</p><button data-do="league" data-i="2">用獎章升階</button>'
  }
  function render(){
   el('discipline').innerHTML=['基本能力','投手牛棚','打者技能','技能樹','裝備'].map((t,i)=>'<button data-do="section" data-i="'+i+'" aria-pressed="'+(i===page)+'">'+t+'</button>').join('');

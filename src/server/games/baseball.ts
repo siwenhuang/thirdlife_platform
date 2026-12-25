@@ -10,7 +10,7 @@ type Card = { gear?:Gear; name: string; number: number; level: number; skills: n
 type Seat = Card & Usage & { uid?:string;delta?:number; played?:boolean;walks?:number; key: string; departed?: boolean; previous?: Usage & {played?:boolean;walks?:number;id:string; scores:(number|null)[]}; seat: number; ready: boolean; seen: number; scores: (number | null)[] };
 type Pitch = { kind: number; x: number; y: number; start: number };
 type Match = { duel?:Duel; id: string; pitches: Pitch[]; end: number };
-type Room = { ranked?:boolean;recorded?:boolean;versus?:boolean; players: Seat[]; match: Match | null };
+type Room = { guild?:string;ranked?:boolean;recorded?:boolean;versus?:boolean; players: Seat[]; match: Match | null };
 const expiry = 30 * 60_000;
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -65,7 +65,7 @@ function kickoff(r:Room, now:number) {
     // 排位只保留選項，避免匯入的養成數值左右排名。
     for(const p of r.players){
       p.skills=[3,3,3];p.level=7;
-      p.gear={...p.gear!,px:Array(9).fill(8),bx:Array(3).fill(8),stars:Array(12).fill(0)};
+      p.gear={...p.gear!,quality:undefined,px:Array(9).fill(8),bx:Array(3).fill(8),stars:Array(12).fill(0)};
     }
     r.recorded=false;
   }
@@ -91,38 +91,60 @@ function retire(r:Room,p:Seat){
 }
 function view(r:Room, code:string, key:string, rev:number, now:number) {
   const m=r.match;
-  return {code, rev, now, ranked:!!r.ranked, versus:!!r.versus,
+  return {code, rev, now, guild:!!r.guild, ranked:!!r.ranked, versus:!!r.versus,
     match:m?.duel?{...m,duel:publicDuel(m.duel,r.players,now)}:m, finished:finished(r,now),
     players:r.players.map(({key:k,uid,seen,scores,previous,...p},i)=>({
       ...p,me:k===key,host:i===0,bot:!k&&!p.departed,previous:k===key?previous:undefined,online:!k||now-seen<32_000,
       scores:scores.map((v,j)=>!k && m && !m.duel && now<m.pitches[j].start+pitches[m.pitches[j].kind].ms?null:v)
     }))};
 }
+export function seatKey(secret:unknown){
+  if(typeof secret!=="string"||!/^[0-9a-f]{48}$/.test(secret))throw new BallError("請重新開啟大廳",401);
+  return createHash("sha256").update(secret).digest("hex");
+}
+export function practiceRoom(guild:string,uid:string,key:string,data:unknown,now:number,quality:number[]){
+  const host=player(key,0,data,now);host.uid=uid;
+  if(host.gear)host.gear.quality=quality;
+  const room:Room={guild,versus:true,players:[host],match:null};
+  return {code:roll(),body:JSON.stringify(room)};
+}
+export function makeAutoRoom(rows:{uid:string;seatkey:string;body:string}[],now:number){
+  const players=rows.map((r,i)=>({...player(r.seatkey,[0,3,4,1,2,5][i],JSON.parse(r.body),now),uid:r.uid,ready:true}));
+  const room:Room={ranked:true,versus:true,players,match:null};
+  kickoff(room,now);
+  room.match!.duel!.due+=5000;
+  return {code:roll(),body:JSON.stringify(room)};
+}
 export function baseballRooms(db: Pick<pg.Pool,"query">) {
   // 比賽結束先寫入房間，再整場一次寫六筆。若執行個體中斷，下次請求可安全重試。
-  async function record(r:Room){
+  async function record(r:Room,code:string){
     if(!r.ranked||r.recorded||!r.match)return;
     const total=[0,0];
     for(const p of r.players)for(const score of p.scores)total[p.seat<3?0:1]+=score??0;
-    const args:(string|number)[]=[];
+    const args:(string|number|boolean)[]=[];
     const tuples=r.players.map(p=>{
       const side=p.seat<3?0:1,win=Math.sign(total[side]-total[1-side]);
       p.delta=win>0&&!p.played?0:win*20;
       const fields=[r.match!.id,p.uid!,p.delta,Number(win>0),Number(win<0),
-        p.scores.filter(x=>x!==null&&x>0).length-(p.walks??0),p.scores.filter(x=>x===500).length];
+        p.scores.filter(x=>x!==null&&x>0).length-(p.walks??0),p.scores.filter(x=>x===500).length,r.match!.end,!!p.played];
       return "("+fields.map(x=>"$"+args.push(x)).join(",")+")";
     });
-    await db.query("insert into tl_baseball_results (game,uid,delta,won,lost,hits,hr) values "+tuples.join(",")+" on conflict (game,uid) do nothing",args);
+    await db.query("insert into tl_baseball_results (game,uid,delta,won,lost,hits,hr,ended,active) values "+tuples.join(",")+" on conflict (game,uid) do nothing",args);
+    await db.query("delete from tl_baseball_line where room=$1",[code]);
     r.recorded=true;
   }
-  return async (secret:unknown, b:any, clock:()=>number,uid?:string) => {
-    if(typeof secret!=="string" || !/^[0-9a-f]{48}$/.test(secret))throw new BallError("請重新開啟大廳",401);
-    const key=createHash("sha256").update(secret).digest("hex"),op=b?.op;
+  return async (secret:unknown, b:any, clock:()=>number,uid?:string,quality?:number[]) => {
+    const key=seatKey(secret),op=b?.op;
+    // 稀有度由會員獎勵帳本提供，房間不接受球員卡自行宣告的品階。
+    const dress=<T extends Card>(p:T)=>{
+      if(quality&&p.gear)p.gear.quality=quality;
+      return p;
+    };
     const now=clock();
     if(op==="create"){
       const ranked=b.ranked===true;
       if(ranked&&!uid)throw new BallError("排位請先登入第三人生",401);
-      const r:Room={ranked,versus:ranked||b.versus===true,players:[{...player(key,0,b.card,now),uid:ranked?uid:undefined}],match:null};
+      const r:Room={ranked,versus:ranked||b.versus===true,players:[{...dress(player(key,0,b.card,now)),uid:ranked?uid:undefined}],match:null};
       await db.query("delete from tl_baseball_rooms where touched < $1",[now-expiry]);
       const recent=await db.query("select code from tl_baseball_rooms where creator=$1 and touched>$2 limit 8",[key,now-60000]);
       if(recent.rows.length>=8)throw new BallError("請稍後再開房",429);
@@ -140,9 +162,14 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
       if(!row)throw new BallError("找不到房間，可能已過期",404);
       const r:Room=JSON.parse(row.body);
       if(r.ranked&&!uid)throw new BallError("排位請先登入第三人生",401);
+      if(r.guild&&!uid)throw new BallError("球隊練習請先登入",401);
+      if(r.guild&&["join","ready","start"].includes(op)){
+        if(!uid||!(await db.query("select uid from tl_baseball_members where uid=$1 and code=$2",[uid,r.guild])).rows.length)
+          throw new BallError("這是球隊練習房，請先加入球隊",403);
+      }
       let dirty=false;
       if(r.ranked&&finished(r,now)&&!r.recorded){
-        await record(r);dirty=true;
+        await record(r,code);dirty=true;
       }
       if(!r.match||finished(r,now)){
         for(const q of r.players){
@@ -150,14 +177,14 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
         }
       }
       let p=r.players.find(p=>p.key===key);
-      if(r.ranked&&p&&p.uid!==uid)throw new BallError("請使用原本參賽的帳號",403);
+      if((r.ranked||r.guild)&&p&&p.uid!==uid)throw new BallError("請使用原本參賽的帳號",403);
       if(op==="join"&&!p){
-        if(r.ranked&&r.players.some(q=>q.uid===uid))throw new BallError("同一帳號只能佔一個席位");
+        if((r.ranked||r.guild)&&r.players.some(q=>q.uid===uid))throw new BallError("同一帳號只能佔一個席位");
         if(r.match)throw new BallError("球賽已開始，請等房主重開");
         const side=r.versus?Number(r.players.filter(q=>q.seat<3).length>r.players.length/2):b.side===1?1:0;
         const seat=free(r,side)??free(r,1-side);
         if(seat===undefined)throw new BallError("六個位置都滿了");
-        p=player(key,seat,b.card,now);if(r.ranked)p.uid=uid;r.players.push(p);dirty=true;
+        p=dress(player(key,seat,b.card,now));if(r.ranked||r.guild)p.uid=uid;r.players.push(p);dirty=true;
       }
       if(!p)throw new BallError("已離開球房，請重新加入",403);
       if(now-p.seen>=12000){p.seen=now;dirty=true}
@@ -194,10 +221,10 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
           if(seat===undefined)throw new BallError("對面已經滿隊了");
           p.seat=seat;p.ready=false;
         }else if(op==="ready"){
-          if(b.ready===true&&b.card?.gear)Object.assign(p,card(b.card));
+          if(b.ready===true&&b.card?.gear)Object.assign(p,dress(card(b.card)));
           p.ready=b.ready===true;
         }
-        else {Object.assign(p,card(b.card));p.ready=false}
+        else {Object.assign(p,dress(card(b.card)));p.ready=false}
         dirty=true;
       }else if(op!=="poll"&&op!=="join")throw new BallError("操作無效");
       if(!dirty)return view(r,code,key,row.rev,now);
@@ -206,7 +233,7 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
         await db.query("delete from tl_baseball_rooms where code=$1 and rev=$2 returning rev",[code,row.rev]);
       if(!saved.rows.length)continue;
       if(r.ranked&&finished(r,now)&&!r.recorded){
-        await record(r);
+        await record(r,code);
         const marked=await db.query("update tl_baseball_rooms set rev=rev+1,body=$1 where code=$2 and rev=$3 returning rev",[JSON.stringify(r),code,row.rev+1]);
         if(!marked.rows.length)continue;
         return view(r,code,key,row.rev+2,now);

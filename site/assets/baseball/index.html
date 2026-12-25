@@ -88,7 +88,7 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 #legend span{padding:5px 11px;background:#081b34c9;border-radius:9px}
 @media(max-height:550px),(max-width:600px){#brush{top:max(69px,calc(env(safe-area-inset-top) + 54px));font-size:14px}#label:not([hidden])~#brush{display:none}#fightHead{margin-top:3dvh}#callout{top:25%}.moveset button{font-size:15px}#legend{top:calc(3dvh + 60px)}}
 @media(max-height:450px){#legend{display:none}#callout{top:20%}.moveset button{height:38px}#moves{bottom:3dvh}}
-</style><link rel="stylesheet" href="/assets/baseball/club.css?v=6"></head><body><main>
+</style><link rel="stylesheet" href="/assets/baseball/club.css?v=7"></head><body><main>
 <canvas id="field" aria-label="投打球場"></canvas><div id="vignette"></div>
 <div id="hud"><header><a class="logo" href="/games" aria-label="回小遊戲清單" style="color:inherit;text-decoration:none"><svg viewBox="0 0 66 55"><path fill="#ffdc33" stroke="none" d="M2 18L44 6 34 18 0 26 26 26 22 32 4 38 41 38 37 9Z"/><circle cx="40" cy="26" r="22" fill="white" stroke="#103866" stroke-width="3"/><path stroke="#ee4d3e" d="M30 7Q44 24 28 44M51 8Q36 25 52 44M31 15l7 -2M33 22l7 -1M33 29l7 1M31 35l7 3M43 13l7 3M41 22l7 1M41 30l7 -1M43 37l7 -3"/></svg><div>三人上場<small>DIAMOND DUEL</small></div></a>
 <nav><button id="tryBack" hidden>返回技能樹</button><button id="clubEntry">組隊大廳</button><button id="friend"></button><button id="help" class="square" aria-label="玩法說明">?</button><button id="expand" class="square" aria-label="全螢幕"></button></nav></header>
@@ -103,7 +103,7 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 
 <div id="modal" hidden><section role="dialog" aria-modal="true" aria-labelledby="title"><div id="box"></div><button class="square" id="close" aria-label="關閉">✕</button></section></div>
 <div id="club" hidden></div><div id="notice" role="status" hidden></div><div id="versus" hidden><div id="vHead"></div><div id="vPrompt" role="status"></div><div id="vControls"></div></div>
-<script src="/js/ball-account.js?v=6"></script><script src="/js/ball-skills.js?v=6"></script><script src="/assets/baseball/academy.js?v=6"></script><script src="/assets/baseball/versus.js?v=6"></script><script src="/assets/baseball/club.js?v=6"></script>
+<script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/versus.js?v=7"></script><script src="/assets/baseball/club.js?v=7"></script>
 <script>
 const makeFight=function makeFight(id,bat,impact,ai=false){
  const f={id,bat,start:impact+2650,actions:[],ai};

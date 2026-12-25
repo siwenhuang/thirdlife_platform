@@ -302,3 +302,61 @@
  #rankRows small{display:block;margin:0}
  #rankRows tr:nth-child(-n+3) td:first-child,#rankRows td:nth-child(3){font-size:14px}
 }
+/* 棒球聯盟 */
+#club .leaguePanel{max-width:830px;margin:auto}
+#club .seasonTop{display:flex;align-items:center;gap:18px;border-radius:17px;padding:14px 21px;background:repeating-linear-gradient(120deg,transparent 0 26px,#ffffff08 26px 33px),linear-gradient(115deg,#2168c8,#14367d 68%,#243575);border:1px solid #7fb7ff73}
+#club .seasonTop h2{font-size:clamp(23px,3vw,34px);font-style:italic;letter-spacing:2px}
+#club .seasonTop small{color:#b9e4ff;letter-spacing:1px}
+#club .emblem{width:76px;height:76px;filter:drop-shadow(0 4px 0 #0003)}
+#club .coin{margin-left:auto;background:#0c224f;color:#ffe06a;font-weight:900;border:1px solid #ffe77b7d;border-radius:26px;padding:8px 17px;white-space:nowrap}
+#club .objective,#club .teamMember,#club .teamForm{display:flex;gap:18px;align-items:center;justify-content:space-between;padding:17px 12px;border-bottom:1px solid #afdaf82b}
+#club .objective>div,#club .teamForm label{flex:1}
+#club .teamForm{align-items:end}
+#club .teamForm label{min-width:0}
+#club .teamForm input{user-select:text}
+#club .teamCode{padding:12px 15px;border-radius:16px;background:#021739;margin:15px 0;color:var(--gold)}
+#club .objective strong{font-size:18px}
+#club .objective b{color:var(--gold)}
+#club .objective .tiny{margin-top:5px}
+#club .objective .exp{margin:9px 0 0;height:6px}
+#club .objective button{width:108px}
+#club .leagueJoin{text-decoration:none;padding:14px;background:#76f5cf;color:#0b2948;border-radius:12px;text-align:center}
+#club .forge{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#club .weapon{display:grid;grid-template-columns:auto 1fr;align-items:center;background:linear-gradient(135deg,#174176,#0e2d56);border-radius:14px;border:1px solid #95c9ff4d;padding:13px;gap:9px}
+#club .weapon small:not(.tier),#club .weapon button{grid-column:1/-1;color:#c1e4ff}
+#club .weapon button{height:37px;font-size:14px;padding:0 5px}
+#club .weapon button:enabled{color:#0e284c;background:#77f7d2}
+#club .tier{display:inline-block;border-radius:6px;padding:3px 7px;font-size:12px;justify-self:center}
+#club .tier.t0{background:#234770;color:#c0d4f3}
+#club .tier.t1{background:#096056;color:#83ffcf}
+#club .tier.t2{background:#593588;color:#e7cfff}
+#club .tier.t3{background:#80421b;color:#ffdf61}
+#club .locker button{gap:4px}
+#club .rankInvite .buttons{margin:14px 0}
+#club .rankInvite .buttons button{padding:0 9px;font-size:15px}
+#club .rankInvite .buttons button.gold{background:linear-gradient(#ffe476,#ffc727)}
+#club .searching{text-align:center}
+#club .searching h2{margin:12px 0}
+#club #queueStatus{color:var(--gold);font-size:19px;margin:24px 0}
+#club .lineup{display:flex;gap:10px;justify-content:center;margin:0 0 15px}
+#club .lineup i{display:block;background:#ffffff18;border:1px solid #dfefff70;width:32px;height:32px;border-radius:50%}
+#club .lineup i.here{background:#76f5cf;border-color:white;box-shadow:0 0 12px #76f5cf80}
+@media(max-width:650px){
+ #club .bar .tabs button{font-size:clamp(11px,3.3vw,14px);padding:0 2px}
+ #club .seasonTop{padding:12px 9px;gap:8px}
+ #club .emblem{height:46px;width:46px}
+ #club .coin{font-size:13px;padding:7px 8px}
+ #club .seasonTop small{font-size:11px;letter-spacing:0}
+ #club .seasonTop h2{font-size:20px;letter-spacing:0}
+ #club .leaguePanel{padding:12px}
+ #club .sorters button{font-size:clamp(11px,3.2vw,14px);height:38px}
+ #club .objective,#club .teamMember,#club .teamForm{gap:8px;padding:14px 4px}
+ #club .objective button{width:78px;font-size:14px}
+ #club .objective strong{font-size:15px}
+ #club .teamMember{font-size:13px}
+ #club .teamForm button{padding:0 11px}
+ #club .teamCode{font-size:13px;padding:10px}
+ #club .forge{grid-template-columns:1fr}
+ #club .weapon{padding:11px}
+ #club .rankInvite .buttons button{padding:0 5px;font-size:13px}
+}

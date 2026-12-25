@@ -389,3 +389,32 @@
 }
 #versus .vScore.clubScore{font-size:clamp(12px,3.6vw,17px);grid-template-columns:minmax(0,1fr) 70px minmax(0,1fr)}
 #club .squadTitle h3{overflow-wrap:anywhere}
+
+#inviteBox{position:fixed;right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));z-index:15;display:flex;align-items:center;gap:9px;padding:13px 15px;max-width:calc(100vw - 28px);color:white;border-radius:18px;background:linear-gradient(118deg,#17499b,#061a35);border:2px solid #84f5df;box-shadow:0 7px 25px #0006}
+#inviteBox small,#inviteBox b{display:block;overflow-wrap:anywhere}
+#inviteBox small{color:#8bffdf;margin-bottom:4px}
+#inviteBox button{height:36px;padding:0 12px;background:#ffda49;color:#0c2140;font-size:15px;flex-shrink:0}
+#inviteBox button:last-child{padding:0 8px;color:white;background:#19395a}
+#club .presence{display:block;margin-top:4px;color:#75ffcd;font-size:13px}
+#club .presence::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:currentColor}
+#club .presence.offline{color:#a7bad1}
+#club .presence.playing,#club .presence.searching{color:var(--gold)}
+#club .presence.party{color:#84ceff}
+#club #chatFeed{margin:14px 0 0;overflow:auto;overscroll-behavior:contain;min-height:140px;height:clamp(155px,35dvh,430px);background:#031834ba;padding:14px;border-radius:17px;user-select:text;touch-action:pan-y}
+#club .bubble{margin:0 0 13px;width:fit-content;max-width:85%;overflow-wrap:anywhere}
+#club .bubble small{color:#bbd7f6;font-size:12px}
+#club .bubble p{background:#214979;padding:9px 14px;line-height:1.5;margin:4px 0;border-radius:0 16px 16px 16px;font-size:16px}
+#club .bubble.mine{margin-left:auto;text-align:right}
+#club .bubble.mine p{background:#8ef5db;color:#092641;border-radius:16px 0 16px 16px;text-align:left}
+#club .chatSend{padding:12px 0;border:0}
+#club .chatSend input{min-width:0;width:100%}
+#club .warPayout{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:15px;text-align:center}
+#club .warPayout span{border-radius:12px;background:#071b38b8;color:#d4ecff;padding:9px 2px;font-size:13px}
+#club .warPayout b{display:block;font-size:20px;color:var(--gold);padding-top:4px}
+@media(max-width:600px){
+ #club .leaguePanel .sorters{gap:3px}
+ #club .leaguePanel .sorters button{padding:0;font-size:clamp(10px,3vw,13px)}
+ #club .warPayout{grid-template-columns:1fr 1fr}
+ #club .warPanel h2{font-size:18px}
+ #club .warPanel .objective strong{font-size:14px}
+}

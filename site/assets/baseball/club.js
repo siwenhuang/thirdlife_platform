@@ -45,8 +45,8 @@ const Club=(()=>{
   root.innerHTML='<div class="wrap"><div class="panel restore"><h2>第三人生 · 棒球生涯</h2>'+body+'</div></div>'
  }
 // 聯盟頁與配對共用平台登入，伺服器決定任務進度與獎勵。
- const leagueTabs=['每日任務','賽季獎勵','裝備升階','球隊公會'];
- const leagueSlugs=['daily','season','forge','guild'];
+ const leagueTabs=['每日任務','賽季獎勵','裝備升階','球隊公會','聊天室'];
+ const leagueSlugs=['daily','season','forge','guild','chat'];
  let leagueData,leaguePage=0,leagueRev=0,queueTimer,queueBusy=false,cancelling=false;
  const tierBadge=n=>'<small class="tier t'+n+'">'+BallSkills.rarities[n]+'</small>';
  const emblem='<svg class="emblem" viewBox="0 0 100 100" aria-hidden="true"><path fill="#122c60" stroke="#ffe37e" stroke-width="4" d="M10 11L50 4 90 11 86 60Q82 77 50 94Q18 77 14 60Z"/><path fill="#ffc531" stroke="#ffec9e" d="M30 24H70V37Q70 55 56 59L55 68H67V74H33V68H45L44 59Q30 55 30 37Z"/><path d="M30 29H19Q19 49 34 49M70 29H81Q81 49 66 49" fill="none" stroke="#ffdd57" stroke-width="4"/><path fill="#995319" stroke="none" d="M50 29L53 36 61 37 55 42 57 50 50 46 43 50 45 42 39 37 47 36Z"/></svg>';
@@ -58,17 +58,114 @@ const Club=(()=>{
   if(body){headers['content-type']='application/json';headers['x-ball-player']=token()}
   const response=await fetch('/api/baseball/league',{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(7000)});
   const data=await response.json();
-  if(!response.ok)throw Error(data.error||'聯盟目前無法連線');
+  if(!response.ok)throw Object.assign(Error(data.error||'聯盟目前無法連線'),{status:response.status});
   return data
  }
  function setQuality(quality){
   if(!cloud)return;
   cloud.quality=quality||Array(6).fill(0);user.gear.quality=cloud.quality;
  }
- function taskRows(tasks){
+ const presenceText={online:'在線',party:'組隊中',playing:'比賽中',searching:'配對中',offline:'離線'};
+ const inviteBox=el('inviteBox');
+ let pulseTimer,pulseBusy=false,inbox=[],dismissed='',chatTimer,chatSession;
+ function canShowInvite(){
+  return cloud&&!active&&!group&&!trial&&!['restore','queue','squad'].includes(tab)
+ }
+ function renderInvite(){
+  const first=inbox[0];
+  if(!canShowInvite()||!first||dismissed===first.id+first.sent){inviteBox.hidden=true;return}
+  const line=clean(first.name)+' 邀你加入'+(first.war?'公會戰':'三人排位');
+  const html='<div><small>組隊邀請 · '+inbox.length+' 則</small><b>'+line+'</b></div>'+
+    '<button data-alert="go">查看</button><button data-alert="hide" aria-label="收起通知">×</button>';
+  if(inviteBox._html!==html){inviteBox.innerHTML=html;inviteBox._html=html}
+  inviteBox.hidden=false
+ }
+ async function pulse(){
+  if(!cloud||pulseBusy)return;
+  clearTimeout(pulseTimer);pulseBusy=true;
+  try{
+   if(!document.hidden||active){
+    const result=await leagueAPI({op:'pulse',playing:active});
+    inbox=result.invites;renderInvite()
+   }
+  }catch{inviteBox.hidden=true}
+  finally{pulseBusy=false;if(cloud)pulseTimer=setTimeout(pulse,active?10000:7000)}
+ }
+ inviteBox.onclick=e=>{
+  const action=e.target.closest('button')?.dataset.alert;
+  if(!action||!canShowInvite()||locked||!inbox.length)return;
+  if(action==='hide'){dismissed=inbox[0].id+inbox[0].sent;inviteBox.hidden=true;return}
+  if((tab==='training'||el('chatInput')?.value)&&!confirm('查看邀請會離開目前頁面，未儲存的修改或訊息將會清除。繼續嗎？'))return;
+  inviteBox.hidden=true;void showSquad()
+ };
+ function chatPanel(team){
+  if(!team)return '<div class="warPanel"><h2>公會專屬聊天室</h2><p>加入球隊公會後，就能在這裡約戰、討論球路和找隊友。</p><div class="buttons"><button data-do="league" data-i="3">前往球隊公會</button></div></div>';
+  return '<div class="between"><h3>'+clean(team.title)+' · '+team.members.length+' 人</h3><span id="chatStatus" class="tiny" role="status">連線中…</span></div>'+
+    '<div id="chatFeed" role="log" aria-label="公會聊天訊息" tabindex="0"></div>'+
+    '<div class="teamForm chatSend"><label>傳訊息給隊員<input id="chatInput" placeholder="約隊友上場…" autocomplete="off" maxlength="140"></label><button id="chatSend" data-do="say" class="gold">送出</button></div>'+
+    '<p class="tiny">僅公會成員可查看入會後最近 50 則訊息。每則限 140 字，發言間隔 2 秒。</p>'
+ }
+ function watchChat(guild){
+  const session=chatSession={guild,input:el('chatInput'),feed:el('chatFeed'),status:el('chatStatus'),send:el('chatSend'),rev:leagueRev,seq:0,last:0};
+  session.input.onkeydown=e=>{
+   if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();void refreshChat(session,true)}
+  };
+  void refreshChat(session)
+ }
+ const inChat=c=>c&&c===chatSession&&c.rev===leagueRev&&tab==='league'&&leaguePage===4;
+ async function refreshChat(c,send=false){
+  if(!inChat(c)||c.busy)return;
+  const text=c.input.value.trim();
+  if(c.stopped)return;
+  if(send&&!text){notify('請先輸入訊息');return}
+  clearTimeout(chatTimer);
+  const seq=++c.seq;
+  try{
+   if(!send&&document.hidden)return;
+   if(send){
+    c.busy=true;c.send.disabled=true;
+    if(c.retry?.text!==text)c.retry={text,nonce:Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join('')};
+   }
+   const {messages}=await leagueAPI(send?{op:'say',guild:c.guild,...c.retry}:{op:'chat',guild:c.guild});
+   if(!inChat(c)||seq<c.last)return;
+   c.last=seq;
+   if(send){
+    if(c.input.value.trim()===text)c.input.value='';
+    c.retry=null
+   }
+   const feed=c.feed,signature=JSON.stringify(messages);
+   if(c.signature!==signature){
+    const stick=!c.signature||send||feed.scrollHeight-feed.clientHeight-feed.scrollTop<44;
+    c.signature=signature;
+    feed.innerHTML=messages.map(m=>{
+     const time=new Date(m.time+28800000).toISOString().slice(5,16).replace('T',' ');
+     return '<div class="bubble'+(m.me?' mine':'')+'"><small>'+clean(m.name)+'　'+time+'</small><p>'+clean(m.text)+'</p></div>'
+    }).join('')||'<p class="tiny">還沒有訊息，來約第一場公會戰吧！</p>';
+    if(stick)feed.scrollTop=feed.scrollHeight
+   }
+   c.status.textContent='已連線 · 自動更新'
+  }catch(err){
+   if(!inChat(c)||seq<c.last)return;
+   c.status.textContent=err.message;
+   if(send)notify(err.message);
+   if(err.status===403||err.status===401){
+    c.feed.innerHTML='';c.input.disabled=true;c.stopped=true;return
+   }
+  }finally{
+   if(send){c.busy=false;c.send.disabled=!!c.stopped}
+   if(inChat(c)&&seq===c.seq&&!c.stopped)chatTimer=setTimeout(()=>refreshChat(c),4000)
+  }
+ }
+ function warRewards(d){
+  return '<div class="warPanel"><div class="between"><h2>公會戰賽季獎勵</h2><span class="badge">每月結算</span></div>'+
+   taskRows(d.warRewards,d.rewards.length)+
+   '<p class="helptext">自 2026 年 12 月 25 日更新起，親自參與公會戰投打或亂鬥即可累積。月底前領出賽獎，下個月再依出賽公會的最佳月排名領一次獎章。</p>'+
+   '<div class="warPayout">'+['冠軍','第 2～3 名','第 4～10 名','第 11 名起'].map((s,i)=>'<span>'+s+'<b>＋'+[200,150,100,50][i]+'</b></span>').join('')+'</div></div>'
+ }
+ function taskRows(tasks,offset=0){
   return tasks.map((t,i)=>{
    const done=t.value>=t.target,amount=Math.min(t.value,t.target);
-   const action=cloud?'<button class="'+(done&&!t.claimed?'gold':'')+'" data-do="claim" data-i="'+i+'" '+(t.claimed||!done?'disabled':'')+'>'+(t.claimed?'已領取':done?'領取':'進行中')+'</button>':'';
+   const action=cloud?'<button class="'+(done&&!t.claimed?'gold':'')+'" data-do="claim" data-i="'+(i+offset)+'" '+(t.claimed||!done?'disabled':'')+'>'+(t.claimed?'已領取':done?'領取':'進行中')+'</button>':'';
    return '<div class="objective"><div><strong>'+clean(t.label)+'</strong><div class="tiny">'+(cloud?amount+' / '+t.target+'　':'')+'<b>＋'+t.amount+' 獎章</b></div>'+
      (cloud?'<div class="exp"><i style="width:'+100*amount/t.target+'%"></i></div>':'')+'</div>'+action+'</div>'
   }).join('')
@@ -87,7 +184,7 @@ const Club=(()=>{
   const total=k=>team.members.reduce((sum,m)=>sum+m[k],0);
   return '<div class="between"><h2>'+clean(team.title)+'</h2><span class="badge">'+team.members.length+' / 30 人</span></div>'+
     '<div class="between teamCode"><b>邀請碼　'+clean(team.code)+'</b><button data-do="guildCopy">複製</button></div>'+
-    (group?'':'<div class="buttons"><button class="gold" data-do="guildPractice">進入球隊練習房</button></div><p class="helptext">隊員共用一間練習房，可由電腦補位，不計排位積分。</p>')+
+    (group?'':'<div class="buttons"><button class="gold" data-do="guildPractice">進入球隊練習房</button><button data-do="league" data-i="4">公會聊天室</button></div><p class="helptext">隊員共用一間練習房，可由電腦補位，不計排位積分。</p>')+
     '<div class="tiny">本季入隊後貢獻　'+total('wins')+' 勝 · '+total('hits')+' 安打</div>'+
     team.members.map(m=>'<div class="teamMember"><span>'+(m.captain?'★ 隊長　':'')+clean(m.name)+(m.me?'（你）':'')+'</span><span>'+m.wins+' 勝 · '+m.hits+' 安打</span></div>').join('')+
     '<div class="buttons"><button data-do="guildLeave">離開球隊</button><button data-do="league" data-i="3">更新名單</button></div>'
@@ -98,6 +195,8 @@ const Club=(()=>{
   if(leaguePage===0)body=taskRows(d.missions)+'<p class="helptext">台灣時間每日 00:00 重置。排位需親自投球、揮棒或參與格鬥，獎章請於當日領取。</p>';
   if(leaguePage===1)body=(cloud?'<div class="tiny">本季積分 '+d.rating+' · '+BallSkills.division(d.rating)+'　實戰 '+d.games+' 場 · '+d.wins+' 勝</div>':'')+
     taskRows(d.rewards)+'<p class="helptext">每月一季，里程碑於月底前領取。參加過排位，下個月可依結算段位再領 40 到 160 枚獎章。賽季積分從 1,000 開始，總排行榜持續累積。</p>';
+  if(leaguePage===1)body+=warRewards(d);
+  if(leaguePage===4)body=chatPanel(d.guild);
   if(leaguePage===2)body=forge(d);
   if(leaguePage===3)body=guildPanel(d.guild)+warPanel(d.wars);
   el('leagueBody').innerHTML='<div class="seasonTop">'+emblem+'<div><small>'+d.month+'　棒球聯盟</small><h2>'+leagueTabs[leaguePage]+'</h2></div><div class="coin">'+(cloud?d.medals+' 獎章':'訪客預覽')+'</div></div>'+
@@ -105,6 +204,7 @@ const Club=(()=>{
    '<div class="buttons">'+(!cloud?'<a class="leagueJoin" href="'+clean(leagueLogin())+'">登入第三人生參加聯盟</a>':group?'<button data-do="lobby">回到球房</button>':'<button data-do="lobby">組隊大廳</button><button class="gold" data-do="auto">自動配對排位</button>')+'</div>'
  }
  async function league(page=0,body){
+  clearTimeout(chatTimer);chatSession=null;
   const rev=++leagueRev;
   if(!body){
    leaguePage=leagueTabs[page]?page:0;tab='league';root.scrollTop=0;
@@ -114,6 +214,7 @@ const Club=(()=>{
    const data=await leagueAPI(body);
    if(tab!=='league'||rev!==leagueRev)return;
    leagueData=data;setQuality(data.quality);leagueView();
+   if(leaguePage===4&&data.guild)watchChat(data.guild.code);
    if(body)notify(({claim:'獎章已入帳',upgrade:'裝備已升階',found:'球隊已成立',join:'已加入球隊',leave:'已離開球隊'})[body.op])
   }catch(err){
    if(tab!=='league'||rev!==leagueRev)return;
@@ -124,7 +225,7 @@ const Club=(()=>{
  async function leagueAction(action,i){
   if(!cloud)return;
   let body;
-  if(action==='claim')body={op:action,id:(leaguePage?leagueData.rewards:leagueData.missions)[i].id};
+  if(action==='claim')body={op:action,id:(leaguePage?[...leagueData.rewards,...leagueData.warRewards]:leagueData.missions)[i].id};
   if(action==='upgrade')body={op:action,item:i,from:leagueData.quality[i]};
   if(action==='found')body={op:action,name:el('guildName').value.trim()};
   if(action==='guildJoin')body={op:'join',code:el('guildCode').value.trim()};
@@ -141,7 +242,7 @@ const Club=(()=>{
  function warPanel(rows){
   return '<div class="warPanel"><div class="between"><h2>公會戰</h2><span class="badge">本月前 20 名</span></div>'+
    '<p class="tiny">同公會三人出戰，對上其他公會。勝 3 分、和 1 分、敗 0 分，另計個人排位。</p>'+
-   (group?'':'<div class="buttons"><button data-do="squad" class="gold">前往三人組隊</button></div>')+
+   (group?'':'<div class="buttons"><button data-do="squad" class="gold">前往三人組隊</button><button data-do="league" data-i="1">公會戰賽季獎勵</button></div>')+
    (rows.length?rows.map((row,i)=>'<div class="teamMember"><b>'+(i+1)+'　'+clean(row.title)+'</b><span>'+row.games+' 場 · '+row.wins+' 勝　<strong>'+row.points+' 分</strong></span></div>').join(''):'<p class="helptext">本月還沒有公會出戰，等你們拿下首勝。</p>')+'</div>'
  }
  function lineupHTML(p){
@@ -171,13 +272,13 @@ const Club=(()=>{
     '<div class="buttons">'+btn('form','建立三人小隊',0,true,!cloud)+btn('war','建立公會戰小隊',0,false,!cloud||!d.club)+'</div>'+
     '<p class="helptext">公會戰限同公會三人出戰。'+(d.club?'目前公會　'+clean(d.club):'請先到球隊公會創隊或加入。')+'</p>';
   draw('scMain',main);
-  const row=(name,buttons)=>'<div class="teamMember"><b>'+clean(name)+'</b><div>'+buttons+'</div></div>';
+  const row=(name,buttons,state)=>'<div class="teamMember"><b>'+clean(name)+(state?'<small class="presence '+state+'">'+presenceText[state]+'</small>':'')+'</b><div>'+buttons+'</div></div>';
   const invite=(name,i,op)=>!p?.leader||full||p.players.some(x=>x.name===name)?'':d.sent.includes(name)?'<small>已邀請</small>':btn(op,'邀組隊',i,true);
   draw('scInvites',!p&&d.invites?.length?'<h3>組隊邀請</h3>'+d.invites.map((x,i)=>row(x.name+' · '+(x.war?'公會戰':'三排'),btn('take','加入',i,true)+btn('decline','婉拒',i))).join(''):'');
   draw('scPeers',p?.war&&p.leader&&!full?'<h3>公會隊員</h3>'+(d.peers.map((x,i)=>row(x,invite(x,i,'peer'))).join('')||'<p class="tiny">還沒有其他隊員。</p>'):'');
   draw('scFriends',friends.map((x,i)=>row(x.name,x.status==='received'?btn('accept','接受',i,true)+btn('remove','拒絕',i):
-    x.status==='sent'?btn('remove','撤回申請',i):(!p?.war?invite(x.name,i,'invite'):'')+btn('remove','移除',i))).join('')||
-    '<p class="helptext">輸入朋友的第三人生平台暱稱，對方在這一頁接受後，就能直接邀請組隊。</p>');
+    x.status==='sent'?btn('remove','撤回申請',i):(!p?.war?invite(x.name,i,'invite'):'')+btn('remove','移除',i),x.presence)).join('')||
+    '<p class="helptext">用第三人生平台暱稱加入好友後，可查看在線狀態並邀請組隊。邀請會在遊戲內通知，3 分鐘內有效。</p>');
  }
  async function squadUpdate(body={op:'squad'}){
   if(!cloud||tab!=='squad'||squadBusy)return;
@@ -192,8 +293,10 @@ const Club=(()=>{
    }
    if(squadState.party?.queued&&d.party&&!d.party.queued&&body.op==='squad')notify('已停止配對，請確認隊員在線後重新準備');
    if(squadState.party&&!d.party&&body.op!=='exit')notify('小隊已解散或逾時');
+   if(!d.party&&d.invites?.some(item=>!squadState.invites?.some(old=>old.id===item.id&&old.sent===item.sent)))notify('收到新的組隊邀請');
    squadState=d;paintSquad(d);
    if(body.op==='request')el('scName').value='';
+   if(body.op==='invite')notify('已送出組隊邀請，3 分鐘內有效');
    if(body.op==='enter')el('scCode').value='';
    el('scLive').textContent='已連線 · 自動更新'
   }catch(err){
@@ -205,7 +308,7 @@ const Club=(()=>{
  }
  async function showSquad(){
   if(group){notify('請先離開房間');return}
-  tab='squad';squadRev++;squadState={};root.scrollTop=0;
+  inviteBox.hidden=true;tab='squad';squadRev++;squadState={};root.scrollTop=0;
   history.replaceState(null,'','?squad=1');
   frame('好友與三人組隊','<div class="scGrid"><section class="panel"><div id="scMain"></div>'+
    '<div class="teamForm" id="scJoin"><label>加入小隊<input id="scCode" maxlength="8" placeholder="8 碼小隊碼" autocomplete="off"></label>'+scButton('enter','加入',0,false,!cloud)+'</div>'+
@@ -237,7 +340,7 @@ const Club=(()=>{
   await squadUpdate(body)
  }
  function queuePage(){
-  tab='queue';root.hidden=false;Academy.close();
+  inviteBox.hidden=true;tab='queue';root.hidden=false;Academy.close();
   history.replaceState(null,'','?queue=1');
   root.innerHTML='<div class="wrap"><div class="panel restore searching">'+emblem+'<h2>3 對 3 排位配對</h2><div id="queueStatus" role="status">正在尋找球員…</div><p class="tiny">六位真人到齊就會自動開賽。請保持此頁開啟，戰績以平台暱稱公開。</p><button data-do="cancelQueue">取消配對</button></div></div>'
  }
@@ -263,7 +366,7 @@ const Club=(()=>{
   }
  }
  function entry(){
-  root.hidden=true;tab='';
+  root.hidden=true;tab='';if(cloud)void pulse();
   const q=new URLSearchParams(location.search);
   if(q.has('room')||q.has('lobby')){
    open('lobby');if(q.has('room'))act('join')
@@ -544,7 +647,7 @@ const Club=(()=>{
  }
  function sync(r){
   if(group&&(group.code!==r.code||group.rev>r.rev||group.rev===r.rev&&group.now>r.now))return;
-  group=r;
+  group=r;inviteBox.hidden=true;
   const prev=mine()?.previous;
   if(prev&&prev.scores.some(v=>v!==null)&&!user.awards.includes(prev.id))notify(settle(prev.scores,prev.id,prev));
   if(r.match&&!r.finished){
@@ -607,6 +710,7 @@ const Club=(()=>{
  }
  async function act(action,i){
   if(locked||active)return;
+  if(action==='say')return refreshChat(chatSession,true);
   if(tab==='squad'&&action.startsWith('sc-'))return squadAction(action.slice(3),i);
   if(tab==='squad'&&(squadState.party||squadBusy)){
    notify('請先取消配對並離開小隊，或等待更新完成');return
@@ -654,7 +758,7 @@ const Club=(()=>{
   if(action==='ranked'&&!cloud){location.href=leagueLogin();return}
   if(tab==='training'&&action==='testSkill'){
    if(!Academy.validTitle(draft.gear.title)){notify('請先修正必殺球名或留空');return}
-   trial=true;root.hidden=true;retry();return
+   inviteBox.hidden=true;trial=true;root.hidden=true;retry();return
   }
   if(tab==='training'&&Academy.handle(action,i))return;
   if(action==='training'||action==='lobby'){open(action);return}
@@ -739,6 +843,7 @@ const Club=(()=>{
   el('clubEntry').onclick=()=>open('lobby');el('playerEntry').onclick=()=>open('training');
   if(typeof BallAccount==='undefined')entry();
   else{
+   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloud)void pulse()});
    window.addEventListener('online',()=>{if(cloud)void BallAccount.flush()});
    void restore()
   }

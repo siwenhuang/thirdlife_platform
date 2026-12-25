@@ -1,3 +1,4 @@
+import {invitations,friends} from "./ball-social.ts";
 import type pg from "pg";
 import {randomBytes} from "node:crypto";
 import {BallError,card,makeAutoRoom,seatKey} from "./baseball.ts";
@@ -14,14 +15,6 @@ export const squadSchema=[
   "create table if not exists tl_ball_wars(game text, guild text, ended bigint not null, points int not null, primary key(game,guild))",
   "create index if not exists tl_ball_season_wars on tl_ball_wars(ended)"
 ];
-
-export async function warBoard(db:DB,start:number){
-  const {rows}=await db.query(`select g.title, count(*) as games,sum(w.points) as score,
-    sum(case when w.points=3 then 1 else 0 end) as wins
-    from tl_ball_wars w join tl_baseball_guilds g on g.code=w.guild
-    where w.ended >= $1 group by g.title order by score desc,wins desc,g.title limit 20`,[start]);
-  return rows.map(r=>({title:r.title,games:Number(r.games),wins:Number(r.wins),points:Number(r.score)}));
-}
 
 async function disband(db:DB,id:string){
   await db.query("delete from tl_baseball_line where squad=$1",[id]);
@@ -47,13 +40,7 @@ export async function lockLine(db:DB,now:number){
   }
 }
 
-async function contacts(db:DB,uid:string){
-  const {rows}=await db.query(`select f.sender,f.recipient,f.accepted,a.nickname from tl_ball_friends f
-    join tl_accounts a on a.uid=case when f.sender=$1 then f.recipient else f.sender end
-    where (f.sender=$1 or f.recipient=$1) and a.banned=false order by a.nickname`,[uid]);
-  return rows.map(r=>({name:r.nickname,status:r.accepted?"friend":r.sender===uid?"sent":"received"}));
-}
-async function contact(db:DB,uid:string,b:any,mine:any){
+async function contact(db:DB,uid:string,b:any,mine:any,now:number){
   const {rows:[other]}=await db.query("select uid from tl_accounts where lower(nickname)=lower($1) and banned=false",[String(b.name??"").trim().normalize("NFC")]);
   if(!other||uid===other.uid)throw new BallError("請輸入其他會員的完整平台暱稱");
   const pair=[uid,other.uid];
@@ -64,7 +51,7 @@ async function contact(db:DB,uid:string,b:any,mine:any){
     if(mine.guild?peer?.code!==mine.guild:!link?.accepted)throw new BallError(mine.guild?"只能邀請同公會成員":"請先成為好友");
     const members=await roster(db,mine.squad);
     if(members.length>=3||members.some(r=>r.uid===other.uid))throw new BallError("已在隊內或小隊已滿");
-    await db.query("insert into tl_ball_invites(squad,recipient) values($1,$2) on conflict do nothing",[mine.squad,other.uid]);
+    await db.query("insert into tl_ball_invites(squad,recipient,sent) values($1,$2,$3) on conflict(squad,recipient) do update set sent=excluded.sent",[mine.squad,other.uid,now]);
   }else if(b.op==="request"){
     if(link)throw new BallError("已是好友或已有邀請");
     for(const id of pair){
@@ -130,7 +117,7 @@ export async function squad(db:DB,uid:string,secret:unknown,b:any,now:number){
   if(mine&&mine.seatkey!==key)throw new BallError("已在其他分頁組隊，請回原分頁或等待席位釋出",409);
   if(mine?.room)return {code:mine.room};
   const {rows:[club]}=await db.query("select g.code,g.title from tl_baseball_members m join tl_baseball_guilds g on g.code=m.code where m.uid=$1",[uid]);
-  if(["request","accept","remove","invite"].includes(b.op))await contact(db,uid,b,mine);
+  if(["request","accept","remove","invite"].includes(b.op))await contact(db,uid,b,mine,now);
   else if(b.op==="decline")await db.query("delete from tl_ball_invites where squad=$1 and recipient=$2",[b.id,uid]);
   else if(b.op==="form"||b.op==="enter"){
     if(mine)throw new BallError("請先退出目前的小隊");
@@ -150,6 +137,7 @@ export async function squad(db:DB,uid:string,secret:unknown,b:any,now:number){
     }
     await db.query("insert into tl_baseball_line(uid,seatkey,body,entered,seen,squad) values($1,$2,$3,$4,$4,$5)",[uid,key,JSON.stringify(profile),now,id]);
     await db.query("delete from tl_ball_invites where recipient=$1",[uid]);
+    if((await roster(db,id)).length===3)await db.query("delete from tl_ball_invites where squad=$1",[id]);
   }else if(b.op!=="squad"){
     if(!mine||mine.squad!==b.id)throw new BallError("小隊已變更，請重新確認");
     if(b.op==="exit"){
@@ -183,10 +171,8 @@ export async function squad(db:DB,uid:string,secret:unknown,b:any,now:number){
     party={id:mine.squad,war:!!mine.guild,leader:mine.leader===uid,queued:!!mine.queued,
       players:players.map(p=>({name:p.nickname,me:p.uid===uid,leader:p.uid===mine.leader,ready:p.ready,online:p.seen>=now-18000}))};
   }
-  const invitations=await db.query(`select s.id,s.guild,a.nickname from tl_ball_invites i
-    join tl_ball_squads s on i.squad=s.id join tl_accounts a on a.uid=s.leader where i.recipient=$1`,[uid]);
   const peers=club?await db.query("select a.nickname from tl_baseball_members m join tl_accounts a on a.uid=m.uid where m.code=$1 and m.uid<>$2 and a.banned=false order by a.nickname",[club.code,uid]):{rows:[]};
-  const invited=party?.leader?(await db.query("select a.nickname from tl_ball_invites i join tl_accounts a on i.recipient=a.uid where i.squad=$1",[party.id])).rows:[];
-  return {party,club:club?.title,peers:peers.rows.map(r=>r.nickname),friends:await contacts(db,uid),sent:invited.map(r=>r.nickname),
-    invites:invitations.rows.map(r=>({id:r.id,war:!!r.guild,name:r.nickname}))};
+  const invited=party?.leader?(await db.query("select a.nickname from tl_ball_invites i join tl_accounts a on i.recipient=a.uid where i.squad=$1 and i.sent>$2",[party.id,now-180000])).rows:[];
+  return {party,club:club?.title,peers:peers.rows.map(r=>r.nickname),friends:await friends(db,uid,now),sent:invited.map(r=>r.nickname),
+    invites:party?[]:await invitations(db,uid,now)};
 }

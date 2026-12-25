@@ -15,7 +15,7 @@ async function setup(){
   const act=(i:number,op:string,more:any={},at=now)=>store.ballLeague.act("id"+i,{op,...more},at,key(i)) as Promise<any>;
   const load=(i:number,at=now)=>store.ballLeague.load("id"+i,at);
   const log=(i:number,time:number,active=true)=>pool.query("insert into tl_baseball_results(game,uid,delta,won,lost,hits,hr,ended,active) values($1,$2,20,1,0,2,1,$3,$4)",["test"+time,"id"+i,time,active]);
-  return {store,act,load,log};
+  return {store,act,load,log,pool};
 }
 test("每日與月賽依台灣午夜重置，限參賽戰績、可領上季結算，獎章不可重領或超支",async()=>{
   const {act,load,log}=await setup();
@@ -207,4 +207,91 @@ test("同一公會的兩支小隊不能互刷，公會戰和一般三排互不�
   assert.equal((await act(4,"search",{id:normal})).party.queued,true);
   assert.equal((await act(1,"squad")).party.queued,true);
   assert.equal((await act(1,"squad",{},now+181000)).party,null);
+});
+
+test("只有雙向好友可看到即時狀態，30 秒後離線；過期、已滿或婉拒的邀請不再通知",async()=>{
+  const {act}=await setup();
+  const status=async(at=now)=>(await act(1,"squad",{},at)).friends[0].presence;
+  await act(2,"pulse");
+  await act(1,"request",{name:"球員2"});
+  assert.equal(await status(),undefined);
+  await act(2,"accept",{name:"球員1"});
+  assert.equal(await status(),"online");
+  await act(2,"pulse",{playing:true});
+  assert.equal(await status(),"playing");
+  assert.equal(await status(now+31000),"offline");
+  await act(2,"pulse");
+  const id=(await act(2,"form",{card})).party.id;
+  assert.equal(await status(),"party");
+  await act(2,"invite",{name:"球員1"});
+  const notification=(await act(1,"pulse")).invites[0];
+  assert.deepEqual(notification,{name:"球員2",id,war:false,sent:now});
+  assert.deepEqual((await act(1,"pulse",{},now+181000)).invites,[]);
+  await act(1,"decline",{id});
+  assert.deepEqual((await act(1,"pulse")).invites,[]);
+  await act(2,"invite",{name:"球員1"});
+  for(const n of [3,4])await act(n,"enter",{id,card});
+  assert.deepEqual((await act(1,"pulse")).invites,[]);
+  for(const n of [2,3,4])await act(n,"prepare",{id,card,ready:true});
+  await act(2,"search",{id});
+  assert.equal(await status(),"searching");
+});
+test("公會聊天室由伺服器核對成員、入會時間、長度、頻率與重送",async()=>{
+  const {act}=await setup();
+  const guild=(await act(1,"found",{name:"東區隊"})).guild.code;
+  const say=(n:number,text:string,i:number,offset=0)=>act(n,"say",{guild,text,nonce:String(i).padStart(24,"0")},now+offset);
+  await say(1,"歡迎大家",1);
+  await act(2,"join",{code:guild},now+10);
+  await act(3,"found",{name:"南區隊"});
+  await assert.rejects(act(3,"chat",{guild}),/公會/);
+  await assert.rejects(say(3,"跨隊發言",2),/公會/);
+  await assert.rejects(say(2,"  ",2),/140/);
+  await assert.rejects(say(2,"棒".repeat(141),2),/140/);
+  await say(2,"  一起打球  ",2,15);
+  assert.equal((await say(2,"重送",2,20)).messages.length,1);
+  await assert.rejects(say(2,"太快",3,21),/間隔/);
+  const chat=(await say(2,"晚上八點",3,2022)).messages;
+  assert.deepEqual(chat.map((m:any)=>m.text),["一起打球","晚上八點"]);
+  assert.equal(chat[0].name,"球員2");
+  const messages=(await act(1,"chat",{guild})).messages;
+  assert.equal(messages.length,3);
+  assert.ok(!JSON.stringify(messages).includes("id2"));
+  await act(2,"leave",{code:guild});
+  await assert.rejects(act(2,"chat",{guild}),/公會/);
+  await assert.rejects(say(2,"退會",4,5022),/公會/);
+});
+test("公會戰獎章以實際出賽與歷史名次結算，轉隊不能重領，跨月失效",async()=>{
+  const {pool,load,act}=await setup();
+  for(let i=0;i<3;i++){
+    const code="G"+i;
+    await pool.query("insert into tl_ball_wars(game,guild,ended,points,title) values($1,$2,$3,$4,$5)",["g"+i,code,now,3-i,"戰隊"+i]);
+    for(let j=1;j<=3;j++)await pool.query("insert into tl_baseball_results(game,uid,delta,won,lost,hits,hr,ended,active,war_guild) values($1,$2,20,1,0,1,0,$3,$4,$5)",["r"+i,"id"+j,now,j!==3,j===1?"G0":"G1"]);
+  }
+  const [one,three]=(await load(1)).warRewards;
+  assert.equal(three.value,3);
+  await act(1,"claim",{id:one.id,amount:888});
+  assert.equal((await act(1,"claim",{id:three.id})).medals,80);
+  await assert.rejects(act(3,"claim",{id:one.id}),/未完成/);
+  const jan=now+1100;
+  const prize=(await load(1,jan)).warRewards[2];
+  assert.match(prize.label,/戰隊0 第 1 名/);
+  assert.equal((await load(2,jan)).warRewards[2].amount,150);
+  assert.equal((await load(3,jan)).warRewards.length,2);
+  assert.equal((await act(1,"claim",{id:prize.id},jan)).medals,280);
+  await act(1,"found",{name:"換隊了"},jan);
+  await assert.rejects(act(1,"claim",{id:prize.id},jan),/已領取/);
+  await assert.rejects(act(2,"claim",{id:prize.id},Date.UTC(2027,1,2)),/過期/);
+});
+
+test("聊天只回最近 50 則，按發送順序顯示，解散後新同名球隊無法讀取舊訊息",async()=>{
+  const {pool,act}=await setup();
+  const name="晨光隊",guild=(await act(1,"found",{name})).guild.code;
+  for(let i=0;i<52;i++)await pool.query("insert into tl_ball_chat(guild,author,stamp,body,nonce) values($1,$2,$3,$4,$5)",[guild,"id1",now+i,"留言"+i,"k"+i]);
+  const {messages}=await act(1,"chat",{guild},now+100);
+  assert.equal(messages.length,50);
+  assert.equal(messages[0].text,"留言2");
+  assert.equal(messages.at(-1).text,"留言51");
+  await act(1,"leave",{code:guild},now+200);
+  const next=await act(2,"found",{name},now+300);
+  assert.deepEqual((await act(2,"chat",{guild:next.guild.code},now+301)).messages,[]);
 });

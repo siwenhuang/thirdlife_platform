@@ -1,4 +1,5 @@
-import {squad,squadOps,squadSchema,lockLine,warBoard} from "./ball-squad.ts";
+import {socialSchema,heartbeat,guildChat,warRanks} from "./ball-social.ts";
+import {squad,squadOps,squadSchema,lockLine} from "./ball-squad.ts";
 import type pg from "pg";
 import {randomBytes} from "node:crypto";
 import {BallError, card, makeAutoRoom, practiceRoom, seatKey} from "./baseball.ts";
@@ -18,7 +19,7 @@ export const leagueSchema=[
   "create table if not exists tl_baseball_gate(id int primary key)",
   "insert into tl_baseball_gate(id) values(1) on conflict do nothing",
   "create table if not exists tl_baseball_line(uid text primary key, seatkey text unique not null, body text not null, entered bigint not null, seen bigint not null, room text)",
-  ...squadSchema
+  ...squadSchema,...socialSchema
 ];
 async function transaction<T>(pool:Pool,run:(db:pg.PoolClient)=>Promise<T>){
   const db=await pool.connect();
@@ -54,7 +55,7 @@ export async function inventory(db:Db,uid:string){
 }
 async function progress(db:Db,uid:string,now:number){
   const {day,month,start,prev,previous,midnight}=period(now);
-  const {rows}=!uid?{rows:[]}:await db.query("select won,hits,delta,ended,active from tl_baseball_results where uid=$1 and ended >= $2 and ended <= $3",[uid,prev,now]);
+  const {rows}=!uid?{rows:[]}:await db.query("select won,hits,delta,ended,active,war_guild from tl_baseball_results where uid=$1 and ended >= $2 and ended <= $3",[uid,prev,now]);
   const current=rows.filter(r=>r.ended>=start),season=current.filter(r=>r.active);
   const daily=season.filter(r=>r.ended>=midnight),last=rows.filter(r=>r.ended<start);
   const sum=(list:any[],key:string)=>list.reduce((n,r)=>n+r[key],0);
@@ -73,7 +74,19 @@ async function progress(db:Db,uid:string,now:number){
   const rating=1000+sum(last,"delta");
   if(last.some(r=>r.active))rewards.push(goal(previous+"/final",previous+" 結算 · "+division(rating),1,1,
     rating>=1400?160:rating>=1250?120:rating>=1100?90:rating>=950?60:40));
-  return {day,month,medals,quality,missions,rewards,games:season.length,wins:sum(season,"won"),rating:1000+sum(current,"delta")};
+  const wars=season.filter(r=>r.war_guild);
+  const warRewards=[
+    goal(month+"/war1","公會戰出賽一場",wars.length,1,20),
+    goal(month+"/war3","公會戰累積三勝",sum(wars,"won"),3,60)
+  ];
+  const teams=new Set(last.filter(r=>r.active&&r.war_guild).map(r=>r.war_guild));
+  if(teams.size){
+    const ranks=await warRanks(db,prev,start);
+    const i=ranks.findIndex(r=>teams.has(r.code));
+    if(i>=0)warRewards.push(goal(previous+"/warFinal",previous+" · "+ranks[i].title+" 第 "+(i+1)+" 名",1,1,
+      i===0?200:i<3?150:i<10?100:50));
+  }
+  return {day,month,medals,quality,missions,rewards,warRewards,games:season.length,wins:sum(season,"won"),rating:1000+sum(current,"delta")};
 }
 async function guild(db:Db,uid:string,now:number){
   const {rows:[team]}=await db.query("select g.code,g.title,g.captain from tl_baseball_guilds g join tl_baseball_members m on g.code=m.code where m.uid=$1",[uid]);
@@ -163,9 +176,12 @@ async function match(db:Db,uid:string,secret:unknown,b:any,now:number){
 export function ballLeague(pool:Pool){
   async function load(uid:string,now:number){
     const state=await progress(pool,uid,now);
-    return {...state,wars:await warBoard(pool,period(now).start),guild:uid?await guild(pool,uid,now):null};
+    const wars=(await warRanks(pool,period(now).start,now+1)).slice(0,20).map(({code,...row})=>row);
+    return {...state,wars,guild:uid?await guild(pool,uid,now):null};
   }
   async function act(uid:string,b:any,now:number,secret?:unknown){
+    if(b?.op==="pulse")return heartbeat(pool,uid,now,b.playing===true);
+    if(b?.op==="chat"||b?.op==="say")return transaction(pool,db=>guildChat(db,uid,b,now));
     if(squadOps.includes(b?.op))return transaction(pool,db=>squad(db,uid,secret,b,now));
     if(b?.op==="practice")return transaction(pool,db=>practice(db,uid,secret,b,now));
     if(["queue","check","cancel"].includes(b?.op))
@@ -181,7 +197,7 @@ export function ballLeague(pool:Pool){
       const info=await progress(db,uid,now);
       let amount:number,id:string;
       if(b?.op==="claim"){
-        const task=[...info.missions,...info.rewards].find(t=>t.id===b.id);
+        const task=[...info.missions,...info.rewards,...info.warRewards].find(t=>t.id===b.id);
         if(!task||task.value<task.target)throw new BallError("任務未完成或已過期");
         if(task.claimed)throw new BallError("已領取這份獎勵",409);
         amount=task.amount;id=task.id;

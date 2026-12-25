@@ -121,19 +121,19 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
     if(!r.ranked||r.recorded||!r.match)return;
     const total=[0,0];
     for(const p of r.players)for(const score of p.scores)total[p.seat<3?0:1]+=score??0;
-    const args:(string|number|boolean)[]=[];
+    const args:(string|number|boolean|null)[]=[];
     const tuples=r.players.map(p=>{
       const side=p.seat<3?0:1,win=Math.sign(total[side]-total[1-side]);
       p.delta=win>0&&!p.played?0:win*20;
       const fields=[r.match!.id,p.uid!,p.delta,Number(win>0),Number(win<0),
-        p.scores.filter(x=>x!==null&&x>0).length-(p.walks??0),p.scores.filter(x=>x===500).length,r.match!.end,!!p.played];
+        p.scores.filter(x=>x!==null&&x>0).length-(p.walks??0),p.scores.filter(x=>x===500).length,r.match!.end,!!p.played,r.war?.[side]??null];
       return "("+fields.map(x=>"$"+args.push(x)).join(",")+")";
     });
-    await db.query("insert into tl_baseball_results (game,uid,delta,won,lost,hits,hr,ended,active) values "+tuples.join(",")+" on conflict (game,uid) do nothing",args);
+    await db.query("insert into tl_baseball_results (game,uid,delta,won,lost,hits,hr,ended,active,war_guild) values "+tuples.join(",")+" on conflict (game,uid) do nothing",args);
     if(r.war){
       const result=Math.sign(total[0]-total[1]);
-      await db.query(`insert into tl_ball_wars(game,guild,ended,points) values ($1,$2,$3,$4),($1,$5,$3,$6)
-        on conflict (game,guild) do nothing`,[r.match.id,r.war[0],r.match.end,result>0?3:result===0?1:0,r.war[1],result<0?3:result===0?1:0]);
+      await db.query(`insert into tl_ball_wars(game,guild,ended,points,title) values ($1,$2,$3,$4,$7),($1,$5,$3,$6,$8)
+        on conflict (game,guild) do nothing`,[r.match.id,r.war[0],r.match.end,result>0?3:result===0?1:0,r.war[1],result<0?3:result===0?1:0,r.clubs?.[0]??null,r.clubs?.[1]??null]);
     }
     if(r.squad)await db.query("update tl_baseball_line set room=null,ready=false,seen=$1 where room=$2",[r.match.end,code]);
     else await db.query("delete from tl_baseball_line where room=$1",[code]);

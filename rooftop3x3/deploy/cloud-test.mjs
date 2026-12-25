@@ -29,15 +29,15 @@ async function click(p,x,y){
   await p.waitForTimeout(1900);
 }
 async function choose(p,name){
-  await p.getByRole("button",{name,exact:true}).click({timeout:11000});
-  await p.waitForTimeout(1600);
+  await p.getByRole("button",{name,exact:true}).click({timeout:38000});
+  await p.waitForTimeout(2300);
 }
 async function open(p){
   await click(p,1030,106);
   await p.locator("#court-cloud[open]").waitFor({timeout:6000});
 }
 async function status(p,label){
-  await p.waitForFunction(expected=>window.CourtCloud.label()===expected,label,{timeout:12000});
+  await p.waitForFunction(expected=>window.CourtCloud.label()===expected,label,{timeout:35000});
 }
 try{
   const a=await page();
@@ -56,10 +56,16 @@ try{
   await a.reload();
   await ready(a);
   await status(a,"雲端已同步");
+  console.log("PASS: first browser resumed its account after reload");
+  // Two simultaneous software WebGL scenes compete for the CI runner's CPU.
+  // Keep the stale page and its revision alive without rendering it.
+  const session=await a.context().newCDPSession(a);
+  await session.send("Page.setWebLifecycleState",{state:"frozen"});
   const b=await page();
   await open(b);
   await choose(b,"使用雲端球員");
   await status(b,"雲端已同步");
+  console.log("PASS: second account session loaded");
   await click(b,428,608);
   await click(b,430,166);
   await click(b,575,400);
@@ -69,7 +75,10 @@ try{
   assert.equal(changed.rev,2);
   assert.deepEqual(changed.profile.builds[0],[0,0,0,1,0,0]);
   console.log("PASS: second browser restored player and saved a new allocation");
+  await b.close();
+  await session.send("Page.setWebLifecycleState",{state:"active"});
   await a.bringToFront();
+  await a.waitForTimeout(2300);
   await click(a,428,608);
   await click(a,430,166);
   await click(a,1080,647);

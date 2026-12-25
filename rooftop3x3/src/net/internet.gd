@@ -179,7 +179,7 @@ func receive_text(text):
 			seat=find_seat(local_id)
 			create_game(data[7])
 			game.tick=-1
-			if not Wire.apply(game,data[5],data[6]):
+			if not Wire.apply(game,data[5],data[6],data[9] if data.size()>9 else null):
 				close("同步失敗，請重新連線。")
 				return
 			state=data[3]
@@ -193,7 +193,7 @@ func receive_text(text):
 
 		"frame","finish":
 			if data[1]!=epoch or state!="play": return
-			if not Wire.apply(game,data[2],data[3]): return
+			if not Wire.apply(game,data[2],data[3],data[6] if data.size()>6 else null): return
 			game.wind=data[4] if data.size()>4 else 0.0
 			if data.size()>5 and data[5] is Array and data[5].size()==6:
 				var ack=data[5][seat]
@@ -236,7 +236,7 @@ func poll():
 # presentation state. Contact, shot timing and possession use server positions.
 func local_position(direction,dt):
 	var p=game.actors[seat]
-	if blocked or game.phase in [Game.Phase.RESET,Game.Phase.FINAL] or p.dash>0 or p.jump>0 or p.freeze>0 or (game.owner==seat and game.charge>=0):
+	if blocked or game.screening(seat) or game.phase in [Game.Phase.RESET,Game.Phase.FINAL] or p.dash>0 or p.jump>0 or p.freeze>0 or (game.owner==seat and game.charge>=0):
 		inputs.clear()
 		predicted_at=-1
 		return p.pos

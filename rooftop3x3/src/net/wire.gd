@@ -22,10 +22,18 @@ static func decode(s):
 	return v
 
 static func pack(game):
-	return Marshalls.raw_to_base64(Snapshot.encode(game).to_byte_array())
+	# Retain the v4 frame shape for already-open tabs. New clients also
+	# receive the actual finish ID on the frame and reconnect envelopes.
+	var snapshot=Snapshot.encode(game)
+	if game.shot_kind==game.Contest.Kind.REVERSE: snapshot[18]=game.Contest.Kind.LAYUP
+	return Marshalls.raw_to_base64(snapshot.to_byte_array())
 
-static func apply(game,encoded,notice):
+static func apply(game,encoded,notice,finish=null):
 	if not encoded is String or encoded.length()>1200: return false
 	var bytes=Marshalls.base64_to_raw(encoded)
 	if bytes.size()!=(Snapshot.HEADER+6*Snapshot.STRIDE)*4: return false
-	return Snapshot.apply(game,bytes.to_float32_array(),notice)
+	var snapshot=bytes.to_float32_array()
+	if finish!=null:
+		if not finish is int or finish<0 or finish>3: return false
+		snapshot[18]=finish
+	return Snapshot.apply(game,snapshot,notice)

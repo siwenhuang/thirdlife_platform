@@ -342,7 +342,7 @@ func handle_client(id,data,hold_ms=-1):
 				p.intent=direction.limit_length(1)
 				# Correct at most two simulation frames, after validating sequence,
 				# release edge and possession. Never change a fake into a jump.
-				if hold_ms>=0 and idx==game.owner and game.phase==Game.Phase.LIVE and game.charge>=Game.FAKE and hold_ms>=150:
+				if hold_ms>=0 and not game.at_rim() and idx==game.owner and game.phase==Game.Phase.LIVE and game.charge>=Game.FAKE and hold_ms>=150:
 					var tolerance=2.0/60.0
 					game.charge=clampf(hold_ms*0.001,maxf(Game.FAKE,game.charge-tolerance),minf(Game.RELEASE,game.charge+tolerance))
 				game.control(idx,data[3],data[4])

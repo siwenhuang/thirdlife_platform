@@ -83,7 +83,7 @@ func attach_client(link,id):
 	reset_input(id)
 	link.write(JSON.stringify(["welcome",room_code,id,tokens[id],duel!=""]))
 	if state!="lobby":
-		link.write(JSON.stringify(["restore",epoch,members,state,countdown,Wire.pack(game),game.notice,game.opening,game.wind]))
+		link.write(JSON.stringify(["restore",epoch,members,state,countdown,Wire.pack(game),game.notice,game.opening,game.wind,game.shot_kind]))
 	roster()
 
 func reset_input(id):
@@ -96,6 +96,7 @@ func reset_input(id):
 		if i<0: return
 		game.actors[i].intent=Vector2.ZERO
 		game.actors[i].guard=false
+		game.actors[i].plant=0
 		game.actors[i].pending=""
 		if i==game.owner and game.charge>=0 and game.charge<game.FAKE: game.charge=-1
 		if i==game.receiver: game.catch_press=false
@@ -291,7 +292,7 @@ func advance():
 			var acks=[]
 			for row in members:
 				acks.append([movement_ids.get(row.id,0),clampi(tick-last_input.get(row.id,tick),0,16)])
-			broadcast(["finish" if final else "frame",epoch,Wire.pack(game),game.notice,game.wind,acks])
+			broadcast(["finish" if final else "frame",epoch,Wire.pack(game),game.notice,game.wind,acks,game.shot_kind])
 		if final:
 			rank_event("win",0 if game.scores[0]>game.scores[1] else 1)
 			state="results"

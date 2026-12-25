@@ -1,14 +1,17 @@
 extends RefCounted
 const Game = preload("res://src/match.gd")
 const Contest = preload("res://src/contest.gd")
-const NAMES = ["急停與變向","假投真切","跳投封阻","上籃封阻","灌籃封阻","卡位搶板"]
+const NAMES = ["急停與變向","假投真切","跳投封阻","上籃封阻","灌籃封阻","卡位搶板","籃下三選一","兩拍封阻","單挑搶五"]
 const GUIDE = [
 	"橫移後放開方向，立即按住 L。也可按 K 突破再反向。",
 	"點一下 L 騙起防守者，接著按 K，切入後按住 L。",
 	"按住 J 盯防。看對手起跳，在投籃離手前按 L。",
 	"保持正面。等對手的球舉過頭頂再按 L。",
 	"比跳投慢半拍，看到持球者往籃框移動再按 L。",
-	"按住 J 卡住身後對手，白圈出現後稍等再按 L。"
+	"按住 J 卡住身後對手，白圈出現後稍等再按 L。",
+	"按住 L 上籃，抬球時接 K 拉桿，或按 J 分球。",
+	"看球決定起跳。直接上籃抓第一拍，收球換手等第二拍。",
+	"先得 5 分獲勝，搶下籃板或抄截就能反攻。"
 ]
 var index
 var game
@@ -20,6 +23,7 @@ var result=""
 var report=""
 var took_shot=false
 var active=true
+var passed_in_air=false
 
 func _init(career, drill_index):
 	profile=career
@@ -30,10 +34,11 @@ func reset_rep():
 	active=true
 	countdown=0.0
 	took_shot=false
+	passed_in_air=false
 	result=""
 	report=""
 	game=Game.new(profile,1700+index*10+attempts)
-	game.setup(0 if index<2 else 1)
+	game.setup(0 if index<2 or index in [6,8] else 1)
 	game.drill=mini(index,2)
 	for i in 6:
 		game.actors[i].enabled=i==0 or (i==3 and index!=0)
@@ -49,6 +54,22 @@ func reset_rep():
 		rival.pos=game.RIM+lane*distance
 		me.pos=rival.pos-lane*1.16
 		game.ai_wait=1.38
+	if index==8:
+		game.drill=8
+		game.clock=60.0
+		game.rng.randomize()
+		game.msg("單挑搶五   /   海風先攻",1.2)
+	if index==6:
+		game.drill=6
+		me.pos=Vector2(-0.45,3.88)
+		rival.pos=Vector2(-0.1,2.60)
+		game.actors[2].enabled=true
+		game.actors[2].pos=Vector2(4.75,4.25)
+	if index==7:
+		game.drill=7
+		rival.pos=Vector2(0.36,3.86)
+		me.pos=game.RIM.lerp(rival.pos,0.39)
+		game.ai_wait=1.20
 	if index==5:
 		rival.pos=Vector2(0,7.7)
 		me.pos=Vector2(0,3.25)
@@ -74,11 +95,29 @@ func step(dt,direction):
 		if countdown<=0:
 			reset_rep()
 		return
+	if index==6 and game.phase==Game.Phase.PASS:
+		passed_in_air=game.origin.y>1.53 and game.actors[0].jump>0
 	game.step(dt,direction)
 	var g=game
+	if index==8:
+		if g.phase==Game.Phase.FINAL:
+			var win=g.scores[0]>g.scores[1]
+			record(win,"單挑勝利" if win else "單挑落敗","%d 比 %d    ·    R 再戰"%[g.scores[0],g.scores[1]])
+			countdown=INF
+		return
+	if index==6 and g.owner==2:
+		record(passed_in_air,"空中分球" if passed_in_air else "地面傳球","抬球吸引防守後送到隊友手中" if passed_in_air else "等雙腳離地再按 J")
+		return
 	if g.phase==Game.Phase.SHOT or g.block_by>=0:
 		took_shot=true
-	if index<2:
+	if index==6:
+		if took_shot and g.phase!=Game.Phase.SHOT:
+			var branch=Contest.NAMES[g.shot_kind]
+			var won=g.good and g.block_by<0 and g.shot_kind in [Contest.Kind.LAYUP,Contest.Kind.REVERSE]
+			var tip="對手先跳時，試著拉桿或分球" if g.block_by>=0 else "籃下抬球再決定出手"
+			record(won,branch+("命中" if won else ("遭封阻" if g.block_by>=0 else "未完成")), "看準防守空檔" if won else tip)
+		elif g.age>8: record(false,"換個選擇",GUIDE[index])
+	elif index<2:
 		if took_shot and g.phase!=Game.Phase.SHOT:
 			var key=(g.moves.brake>0 or g.moves.cross>0) if index==0 else g.moves.fake>0
 			var info="出手時%s，預估命中率 %d%%"%[Contest.DESCRIPTIONS[Contest.band(g.last_pressure)],roundi(g.last_rate*100)]
@@ -89,10 +128,10 @@ func step(dt,direction):
 				record(goal,"進球！" if goal else ("被封阻" if g.block_by>=0 else "動作完成，球沒進"),info)
 		elif g.age>10 or g.phase==Game.Phase.RESET:
 			record(false,"再試一次",GUIDE[index])
-	elif index<=4:
+	elif index<=4 or index==7:
 		if g.block_by==0:
 			var hand=g.tick-g.actors[0].block_tick
-			record(true,"封阻成功","出手第 %d 格與手臂第 %d 格重疊"%[g.block_frame,hand])
+			record(true,Contest.NAMES[g.shot_kind]+"封阻成功","出手第 %d 格與手臂第 %d 格重疊"%[g.block_frame,hand])
 		elif took_shot and (g.phase!=Game.Phase.SHOT or g.tick-g.release_tick>Contest.WINDOWS[g.shot_kind].y+12):
 			var diff=Contest.offset(g.shot_kind,g.actors[0].block_tick-g.release_tick)
 			var reason=g.block_hint
@@ -103,4 +142,3 @@ func step(dt,direction):
 	elif g.resolved_boards>0:
 		var success=g.personal_boards>0 and g.moves.box>0
 		record(success,"卡位搶板成功" if success else "再試一次","先卡位，再搶落點" if not success else "對手已被擋在身後")
-

@@ -68,5 +68,31 @@ func run():
 	verify(m.game.profile.skill==2 and m.game.scores==[0,0],"replay")
 	m.abandon()
 	verify(m.mode=="home","return")
+	for id in [6,7,8]:
+		m.drill_menu()
+		m.begin_drill(id)
+		verify(m.game.drill==id,"new practice")
+		if id==6:
+			m.pointer(11,Vector2(1160,610),true,false)
+			for j in 13: m._physics_process(1.0/60)
+			verify(not m.timing_meter.visible and m.buttons.dash.text.contains("拉桿"),"context controls")
+			m.pointer(12,Vector2(1111,503),true,false)
+			m.pointer(12,Vector2(1111,503),false,false)
+			m.pointer(11,Vector2(1160,610),false,false)
+			for j in 14: m._physics_process(1.0/60)
+			verify(m.game.shot_kind==3 and m.game.at_rim(),"multi-touch reverse")
+		if id==7:
+			for j in 115: m._physics_process(1.0/60)
+			verify(m.timeline.visible,"block frame display")
+		if id==8:
+			verify(m.game.clock==60 and m.badges.report.text.contains("搶五"),"duel score")
+			m.game.scores=[4,3]
+			m.game.shoot(0.72)
+			m.game.good=true
+			for j in 74: m._physics_process(1.0/60)
+			verify(not m.practice.active and m.practice.hits==1 and m.career.games==1,"duel isolated")
+			m.retry()
+			verify(m.game.scores==[0,0] and m.practice.active,"duel rematch")
+		m.abandon()
 	print("UI flow failures: ",failures)
 	quit(1 if failures else 0)

@@ -1,8 +1,8 @@
 extends RefCounted
 # Fixed 60 Hz animation timeline. Frame zero is the start of the finishing motion.
-enum Kind { JUMPER, LAYUP, SLAM }
-const NAMES = ["跳投","上籃","灌籃"]
-const WINDOWS = [Vector2i(0,5),Vector2i(2,8),Vector2i(6,11)]
+enum Kind { JUMPER, LAYUP, SLAM, REVERSE }
+const NAMES = ["跳投","上籃","灌籃","拉桿"]
+const WINDOWS = [Vector2i(0,5),Vector2i(2,8),Vector2i(6,11),Vector2i(1,6)]
 const HAND = Vector2i(5,13)
 const RADII = [2.20,2.23,2.32,2.40,2.48]
 const REACH = [1.47,1.50,1.56,1.64,1.71]

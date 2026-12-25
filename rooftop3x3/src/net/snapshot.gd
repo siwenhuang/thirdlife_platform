@@ -23,7 +23,7 @@ static func valid(f):
 	if not f is PackedFloat32Array or f.size()!=HEADER+6*STRIDE: return false
 	for v in f:
 		if not is_finite(v) or absf(v)>10000000: return false
-	if f[1]<0 or f[1]>5 or f[2] not in [0.0,1.0] or f[18] not in [0.0,1.0,2.0]: return false
+	if f[1]<0 or f[1]>5 or f[2] not in [0.0,1.0] or f[18] not in [0.0,1.0,2.0,3.0]: return false
 	for n in [3,4,21,22]:
 		if f[n]<(-1 if n>4 else 0) or f[n]>5: return false
 	for i in 6:
@@ -89,4 +89,3 @@ static func apply(g,f,text):
 		p.steals=int(f[j+23])
 		p.assists=int(f[j+24])
 	return true
-

@@ -209,9 +209,9 @@ func sync_pressure(g):
 	pressure_root.visible=false
 	handler_tag.visible=zone_enabled and g.owner!=g.active and live and not g.online and g.wind<=0
 	handler_tag.position=avatars[g.owner].base.position+Vector3.UP*2.96
-	lane_tag.visible=zone_enabled and g.boxing_at(g.active)>=0 and not flying
+	lane_tag.visible=zone_enabled and (g.boxing_at(g.active)>=0 or g.screening(g.active)) and not flying
 	if lane_tag.visible:
-		lane_tag.text="卡位"
+		lane_tag.text="掩護" if g.screening(g.active) else "卡位"
 		lane_tag.position=avatars[g.active].base.position+Vector3(0.92,0.46,0.1)
 	block_glint.visible=g.block_by>=0 and g.phase==g.Phase.BOARD and g.elapsed<0.19
 	if block_glint.visible:
@@ -376,9 +376,12 @@ func sync(game,dt,display_positions=[]):
 		var jump = sin(PI*p.jump/0.64)
 		var owns = game.owner==i
 		var finishing=owns and game.phase==game.Phase.SHOT
+		var driving=owns and game.at_rim()
+		var scoop=finishing and game.shot_kind==Contest.Kind.REVERSE
+		var protected=game.screening(i)
 		var attack = (i<3)==(game.team==0)
 		var target_pos = game.RIM if attack else game.actors[game.owner].pos
-		if finishing and game.shot_kind!=Contest.Kind.JUMPER:
+		if finishing and not scoop and (game.dunk or game.duration>0.5) and game.shot_kind!=Contest.Kind.JUMPER:
 			var glide=0.92 if game.dunk else 0.43
 			var approach=game.release_pos.direction_to(game.RIM)
 			var travel=maxf(0,game.release_pos.distance_to(game.RIM)-0.44)
@@ -397,6 +400,17 @@ func sync(game,dt,display_positions=[]):
 		a.body.position.y = jump*0.92 + absf(swing)*0.042 + sin(t*3+i)*0.018
 		a.body.rotation.x = 0.12*running + (0.18 if p.dash>0 else 0.0)
 		a.body.rotation.z=-p.lean*game.hand_side*1.12
+		var switch_phase=0.0
+		if driving:
+			var frame=game.gather_frame()
+			switch_phase=clampf((frame-game.FIRST_BEAT)/float(game.SECOND_BEAT-game.FIRST_BEAT),0,1)
+			var rise=clampf((frame-game.TAKEOFF)/45.0,0,1)
+			a.body.position.y=0.91*sin(PI*rise)-0.09*sin(PI*clampf(frame/9.0,0,1))
+			a.body.rotation.z=-0.19*game.finish_hand()
+			a.body.rotation.x=0.14-0.26*sin(PI*switch_phase)
+			a.body.rotation.y=0.34*sin(PI*switch_phase)*game.hand_side
+		else:
+			a.body.rotation.y=lerpf(a.body.rotation.y,0.0,minf(dt*18,1))
 		if owns and game.wind>0:
 			a.body.position.y+=clampf((0.18-game.wind)/0.18,0,1)*0.7
 		if finishing and game.dunk:
@@ -424,7 +438,7 @@ func sync(game,dt,display_positions=[]):
 			a.knees[j].rotation.x=flex
 			a.legs[j].rotation.x = side*swing*(0.20 if sliding else 0.57)+jump*0.36-0.5*flex
 			a.elbows[j].rotation.x=-0.21-running*0.63 if attack else -0.12
-			if finishing and game.shot_kind!=Contest.Kind.JUMPER:
+			if (driving or finishing) and game.shot_kind!=Contest.Kind.JUMPER:
 				a.legs[j].rotation.x = jump*(0.86 if j==0 else -0.83)
 			a.arms[j].scale.y=1.0
 			a.arms[j].rotation.z = side*(0.24 if attack else (1.37 if game.guarding_at(i) else 1.0))
@@ -434,6 +448,19 @@ func sync(game,dt,display_positions=[]):
 				a.arms[j].rotation.x=Contest.arm_angle(game,i)
 				if Contest.hand_up(game,i): a.arms[j].scale.y=1.17
 				a.arms[j].rotation.z=-side*0.18
+			elif protected:
+				a.arms[j].rotation.x=-0.62
+				a.arms[j].rotation.z=-side*0.42
+				a.elbows[j].rotation.x=-1.26
+				a.legs[j].rotation.z=side*0.31
+			elif driving or scoop:
+				var lift=smoothstep(0,1,game.gather_frame()/float(game.FIRST_BEAT)) if driving else 1.0
+				var reach=clampf(0.5-0.5*side*game.finish_hand(),0,1)
+				var tuck=sin(PI*switch_phase)
+				var follow=1.0-clampf(game.elapsed*3.3,0,1) if scoop else 1.0
+				a.arms[j].rotation.x=-0.63-(0.35+1.92*reach)*lift*follow+0.59*tuck
+				a.arms[j].rotation.z=side*(0.23+0.64*(1-reach)*lift)
+				a.elbows[j].rotation.x=-0.73*(1-lift)-0.62*tuck
 			elif finishing and game.shot_kind!=Contest.Kind.JUMPER:
 				a.arms[j].rotation.z=side*0.23
 				a.arms[j].rotation.x=(-3.0+game.elapsed*2.72) if j==0 or game.dunk else -0.97
@@ -457,7 +484,7 @@ func sync(game,dt,display_positions=[]):
 	var pos = avatars[game.active].base.position
 	indicator.position = pos+Vector3.UP*0.083
 	hero_tag.position = pos+Vector3.UP*(avatars[game.active].body.position.y+2.78)
-	hero_tag.visible=not (game.drill==2 or game.actors[game.active].jump>0 or (game.owner==game.active and game.charge>=0))
+	hero_tag.visible=not (game.drill in [2,7] or game.actors[game.active].jump>0 or (game.owner==game.active and game.charge>=0))
 	hero_tag.text = game.profile.nick
 	if game.online:
 		hero_tag.text="我  #"+str(game.actors[game.active].number)
@@ -480,7 +507,7 @@ func sync(game,dt,display_positions=[]):
 	board_marker.visible = game.phase==game.Phase.BOARD
 	board_marker.position = Vector3(game.landing.x,0.067,game.landing.y)
 	sync_pressure(game)
-	target_ring.visible = game.drill<0 and game.owner==game.active and game.phase==game.Phase.LIVE and game.charge<0
+	target_ring.visible = (game.drill<0 or game.drill==6) and game.owner==game.active and game.phase==game.Phase.LIVE and (game.charge<0 or game.at_rim()) and game.target()>=0
 	if target_ring.visible:
 		target_ring.position = avatars[game.target()].base.position + Vector3.UP*0.069
 	net.scale.y = 1.0+0.38*sin(minf(1.0,game.elapsed*2.6)*PI) if game.last_shot_hit else 1.0

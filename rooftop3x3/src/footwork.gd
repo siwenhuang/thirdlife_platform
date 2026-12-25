@@ -77,7 +77,8 @@ static func separate(g):
 				var box_a=g.boxing_at(i)==j
 				var box_b=g.boxing_at(j)==i
 				var box=box_a or box_b
-				var space=1.18 if box else BODY_RADIUS
+				var pick=i<3 and j>=3 and (g.screening(i) or g.screening(j)) and a.jump<=0 and b.jump<=0
+				var space=1.18 if box else (1.08 if pick else BODY_RADIUS)
 				if dist>=space:
 					continue
 				var line=delta/dist if dist>0.001 else Vector2.RIGHT
@@ -108,6 +109,14 @@ static func separate(g):
 						if tangent.length()>0.34 and tangent.length()<0.98 and runner.burst.dot(line)*(1 if runner==a else -1)<0:
 							runner.burst=tangent.normalized()
 						share=0.62 if runner==a else 0.38
+				if pick:
+					var anchor=g.screening(i)
+					var runner=b if anchor else a
+					var normal=-line if anchor else line
+					share=0.0 if anchor else 1.0
+					if runner.velocity.dot(normal)<0:
+						runner.velocity=runner.velocity.slide(normal)
+						if runner.dash>0: runner.dash=0.0
 				var offset=line*(space-dist)
 				a.pos+=offset*share
 				b.pos-=offset*(1.0-share)

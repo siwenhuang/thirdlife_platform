@@ -396,17 +396,30 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 		var finishing=owns and game.phase==game.Phase.SHOT
 		var driving=owns and game.at_rim()
 		var scoop=finishing and game.shot_kind==Contest.Kind.REVERSE
+		var gather=owns and game.phase==game.Phase.LIVE and (game.charge>=0 or game.fake_time>0)
+		var pump=gather and game.fake_time>0
+		var lift_pose=game.Finish.lift(game) if gather else 0.0
+		var charge_frame=game.gather_frame()
+		var brake=0.0
+		if gather and not pump:
+			brake=sin(PI*clampf(charge_frame/9.0,0,1))
+		elif pump:
+			brake=lift_pose*0.70
+		var retreat=owns and game.stop_window>0.215 and not driving and game.phase==game.Phase.LIVE
+		var hop=sin(PI*clampf((0.39-game.stop_window)/0.17,0,1)) if retreat else 0.0
 		var protected=game.screening(i)
 		var attack = (i<3)==(game.team==0)
 		var target_pos = game.RIM if attack else game.defense_target(i)
-		if finishing and not scoop and (game.dunk or game.duration>0.5) and game.shot_kind!=Contest.Kind.JUMPER:
+		if finishing and not scoop and game.shot_kind!=Contest.Kind.JUMPER:
 			var glide=0.92 if game.dunk else 0.43
 			var approach=game.release_pos.direction_to(game.RIM)
 			var travel=maxf(0,game.release_pos.distance_to(game.RIM)-0.44)
-			loc=game.release_pos+approach*travel*glide*clampf((game.tick-game.release_tick)/18.0,0,1)
+			var flight=clampf(game.elapsed/game.duration,0,1)
+			var drift=smoothstep(0.0,0.64,flight)*(1.0-smoothstep(0.68,1.0,flight))
+			loc=game.release_pos+approach*travel*glide*drift
 		var dir = target_pos - p.pos
 		var checking=not attack and p.jump<=0 and game.phase==game.Phase.LIVE and (p.recover>0 or (not game.human(i) and dir.length()<2.35))
-		if motion.length()>1.5 and not game.guarding_at(i) and not checking and p.jump<=0:
+		if motion.length()>1.5 and not gather and not game.guarding_at(i) and not checking and p.jump<=0:
 			if owns and bouncing:
 				# Keep the ball and the torso on the same side on a retreat.
 				var forward=dir.normalized()
@@ -444,17 +457,28 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 			a.body.rotation.y=0.34*sin(PI*switch_phase)*game.hand_side
 		else:
 			a.body.rotation.y=lerpf(a.body.rotation.y,0.0,minf(dt*18,1))
+		if gather and not driving:
+			a.body.position.y-=0.115*brake
+			a.body.rotation.x+=0.13*brake
+			a.body.rotation.z=0.12*a.weight*(1.0-lift_pose)
+		if retreat:
+			a.body.position.y+=0.14*hop
 		if owns and game.wind>0:
 			a.body.position.y+=clampf((0.18-game.wind)/0.18,0,1)*0.7
-		if finishing and game.dunk:
-			a.body.position.y=maxf(a.body.position.y,0.76+0.48*sin(PI*game.elapsed/0.33))
+		if finishing and game.shot_kind!=Contest.Kind.JUMPER:
+			var flight=clampf(game.elapsed/game.duration,0,1)
+			var start_height=0.76 if scoop else 0.72
+			var peak=1.22 if game.dunk else (0.76 if scoop else 0.91)
+			var progress=smoothstep(0.0,0.53,flight)
+			a.body.position.y=lerpf(start_height,peak,progress)*(1.0-smoothstep(0.56,1.0,flight))
+			if game.dunk: a.body.position.y=maxf(a.body.position.y,0.83*jump)
 		if p.jump>0 and game.tick-p.block_tick<38:
 			var hand_age=game.tick-p.block_tick
 			a.body.position.y=1.13*sin(PI*pow(clampf(hand_age/38.0,0,1),0.65))
 		if p.freeze>0 and p.jump<=0:
 			a.body.rotation.x=-0.18
-		if owns and game.stop_window>0:
-			a.body.rotation.x-=game.stop_window*0.85
+		if owns and game.stop_window>0 and not driving and game.phase==game.Phase.LIVE:
+			a.body.rotation.x-=0.17*hop+0.09*brake
 		if protected:
 			a.body.position.y-=0.075
 			a.body.rotation.x+=0.12
@@ -479,7 +503,7 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 			var side = 2*j-1
 			a.legs[j].rotation.z=a.stance*(0.32*side+0.17*swing*lateral)+a.load*(0.14*side+0.16*swing*a.weight)
 			var plant=0.16+0.51*a.stance+0.30*a.load
-			var flex=plant+0.48*maxf(0.0,side*loaded)+maxf(0,side*cos(a.step))*running*(0.42 if sliding else 0.89)+jump*0.31
+			var flex=plant+brake*0.68+hop*0.32+0.48*maxf(0.0,side*loaded)+maxf(0,side*cos(a.step))*running*(0.42 if sliding else 0.89)+jump*0.31
 			a.knees[j].rotation.x=flex
 			var travel=1.0
 			if handling or sliding:
@@ -487,7 +511,9 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 			a.legs[j].rotation.x = side*swing*0.57*travel+jump*0.36-0.5*flex
 			a.elbows[j].rotation.x=-0.21-running*0.63 if attack else -0.12
 			if (driving or finishing) and game.shot_kind!=Contest.Kind.JUMPER:
-				a.legs[j].rotation.x = jump*(0.86 if j==0 else -0.83)
+				var stride=clampf((charge_frame-4.0)/9.0,0,1) if driving else 1.0-smoothstep(0,0.27,game.elapsed)
+				a.legs[j].rotation.x=lerpf(a.legs[j].rotation.x,-side*game.hand_side*0.76,stride)
+				a.knees[j].rotation.x+=stride*(0.69 if side*game.hand_side<0 else 0.13)
 			a.arms[j].scale.y=1.0
 			a.arms[j].rotation.z = side*(0.24 if attack else (1.37 if game.guarding_at(i) else 1.0))
 			a.arms[j].rotation.x = -side*swing*0.43
@@ -504,6 +530,15 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 				a.arms[j].rotation.z=-side*0.42
 				a.elbows[j].rotation.x=-1.26
 				a.legs[j].rotation.z=side*0.31
+			elif gather and not driving:
+				var raised=lift_pose
+				if pump:
+					var t_fake=game.Feet.COUNTER_WINDOW-game.fake_time
+					raised*=smoothstep(0.0,0.083,t_fake+maxf(0,game.origin.y-0.9)*0.1)
+				var extension=smoothstep(0.14,0.34,game.charge) if not pump else 0.0
+				a.arms[j].rotation.x=-0.73-1.53*raised-0.58*extension
+				a.arms[j].rotation.z=side*(0.43-0.64*raised)
+				a.elbows[j].rotation.x=-0.36-0.76*raised+1.08*extension
 			elif driving or scoop:
 				var lift=smoothstep(0,1,game.gather_frame()/float(game.FIRST_BEAT)) if driving else 1.0
 				var reach=clampf(0.5-0.5*side*game.finish_hand(),0,1)
@@ -513,8 +548,12 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 				a.arms[j].rotation.z=side*(0.23+0.64*(1-reach)*lift)
 				a.elbows[j].rotation.x=-0.73*(1-lift)-0.62*tuck
 			elif finishing and game.shot_kind!=Contest.Kind.JUMPER:
-				a.arms[j].rotation.z=side*0.23
-				a.arms[j].rotation.x=(-3.0+game.elapsed*2.72) if j==0 or game.dunk else -0.97
+				var reach=clampf(0.5-0.5*side*game.hand_side,0,1)
+				var follow=1.0-smoothstep(0.16 if game.dunk else 0.05,game.duration,game.elapsed)
+				var power=smoothstep(0,0.10,game.elapsed) if game.dunk else 0.0
+				a.arms[j].rotation.z=side*(0.23+0.64*(1.0-reach)*(1.0-power))
+				a.arms[j].rotation.x=-0.62-(0.36+1.92*lerpf(reach,1.0,power))*follow
+				a.elbows[j].rotation.x=-0.23*follow
 			elif game.boxing_at(i)>=0:
 				a.arms[j].rotation.x=0.47
 				a.arms[j].rotation.z=side*1.24

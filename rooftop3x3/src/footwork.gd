@@ -38,7 +38,7 @@ static func retreat(p,rim):
 	p.directed=false
 	p.burst=rim.direction_to(p.pos)
 	if p.burst.is_zero_approx(): p.burst=Vector2.DOWN
-	p.dash=0.155
+	p.dash=0.17
 	p.rest=maxf(p.rest,0.90)
 
 # Return true only on a planted crossover. Small corrections steer the
@@ -76,9 +76,14 @@ static func steer(p,stick,ball,chasing,target,dt):
 	return false
 
 static func burst_velocity(p,speed,defense):
+	if p.stepback:
+		# Push off, travel, then land with the shooting foot underneath.
+		var elapsed=0.17-p.dash
+		var push=lerpf(0.44,1.0,smoothstep(0.0,0.048,elapsed))
+		return p.burst*11.35*push*smoothstep(0.0,0.073,p.dash)
 	var peak=10.9 if defense else 11.4
 	var power=smoothstep(0.0,0.085,p.dash)
-	var plant=1.0 if p.stepback else lerpf(0.78,1.0,smoothstep(0.0,0.048,p.cut_time-p.last_cut))
+	var plant=lerpf(0.78,1.0,smoothstep(0.0,0.048,p.cut_time-p.last_cut))
 	return p.burst*lerpf(speed,peak,power)*plant
 
 # Lateral slides are faster than backpedalling. No magnetic movement when

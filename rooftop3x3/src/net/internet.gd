@@ -28,6 +28,10 @@ var held_ticks=0
 var predicted_at=-1
 var predicted_pos=Vector2.ZERO
 var motion=Game.Athlete.new(0,0)
+var preview_frame=-1
+var preview_inside=false
+var preview_escape=false
+var preview_retreat=0
 var button_edges=[]
 var predicted_owner=-1
 var visual_hand=1.0
@@ -134,7 +138,7 @@ func request(data,_fast=false):
 	if blocked and data[0]!="loaded": return
 	if data[0] in ["move","key"]:
 		var v=data[-1]
-		if data[0]=="key" and data[3] in ["pass","skill","dash"] and button_edges.size()<8:
+		if data[0]=="key" and data[3] in ["pass","skill","dash","shot"] and button_edges.size()<8:
 			button_edges.append([data[2],data[3],data[4],v])
 		data[-1]=[v.x,v.y]
 		data.append(maxi(0,game.tick))
@@ -192,6 +196,7 @@ func receive_text(text):
 				close("同步失敗，請重新連線。")
 				return
 			Game.Balance.apply(game,data[10] if data.size()>10 else [])
+			if data.size()>11: game.chain.apply(game,data[11])
 			state=data[3]
 			countdown=data[4]
 			game.wind=data[8] if data.size()>8 else 0.0
@@ -213,6 +218,7 @@ func receive_text(text):
 					ack_ticks=clampi(ack[1],0,16)
 			if data.size()>7: read_bursts(data[7])
 			Game.Balance.apply(game,data[8] if data.size()>8 else [])
+			if data.size()>9: game.chain.apply(game,data[9])
 			if data[0]=="finish":
 				state="results"
 				revision+=1
@@ -265,21 +271,42 @@ func replay_edge(edge,defense,ball,target):
 	if key=="pass" and defense:
 		motion.guard=edge[2]
 		return
-	if not edge[2] or edge[0]<=last_ack: return
+	if edge[0]<=last_ack: return
+	if key=="shot":
+		if not ball: return
+		if edge[2] and preview_frame<0:
+			preview_frame=0
+			preview_inside=game.chain.in_range(game,motion)
+			if not motion.stepback: motion.dash=0
+			preview_retreat=0
+		elif not edge[2] and preview_frame>=0 and preview_frame<Game.TAKEOFF:
+			preview_frame=-1
+			motion.dash=0
+			motion.stepback=false
+			preview_escape=game.chain.counter_ready
+		return
+	if not edge[2]: return
+	if preview_frame>=0:
+		if key!="dash" or preview_inside or preview_frame>=Game.TAKEOFF or not game.chain.counter_ready: return
+		preview_escape=true
+		preview_frame=-1
+		motion.dash=0
+		motion.stepback=false
 	if key=="dash" and defense:
 		if motion.hand<=0 and game.phase==Game.Phase.LIVE:
 			motion.hand=Feet.SWIPE
 			motion.velocity=motion.velocity.limit_length(game.actors[seat].speed()*0.28)
 			motion.dash=0.0
 		return
-	if key=="dash" and ball and motion.dash>0 and not motion.stepback:
+	if key=="dash" and ball and (motion.dash>0 or preview_retreat>0) and not motion.stepback:
 		Feet.retreat(motion,Game.RIM)
 		return
 	if key=="skill" and not defense:
 		if not ball or game.signature(seat)!=0 or game.actors[seat].cd>0: return
 		Feet.start_burst(motion,edge[3],Game.RIM-motion.pos,0.37)
 		motion.rest=0.45
-	elif motion.rest<=0 and (key=="dash" or defense):
+	elif (motion.rest<=0 or (ball and preview_escape)) and (key=="dash" or defense):
+		preview_escape=false
 		Feet.start_burst(motion,edge[3],target-motion.pos,Feet.DRIVE)
 		motion.rest=0.9
 
@@ -293,7 +320,7 @@ func local_position(direction,dt):
 		if predicted_owner>=0: button_edges.clear()
 		predicted_owner=game.owner
 		predicted_at=-1
-	if blocked or game.screening(seat) or game.phase in [Game.Phase.RESET,Game.Phase.FINAL] or p.jump>0 or p.freeze>0 or (game.owner==seat and game.charge>=0):
+	if blocked or game.screening(seat) or game.phase in [Game.Phase.RESET,Game.Phase.FINAL] or p.jump>0 or p.freeze>0:
 		inputs.clear()
 		button_edges.clear()
 		predicted_at=-1
@@ -315,6 +342,10 @@ func local_position(direction,dt):
 	var defense=game.defending(seat) and active
 	var ball=game.owner==seat and game.phase==Game.Phase.LIVE
 	var focus=game.defense_target(seat) if defense else Game.RIM
+	preview_frame=game.gather_frame() if ball and game.charge>=0 else -1
+	preview_inside=ball and game.at_rim()
+	preview_escape=ball and game.chain.can_escape(game)
+	preview_retreat=Game.Finish.RETREAT_WINDOW if ball and game.chain.can_retreat(game,p) else 0
 	motion.recover=p.recover
 	motion.role=p.role
 	motion.stats=p.stats
@@ -343,8 +374,22 @@ func local_position(direction,dt):
 		motion.hand=maxf(0,motion.hand-STEP)
 		motion.lean=maxf(0,motion.lean-STEP)
 		motion.rest=maxf(0,motion.rest-STEP)
+		preview_retreat=maxi(0,preview_retreat-1)
+		if preview_frame>=0:
+			preview_frame+=1
+			if motion.stepback and motion.dash>0 and preview_frame<Game.TAKEOFF:
+				had_drive=true
+				motion.velocity=Feet.burst_velocity(motion,speed,false)
+			elif preview_frame<Game.TAKEOFF:
+				motion.velocity=Game.Finish.plant(motion.velocity,preview_frame,preview_inside,motion.pos.direction_to(Game.RIM))
+				if preview_inside: motion.velocity=motion.velocity.limit_length(maxf(0,motion.pos.distance_to(Game.RIM)-1.05)/STEP)
+			else:
+				motion.velocity=Vector2.ZERO
+			motion.pos+=motion.velocity*STEP
+			continue
 		if motion.dash>0:
 			had_drive=true
+			if not motion.stepback: preview_retreat=Game.Finish.RETREAT_WINDOW
 			if Feet.steer(motion,row[1],ball,defense,focus,STEP):
 				side=-side
 				motion.lean=maxf(0.0,Feet.HANDOFF-motion.lean)

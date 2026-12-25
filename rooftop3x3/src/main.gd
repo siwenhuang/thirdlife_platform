@@ -346,7 +346,7 @@ func drill_menu():
 	overlay("drills")
 	plate(panel,113,49,1054,618,INK,18,"456080",2)
 	words(panel,"練習場",157,76,240,55,36,GOLD,true)
-	words(panel,"單項訓練   /   不計戰績與熟練度",653,80,461,46,20,CYAN)
+	words(panel,"T 速度　 F 逐格　 R 重來　 P 暫停　 ·　 不計戰績",495,80,618,46,19,CYAN)
 	words(panel,"干擾圈",157,137,111,46,19,"ffffff",true)
 	for i in 3:
 		plate(panel,283+i*165,146,25,25,Contest.COLORS[i],14)
@@ -356,7 +356,8 @@ func drill_menu():
 		var y=204+floori(i/3.0)*153
 		var tip=["煞停拔起，或突破後換手","騙起防守者，往空檔切入","球離手前起跳","追上舉球動作","等對手往籃框移動","擋住身後對手再跳"][i]
 		button(panel,Practice.NAMES[i]+"\n"+tip,x,y,310,134,begin_drill.bind(i),"213d5d" if i<2 or i in [5,6] else "214d53",20,13)
-	words(panel,"T 切換速度　 F 逐格前進　 R 重來　 P 暫停",157,510,620,47,19,"dce9fa",true)
+	for i in 4:
+		button(panel,Practice.NAMES[i+10],156+i*174,507,159,55,begin_drill.bind(i+10),"225976",20)
 	button(panel,"變向過人",854,507,270,55,begin_drill.bind(9),CYAN,22)
 	button(panel,"返回主場",156,581,206,56,abandon)
 	button(panel,"籃下三選一",382,581,218,56,begin_drill.bind(6),"225976",20)
@@ -414,12 +415,28 @@ func drill_hud():
 			badges.hint.text="R 再戰    /    P 切換練習項目"
 			badges.flash.text=""
 		elif game.phase==Game.Phase.LIVE and game.team==0:
-			if game.at_rim() or game.actors[0].pos.distance_to(Game.RIM)<=Game.RIM_RANGE:
+			if game.fake_time>0 and game.actors[0].dash<=0:
+				badges.hint.text="看防守是否起跳　 /　 K 切入　 /　 L 再投"
+			elif game.chain.in_range(game,game.actors[0]):
 				badges.hint.text="按住 L 攻框   /   抬球時按 K 拉桿"
 			else: badges.hint.text="K 突破後左右連切   /   再按 K 後撤   /   L 跳投"
 		return
 	tally.text="%s    %d / %d 成功"%[Practice.NAMES[i],practice.hits,practice.attempts]
 	badges.report.text=practice.report if not practice.active else ("按 R 重來   ·   P 暫停" if i<2 or i in [5,6] else "黃條是出手窗口，綠條是手臂有效期")
+	if i>=10 and practice.active:
+		var state="按 K 起步"
+		var p=game.actors[0]
+		if game.phase==Game.Phase.SHOT: state="出手"
+		elif game.at_rim(): state="強力起跳" if game.power_takeoff else "收球跨步"
+		elif game.charge>=0: state="綠區放開 L"
+		elif i==11 and p.dash>0 and not p.stepback: state="再按 K 後撤"
+		elif game.chain.retreating(game,p): state="後撤接 L"
+		elif i>=12:
+			state=("中鋒" if i==13 else "小前鋒")+"　·　"+("按住 L" if game.chain.in_range(game,p) and (i==12 or p.pos.distance_to(Game.RIM)<2.24) else "靠近籃框")
+		elif p.dash>0: state="按住 L 收球"
+		badges.report.text=state+"　 ·　 距籃框 %.2f 公尺"%p.pos.distance_to(Game.RIM)
+	if i==1 and practice.active:
+		badges.report.text="騙起成功　 ·　 切過肩膀再出手" if game.moves.bait>0 else "輕點 L　 ·　 觀察對手雙腳"
 	if i==9 and practice.active:
 		var mark=game.actors[3]
 		var late=mark.recover>0
@@ -631,7 +648,8 @@ func update_hud():
 	if not own or game.phase!=Game.Phase.LIVE or held>0.7: hold_start=-1
 	var meter=held if hold_start>=0 and game.online else game.charge
 	if game.online and hold_start<0 and not pressed_by.get("shot",{}).size(): meter=-1.0
-	timing_meter.visible=own and game.phase==Game.Phase.LIVE and meter>=0 and not game.at_rim() and who.pos.distance_to(Game.RIM)>Game.RIM_RANGE
+	var inside=own and game.chain.in_range(game,who)
+	timing_meter.visible=own and game.phase==Game.Phase.LIVE and meter>=0 and not inside
 	if timing_meter.visible:
 		var player=arena.avatars[local].base.position
 		var at=arena.cam.unproject_position(player)
@@ -641,7 +659,8 @@ func update_hud():
 	var shot=game.phase==Game.Phase.SHOT
 	var coming=game.phase==Game.Phase.PASS and game.receiver==local
 	var d = who.pos.distance_to(Game.RIM)
-	var attack_shot="投籃" if d>Game.RIM_RANGE else ("灌籃" if who.role>=3 and d<1.82 else "上籃")
+	var power=game.power_takeoff if game.at_rim() else (who.role>=3 and d<(2.24 if game.chain.running_in(game,who) else 1.82))
+	var attack_shot="投籃" if not inside else ("灌籃" if power else "上籃")
 	buttons["pass"].text="J\n"+("卡位" if board or shot else (("傳球" if own else "要球") if off else "盯防"))
 	var recovery=who.rest if off else who.hand
 	buttons.dash.text="K\n"+(("%.1f"%recovery) if recovery>Game.BUFFER_TICKS/60.0 else (("突破" if own else "切入") if off else "抄截"))
@@ -655,7 +674,7 @@ func update_hud():
 		buttons.dash.text="K\n接球切入"
 	elif own and game.charge>=0 and game.charge<=0.32:
 		buttons["pass"].text="J\n分球"
-		if game.charge<Game.FAKE and who.rest<=0: buttons.dash.text="K\n假投真切"
+		if game.charge<Game.FAKE and (who.rest<=0 or game.chain.counter_ready): buttons.dash.text="K\n假投真切"
 	buttons.skill.text="I\n"+((Career.SKILLS[career.skill] if ability_cd<=0 else "%d 秒"%ceili(ability_cd)) if off else ("回追" if who.rest<=Game.BUFFER_TICKS/60.0 else "%.1f"%who.rest))
 	buttons.skill.disabled=game.phase not in [Game.Phase.LIVE,Game.Phase.PASS] or (off and (not (own or coming) or ability_cd>Game.BUFFER_TICKS/60.0)) or (not off and who.rest>Game.BUFFER_TICKS/60.0)
 	if game.phase==Game.Phase.LIVE and off:
@@ -670,7 +689,9 @@ func update_hud():
 			buttons.dash.disabled=switched
 			buttons["pass"].disabled=buttons["pass"].disabled or switched
 			buttons.skill.disabled=true
-		elif who.dash>0 and not who.stepback:
+		elif game.charge<0 and game.fake_time>0 and (game.chain.can_escape(game) or who.rest<=0):
+			buttons.dash.text="K\n真切"
+		elif game.charge<0 and game.chain.can_retreat(game,who):
 			buttons.dash.text="K\n後撤"
 	if compact:
 		keyboard_line.text=("%s   %s   %s   %s"%[buttons["pass"].text,buttons.dash.text,buttons.shot.text,buttons.skill.text]).replace("\n"," ")
@@ -689,10 +710,13 @@ func update_hud():
 		badges.hint.text="接球前可先按 J 快傳、K 切入或按住 L 跳投"
 	elif game.phase==Game.Phase.LIVE and off:
 		if not own: badges.hint.text="J 要球   /   按住 I 掩護，按 K 拆開切入"
-		elif game.at_rim() or d<=Game.RIM_RANGE:
+		elif game.fake_time>0 and who.dash<=0:
+			badges.hint.text="對手起跳就按 K 切入　 /　 按住 L 再投"
+		elif inside:
 			badges.hint.text="按住 L 攻框   /   抬球接 K 拉桿，或按 J 分球"
 		elif game.charge>=0 and game.charge<0.32:
 			badges.hint.text="方向 + J 分球   /   看準綠區放開 L"
+		elif game.chain.retreating(game,who): badges.hint.text="後撤途中即可按住 L　 /　 綠區放開"
 		elif who.dash>0 and not who.stepback: badges.hint.text="換方向切入   /   再按 K 後撤   /   L 急停拔起"
 	if who.recover>0 and not off:
 		badges.hint.text="失去重心　按住 J 鬆開方向站穩，再回追"

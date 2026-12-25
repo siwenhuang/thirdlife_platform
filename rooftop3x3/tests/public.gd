@@ -142,6 +142,30 @@ func run():
 	pump(1)
 	check(g.notice.contains("偏早"),"cannot forge perfect timing beyond tolerance")
 	g.setup(0)
+	creator.client.press("dash",true,Vector2.ZERO)
+	creator.client.press("dash",false,Vector2.ZERO)
+	pump(5)
+	creator.client.press("dash",true,Vector2.ZERO)
+	creator.client.press("dash",false,Vector2.ZERO)
+	creator.client.press("shot",true,Vector2.ZERO)
+	pump(4)
+	for peer in peers:
+		var view=peer.client.game
+		check(view.chain.step_shot and view.actors[0].stepback and view.charge>0 and view.actors[0].velocity.y>0,"retreat into jumper on all seats")
+	creator.client.press("shot",false,Vector2.ZERO)
+	pump(3)
+	for peer in peers:
+		var view=peer.client.game
+		check(view.fake_time>0 and view.chain.can_escape(view) and view.actors[3].jump==0,"human reads pump, no forced jump")
+	creator.client.press("dash",true,Vector2.LEFT)
+	creator.client.press("dash",false,Vector2.LEFT)
+	pump(4)
+	for peer in peers:
+		var view=peer.client.game
+		check(view.actors[0].velocity.x<0 and view.actors[0].dash>0 and not view.chain.counter_ready,"single follow-up through cooldown")
+	creator.client.move(Vector2.ZERO)
+	pump(3)
+	g.setup(0)
 	g.actors[0].pos=Vector2(-0.4,3.77)
 	pump(3)
 	creator.client.press("shot",true,Vector2.ZERO)

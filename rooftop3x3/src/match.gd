@@ -2,6 +2,8 @@ extends RefCounted
 # Pure court model. Positions use metres on X/Z. Rendering does not decide possession.
 const Contest = preload("res://src/contest.gd")
 const Growth=preload("res://src/growth.gd")
+const Finish=preload("res://src/finish.gd")
+var chain=Finish.new()
 const Balance=preload("res://src/balance.gd")
 const Feet = preload("res://src/footwork.gd")
 enum Phase { LIVE, PASS, SHOT, BOARD, RESET, FINAL }
@@ -93,16 +95,16 @@ func gather_frame():
 
 func gather(i):
 	var p=actors[i]
-	p.dash=0.0
-	p.velocity=Vector2.ZERO
+	var inside=chain.start(self,p)
 	charge=0.0
 	fake_time=0.0
-	shot_kind=Contest.Kind.LAYUP if p.pos.distance_to(RIM)<=RIM_RANGE else Contest.Kind.JUMPER
+	shot_kind=Contest.Kind.LAYUP if inside else Contest.Kind.JUMPER
+	power_takeoff=false
 	counter=false
 	cpu_pass=-1
 	cpu_read=-1
 	if not at_rim(): return
-	power_takeoff=p.role>=3 and p.pos.distance_to(RIM)<1.82
+	power_takeoff=p.role>=3 and p.pos.distance_to(RIM)<(2.24 if chain.rim_run else 1.82)
 	pull_up=false
 	drifting=false
 	hand_side=signf(p.pos.x) if absf(p.pos.x)>0.22 else hand_side
@@ -125,17 +127,22 @@ func gather_ball():
 	var forward=p.pos.direction_to(RIM)
 	if forward.is_zero_approx(): forward=Vector2.UP
 	var xy=p.pos+forward*(0.23+0.12*up)+Vector2(-forward.y,forward.x)*finish_hand()*0.36
-	return ball_at(xy,height)
+	var reach=ball_at(xy,height)
+	return (ball_at(p.pos,0)+origin).lerp(reach,smoothstep(0.0,8.0,f))
 
 func advance_finish():
 	var f=gather_frame()
 	var p=actors[owner]
 	if f==TAKEOFF:
+		# Decide on planted distance, before the airborne glide.
+		if chain.rim_run: power_takeoff=power_takeoff and p.pos.distance_to(RIM)<1.86
 		p.jump=0.76
 		p.dash=0
 	if f==FIRST_BEAT and counter: shot_kind=Contest.Kind.REVERSE
 	if f>=TAKEOFF and f<=FIRST_BEAT:
-		p.pos=p.pos.move_toward(RIM,minf(0.048,maxf(0,p.pos.distance_to(RIM)-0.92)))
+		var travel=0.048
+		if chain.rim_run: travel+=0.024*(1.0-smoothstep(9.0,15.0,f))
+		p.pos=p.pos.move_toward(RIM,minf(travel,maxf(0,p.pos.distance_to(RIM)-0.92)))
 	elif f>FIRST_BEAT:
 		var side=Vector2(-hand_side,0)
 		p.pos=(p.pos+side*(0.042*sin((f-FIRST_BEAT)*PI/18.0))).clamp(Vector2(-7.13,0.45),Vector2(7.13,10.54))
@@ -159,10 +166,11 @@ func bot_finish():
 func release_jump():
 	var error=charge-PURE
 	var miss=maxf(0.0,absf(error)-GREEN)
+	var label=("後撤跳投" if chain.step_shot else "急停跳投") if pull_up else ""
 	var mark="完美出手" if miss<=0 else ("出手偏早" if error<0 else "出手偏晚")
 	var timing=clampf(1.0-miss*5.5,0.0,1.0)
 	shoot(0.55+0.25*timing,-1,timing)
-	msg(mark+"  /  "+Contest.DESCRIPTIONS[Contest.band(last_pressure)],0.74)
+	msg((label+"  " if label!="" else "")+mark+"  /  "+Contest.DESCRIPTIONS[Contest.band(last_pressure)],0.74)
 var tick=0
 var release_tick=-1000
 var shot_kind=0
@@ -171,7 +179,7 @@ var block_by=-1
 var released_mark=-1
 var personal_boards=0
 var resolved_boards=0
-var moves={"wrong_foot":0,"beat":0,"brake":0,"cross":0,"fake":0,"contact":0,"box":0,"catch":0}
+var moves={"bait":0,"wrong_foot":0,"beat":0,"brake":0,"cross":0,"fake":0,"contact":0,"box":0,"catch":0}
 var box_target=-1
 var box_credit=0.0
 var stop_window=0.0
@@ -206,6 +214,7 @@ var next_team = 0
 var last_shot_hit = false
 
 class Athlete:
+	var read_again=-1
 	var start_pos=Vector2.ZERO
 	var entry_velocity=Vector2.ZERO
 	var load_velocity=Vector2.ZERO
@@ -277,6 +286,7 @@ func _init(career, game_seed = 0):
 	setup(0)
 
 func setup(t):
+	chain.clear()
 	counter=false
 	shot_kind=Contest.Kind.JUMPER
 	team = t
@@ -309,6 +319,7 @@ func setup(t):
 	for i in 6:
 		var p = actors[i]
 		Balance.clear(p)
+		p.read_again=-1
 		p.pos = OFFENSE[i%3] if (i < 3) == (team == 0) else DEFENSE[i%3]
 		p.velocity = Vector2.ZERO
 		p.pending=""
@@ -363,6 +374,7 @@ func exchange(t):
 
 # Live changes of possession keep the rebounder or interceptor at the ball.
 func secure(i):
+	chain.clear()
 	team=0 if i<3 else 1
 	owner=i
 	receiver=i
@@ -489,22 +501,23 @@ func ball_position():
 	if phase == Phase.RESET and last_shot_hit:
 		return ball_at(RIM,maxf(0.23,3.05-7*elapsed*elapsed))
 	if at_rim(): return gather_ball()
-	if charge>=0 or wind>0 or fake_time>0:
-		var lift=0.92*sin(PI*p.jump/0.64)
-		if wind>0: lift=clampf((0.18-wind)/0.18,0,1)*0.70
-		return ball_at(p.pos,2.05+lift-(0.69*(1.0-clampf(charge/0.22,0,1)) if charge>=0 else 0.0))+Vector3(0.18,0,0)
+	if charge>=0 or fake_time>0: return Finish.ball(self,p)
+	if wind>0:
+		return ball_at(p.pos,2.05+clampf((0.18-wind)/0.18,0,1)*0.70)+Vector3(0.18,0,0)
 	return dribble_position(dribble_phase(),dribble_hand())
 
 func give(to):
 	if to<0: return
 	assister=owner
+	var pass_origin=ball_position() if charge>=0 or fake_time>0 else ball_at(actors[owner].pos,1.2)
 	fake_time=0.0
 	catch_window=0.0
 	actors[to].called=0.0
 	stop_window=0
 	pull_up=false
 	catch_press=false
-	origin = ball_position() if charge>=0 else ball_at(actors[owner].pos,1.2)
+	origin=pass_origin
+	chain.clear()
 	receiver = to
 	passes += 1
 	transition(Phase.PASS,clampf(actors[to].pos.distance_to(actors[owner].pos)/22,0.12,0.44))
@@ -514,7 +527,8 @@ func signature(i):
 
 func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 	var p = actors[owner]
-	var hand_pos=gather_ball() if rim_finish else Vector3.ZERO
+	var hand_pos=ball_position() if rim_finish or timing>=0 else Vector3.ZERO
+	fake_time=0.0
 	var d = p.pos.distance_to(RIM)
 	released_mark=Contest.primary(self,owner)
 	var tight=Contest.pressure(self,owner,released_mark) if released_mark>=0 else 0.0
@@ -531,11 +545,11 @@ func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 	box_credit=0.0
 	var perfect = strength>=0.68
 	pts = 3 if d>ARC else 2
-	dunk = not rim_finish and (special==2 or (perfect and d<1.82 and p.role>=3))
+	dunk = not rim_finish and timing<0 and (special==2 or (perfect and d<1.82 and p.role>=3))
 	if rim_finish and power_takeoff and shot_kind==Contest.Kind.LAYUP:
 		dunk=true
 		shot_kind=Contest.Kind.SLAM
-	if not rim_finish: shot_kind=Contest.kind(d,dunk)
+	if not rim_finish: shot_kind=Contest.Kind.JUMPER if timing>=0 else Contest.kind(d,dunk)
 	var rate = 0.61 if pts==3 else (0.94 if d<2.0 else 0.77)
 	if (p.role==1 and pts==3) or (p.role==2 and pts==2) or (p.role>=3 and d<2):
 		rate += 0.12
@@ -575,11 +589,11 @@ func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 		if shot_kind==Contest.Kind.REVERSE: rate-=0.085
 	last_rate=1.0-tight*penalty if dunk else clampf(rate,0.035,1.0)
 	good = rng.randf()<last_rate
-	p.jump = clampf(p.jump,0.22,0.56) if charge>0 else (0.48 if not human(owner) else 0.64)
+	p.jump = clampf(p.jump,0.22,0.56) if rim_finish else (p.jump if timing>=0 else (0.48 if not human(owner) else 0.64))
 	p.dash = 0.0
-	origin = hand_pos if rim_finish else ball_at(p.pos,2.75 if p.jump<0.6 else 2.12)
+	origin = hand_pos if rim_finish or timing>=0 else ball_at(p.pos,2.75 if p.jump<0.6 else 2.12)
 	landing = Vector2(rng.randf_range(-3.2,3.2),rng.randf_range(2.6,4.3))
-	transition(Phase.SHOT,0.46 if rim_finish else (0.30 if dunk else (0.66 if d<3 else 0.86)))
+	transition(Phase.SHOT,0.30 if dunk else (0.46 if rim_finish else (0.66 if d<3 else 0.86)))
 	if dunk:
 		msg("灌籃！",0.46)
 func begin_block(i):
@@ -643,17 +657,23 @@ func sprint(i, direction, fast = false):
 	elif not fast and signature(i)==0 and p.talents[1]==2:
 		p.rest-=0.2
 	if human(i) and owner==i:
+		chain.last_drive=tick
+		stop_window=0.0
 		catch_window=0.0
 		handle_ball(p,p.burst)
-		if fake_time>0:
+		if fake_time>0 and not fast:
+			chain.counter_ready=false
+			chain.escape=false
 			var mark=nearest(p.pos,1-team)
-			if direction_of(i).length()<0.2 and mark>=0:
-				var side=1 if actors[mark].pos.x<=p.pos.x else -1
-				p.burst=(p.pos.direction_to(RIM)+Vector2(0.82*side,0)).normalized()
+			if mark>=0 and (direction_of(i).length()<0.2 or (actors[mark].jump>0 and p.burst.dot(p.pos.direction_to(RIM))>0.97)):
+				var forward=p.pos.direction_to(RIM)
+				var across=Feet.lateral_axis(p.pos,RIM)
+				var side=1 if across.dot(actors[mark].pos-p.pos)<=0 else -1
+				p.burst=(forward+across*0.94*side).normalized()
+				handle_ball(p,p.burst)
 			p.dash+=0.047
 			moves.fake+=1
-			msg("假投真切",0.47)
-			fake_time=0.0
+			msg("騙起後切入" if chain.fooled>=0 else "假投真切",0.47)
 
 func steal_chance(i):
 	var carrier=actors[owner]
@@ -691,6 +711,7 @@ func defense_target(i):
 
 func recovery(i,key):
 	var p=actors[i]
+	if key=="dash" and i==owner and chain.can_escape(self): return 0.0
 	if key=="dash": return p.hand if defending(i) else p.rest
 	if key=="skill" and defending(i): return p.rest
 	return 0.0
@@ -743,14 +764,7 @@ func control(i,key,down=true):
 			release_jump()
 			return
 		if key=="shot" and owner==i and charge>=0 and charge<FAKE and phase==Phase.LIVE:
-			charge=-1.0
-			fake_time=Feet.COUNTER_WINDOW
-			var idx=nearest(p.pos,1-team)
-			var mark=actors[idx] if idx>=0 else null
-			if not online and mark!=null and mark.enabled and mark.pos.distance_to(p.pos)<2.15 and mark.jump<=0 and (drill==1 or rng.randf()<0.54):
-				mark.jump=0.53
-				mark.freeze=0.73
-			if not online: msg("假投",0.28)
+			chain.pump(self,p)
 		return
 	if phase in [Phase.FINAL,Phase.RESET]:
 		return
@@ -775,7 +789,7 @@ func control(i,key,down=true):
 			return
 		if key=="pass" and charge<=0.32:
 			give(target())
-		elif key=="dash" and charge<FAKE and p.rest<=0:
+		elif key=="dash" and charge<FAKE and (p.rest<=0 or chain.counter_ready):
 			control(i,"shot",false)
 			sprint(i,stick)
 		return
@@ -786,7 +800,7 @@ func control(i,key,down=true):
 				p.pending=""
 			return
 		if key=="dash": drop_pick(i)
-	if phase==Phase.LIVE and owner==i and key=="dash" and p.dash>0 and not p.stepback:
+	if phase==Phase.LIVE and owner==i and key=="dash" and charge<0 and p.jump<=0 and p.freeze<=0 and chain.can_retreat(self,p):
 		# The player may finish any drive with one retreat, including after a cut.
 		Feet.retreat(p,RIM)
 		stop_window=0.39
@@ -842,11 +856,11 @@ func control(i,key,down=true):
 			give(target())
 			call_lock=0.65
 		"shot":
-			drifting=stick.length()>0.6 and p.velocity.length()>2.8 and p.dash<=0
+			drifting=stick.length()>0.6 and p.velocity.length()>2.8 and p.dash<=0 and stop_window<=0
 			pull_up=not drifting and (stop_window>0 or p.dash>0 or (stick.length()<0.16 and p.velocity.length()>3.0))
 			gather(i)
 		"dash":
-			if p.rest<=0:
+			if p.rest<=0 or chain.can_escape(self):
 				sprint(i,stick)
 		"skill":
 			if (p.cd if online else cooldown)>0:
@@ -893,6 +907,7 @@ func think(dt):
 			handle_ball(p,p.burst)
 			ai_wait=0.60
 		elif gap(owner)<1.68 and defender.jump<=0 and possession>2.2 and rng.randf()<0.36:
+			origin=ball_position()-ball_at(p.pos,0)
 			fake_time=Feet.COUNTER_WINDOW
 			ai_wait=0.39
 		else:
@@ -924,7 +939,9 @@ func walk(i,dt):
 	if not p.enabled or p.jump>0.08 or p.freeze>0:
 		p.recover=0.0
 		return
-	if i==owner and at_rim(): return
+	if i==owner and phase==Phase.LIVE and charge>=0:
+		chain.move(self,p,prior,dt)
+		return
 	if p.plant>0:
 		if phase!=Phase.LIVE or i==owner or defending(i):
 			drop_pick(i)
@@ -947,13 +964,13 @@ func walk(i,dt):
 				moves.cross+=1
 				msg("變向換手",0.32)
 			if p.dash<=0: prior=prior.limit_length(speed)
+		if live_ball and p.dash>0 and not p.stepback: chain.last_drive=tick
 		if live_ball and intent.length()<0.18 and prior.length()>3.0:
 			stop_window=Feet.BRAKE_WINDOW
 		if live_ball and p.dash<=0 and fake_time<=0: handle_ball(p,intent)
 		if p.dash>0:
 			p.velocity=Feet.burst_velocity(p,speed,defense)
 		else:
-			if i==owner and charge>=0: intent*=0.1
 			p.velocity=Feet.ground(prior,intent,speed,p.pos,stance,target_pos,p.hand,dt)
 	elif p.dash>0:
 		if drill==8 and i==owner and phase==Phase.LIVE:
@@ -1004,7 +1021,7 @@ func walk(i,dt):
 					if gather_frame()==cpu_read and p.jump<=0: begin_block(i)
 				elif ((wind>0 and wind<0.19) or (charge>0.18 and human(owner))) and rng.randf()<dt*2.3:
 					begin_block(i)
-				elif (drill<0 or drill==8) and charge<0 and wind<=0 and rng.randf()<dt*0.41:
+				elif (drill<0 or drill==8) and charge<0 and fake_time<=0 and wind<=0 and rng.randf()<dt*0.41:
 					steal(i)
 		p.velocity = ((dest-p.pos)/dt).limit_length(speed*0.86)
 		if not attack and phase==Phase.LIVE and drill not in [2,7]:
@@ -1038,6 +1055,7 @@ func resolve():
 	match phase:
 		Phase.PASS:
 			owner = receiver
+			chain.clear()
 			actors[owner].lean=0.0
 			hand_side=1.0 if actors[owner].pos.x>=0 else -1.0
 			assist_until=tick+180
@@ -1113,10 +1131,12 @@ func step(dt,direction):
 			exchange(1-team)
 			return
 	stop_window=maxf(0,stop_window-dt)
+	if stop_window<=0 and actors[owner].dash<=0: actors[owner].stepback=false
 	catch_window=maxf(0,catch_window-dt)
 	box_credit=maxf(0,box_credit-dt)
 	call_lock=maxf(0,call_lock-dt)
-	fake_time=maxf(0,fake_time-dt)
+	fake_time=maxf(0,fake_time-dt*(2.0 if actors[owner].dash>0 else 1.0))
+	if actors[owner].rest<=0: chain.counter_ready=true
 	if charge>=0:
 		var was = charge
 		charge = snappedf(charge+dt,0.000000001)
@@ -1129,7 +1149,15 @@ func step(dt,direction):
 			if charge>=RELEASE or (catch_window>0 and charge>=PURE):
 				release_jump()
 	if phase==Phase.LIVE and not human(owner) and charge<0:
-		if drill==7:
+		if drill==8 and fake_time>0 and actors[0].jump>0 and actors[owner].dash<=0:
+			var runner=actors[owner]
+			var fwd=runner.pos.direction_to(RIM)
+			var side=Feet.lateral_axis(runner.pos,RIM)
+			if side.dot(actors[0].pos-runner.pos)>0: side=-side
+			sprint(owner,fwd+side*0.92)
+			handle_ball(runner,runner.burst)
+			ai_wait=0.45
+		elif drill==7:
 			ai_wait-=dt
 			if ai_wait<=0:
 				gather(owner)
@@ -1144,6 +1172,7 @@ func step(dt,direction):
 				if wind<=0: shoot(0.72)
 		else:
 			think(dt)
+	if charge>=0 or fake_time>0: chain.observe(self)
 	move_all(dt)
 	if phase==Phase.LIVE:
 		for i in 6:

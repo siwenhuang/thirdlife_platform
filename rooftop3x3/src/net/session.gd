@@ -5,7 +5,7 @@ const Growth=preload("res://src/growth.gd")
 const Game=preload("res://src/match.gd")
 const Snapshot=preload("res://src/net/snapshot.gd")
 const PORT=28731
-const VERSION=4
+const VERSION=5
 const KEYS=["pass","dash","shot","skill"]
 const ORDER=[0,3,1,4,2,5]
 const EMPTY=[null,null,null,null,null,null]
@@ -378,9 +378,10 @@ func handle_server(data):
 		"go":
 			if data.size()==2 and data[1]==epoch and state=="countdown": state="play"
 		"frame","finish":
-			if data.size() not in [4,5] or state!="play" or data[1]!=epoch: return
+			if data.size() not in [4,5,6] or state!="play" or data[1]!=epoch: return
 			if not Snapshot.apply(game,data[2],data[3]): return
 			Game.Balance.apply(game,data[4] if data.size()>4 else [])
+			if data.size()>5: game.chain.apply(game,data[5])
 			if data[0]=="finish" and game.phase==Game.Phase.FINAL:
 				state="results"
 				revision+=1
@@ -449,7 +450,7 @@ func poll():
 			if tick-last_input.get(id,0)>15: game.actors[j].intent=Vector2.ZERO
 		game.step(1.0/60.0,Vector2.ZERO)
 		var final=game.phase==Game.Phase.FINAL
-		broadcast(["finish" if final else "frame",epoch,Snapshot.encode(game),game.notice,Game.Balance.pack(game)],not final)
+		broadcast(["finish" if final else "frame",epoch,Snapshot.encode(game),game.notice,Game.Balance.pack(game),game.chain.pack(game)],not final)
 		if final:
 			state="results"
 			revision+=1

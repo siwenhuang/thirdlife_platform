@@ -1,7 +1,7 @@
 extends RefCounted
 const Game = preload("res://src/match.gd")
 const Contest = preload("res://src/contest.gd")
-const NAMES = ["急停與變向","假投真切","跳投封阻","上籃封阻","灌籃封阻","卡位搶板","籃下三選一","兩拍封阻","單挑搶五","變向過人"]
+const NAMES = ["急停與變向","假投真切","跳投封阻","上籃封阻","灌籃封阻","卡位搶板","籃下三選一","兩拍封阻","單挑搶五","變向過人","急停跳投","後撤跳投","切入上籃","突破灌籃"]
 const GUIDE = [
 	"橫移後放開方向，立即按住 L。也可按 K 突破再反向。",
 	"點一下 L 騙起防守者，接著按 K，切入後按住 L。",
@@ -12,7 +12,11 @@ const GUIDE = [
 	"按住 L 上籃，抬球時接 K 拉桿，或按 J 分球。",
 	"看球決定起跳。直接上籃抓第一拍，收球換手等第二拍。",
 	"先得 5 分獲勝，搶下籃板或抄截就能反攻。",
-	"先橫移引防守跟上，反向按 K，再斜切過肩。"
+	"先橫移引防守跟上，反向按 K，再斜切過肩。",
+	"按 K 突破，途中按住 L，綠區放開。",
+	"連按兩次 K 後撤，接著按住 L，綠區放開。",
+	"按 K 往前切，進入上籃距離後按住 L。",
+	"按 K 衝向籃框，靠近籃框時按住 L 完成灌籃。"
 ]
 var index
 var game
@@ -39,10 +43,10 @@ func reset_rep():
 	result=""
 	report=""
 	game=Game.new(profile,1700+index*10+attempts)
-	game.setup(0 if index<2 or index in [6,8,9] else 1)
+	game.setup(0 if index<2 or (index==6 or index>=8) else 1)
 	game.drill=mini(index,2)
 	for i in 6:
-		game.actors[i].enabled=i==0 or (i==3 and index!=0)
+		game.actors[i].enabled=i==0 or (i==3 and index!=0 and index<10)
 	var me=game.actors[0]
 	var rival=game.actors[3]
 	if index==1:
@@ -55,6 +59,10 @@ func reset_rep():
 		rival.pos=game.RIM+lane*distance
 		me.pos=rival.pos-lane*1.16
 		game.ai_wait=1.38
+	if index>=10:
+		game.drill=index
+		me.pos=Vector2(0,[7.65,6.65,5.72,5.12][index-10])
+		if index>=12: me.role=2 if index==12 else 4
 	if index==9:
 		game.drill=9
 		me.pos=Vector2(0,7.6)
@@ -104,6 +112,23 @@ func step(dt,direction):
 		passed_in_air=game.origin.y>1.53 and game.actors[0].jump>0
 	game.step(dt,direction)
 	var g=game
+	if index>=10:
+		if g.phase==Game.Phase.SHOT:
+			took_shot=true
+			# Let the shot and landing finish before freezing the report.
+			return
+		if took_shot:
+			var types=[Contest.Kind.JUMPER,Contest.Kind.JUMPER,Contest.Kind.LAYUP,Contest.Kind.SLAM]
+			var ok=g.chain.linked and g.shot_kind==types[index-10]
+			if index<12: ok=ok and g.moves.brake>0 and g.chain.step_shot==(index==11)
+			var detail="出手距離 %.2f 公尺"%g.release_pos.distance_to(g.RIM)
+			if index<12:
+				var f=g.release_tick-g.chain.shot_start
+				detail+="　·　第 %d 格放球"%f
+			record(ok,NAMES[index]+"銜接成功" if ok else "再試一次",detail if ok else GUIDE[index])
+		elif g.age>9 or g.phase==Game.Phase.RESET:
+			record(false,"再試一次",GUIDE[index])
+		return
 	if index==9:
 		var me=g.actors[0]
 		var d=g.actors[3]
@@ -136,7 +161,7 @@ func step(dt,direction):
 		elif g.age>8: record(false,"換個選擇",GUIDE[index])
 	elif index<2:
 		if took_shot and g.phase!=Game.Phase.SHOT:
-			var key=(g.moves.brake>0 or g.moves.cross>0) if index==0 else g.moves.fake>0
+			var key=(g.moves.brake>0 or g.moves.cross>0) if index==0 else (g.moves.fake>0 and g.moves.bait>0)
 			var info="出手時%s，預估命中率 %d%%"%[Contest.DESCRIPTIONS[Contest.band(g.last_pressure)],roundi(g.last_rate*100)]
 			var goal=g.good and g.block_by<0
 			if not key:

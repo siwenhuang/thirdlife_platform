@@ -235,7 +235,9 @@ class Athlete:
 	var impact_left=0.0
 	var stats=Growth.BASE
 	var talents=Growth.NONE
+	var links=Growth.bonuses(Growth.BASE)
 	func train(data):
+		links=Growth.bonuses(data[1])
 		stats=preload("res://src/kit.gd").apply(data[1],data[3]) if data.size()==4 else data[1].duplicate()
 		talents=data[2].duplicate()
 	func speed():
@@ -617,6 +619,8 @@ func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 		if timing>=0:
 			rate+=0.12-0.42*(1.0-timing)
 			if drifting: rate-=0.13
+			elif pts==3 and timing>=1.0 and p.velocity.length()<0.5 and not pull_up and catch_window<=0:
+				rate+=p.links[Growth.Link.SET_SHOT]
 		else: rate += 0.09 if perfect else -0.08
 		drifting=false
 		if special==1:
@@ -624,12 +628,13 @@ func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 			if tight<=0.0 and d<(9.0 if p.talents[0]==1 else 8.4): rate=1.0
 		var label=Contest.DESCRIPTIONS[Contest.band(tight)]
 		if pull_up and special<0 and d>=2:
-			rate+=0.09*(1.0-tight)
+			rate+=0.09*(1.0-tight)+p.links[Growth.Link.PULL]
 			moves.brake+=1
 			label="急停跳投・"+label
 		if catch_window>0 and special<0:
 			var quick=signature(owner)==1 and p.talents[1]==2
 			rate+=(0.105 if quick else 0.065)*(1.0-tight)
+			if shot_kind==Contest.Kind.JUMPER: rate+=p.links[Growth.Link.CATCH_SHOT]
 			moves["catch"]+=1
 			label="接球即投"
 		msg(label,0.61)
@@ -642,6 +647,7 @@ func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 	if rim_finish:
 		rate=0.91+0.008*p.stats[2]-0.42*tight
 		if shot_kind==Contest.Kind.REVERSE: rate-=0.085
+		elif chain.rim_run and shot_kind==Contest.Kind.LAYUP: rate+=p.links[Growth.Link.DRIVE]
 	last_rate=1.0-tight*penalty if dunk else clampf(rate,0.035,1.0)
 	good = rng.randf()<last_rate
 	p.jump = clampf(p.jump,0.22,0.56) if rim_finish else (p.jump if timing>=0 else (0.48 if not human(owner) else 0.64))
@@ -757,6 +763,7 @@ func steal_chance(i):
 	var exposed=clampf((1.63-gap_to_ball)/0.98,0.0,1.0)
 	if exposed<=0: return 0.0
 	var rate=(0.10+0.61*exposed)*(1.0-0.65*defender.recover/Balance.RECOVERY)
+	rate*=(1.0-carrier.links[Growth.Link.PROTECT])*(1.0+defender.links[Growth.Link.SWIPE])
 	if fake_time>0 or charge>=0: rate*=0.48
 	return rate if human(i) else rate*0.42
 

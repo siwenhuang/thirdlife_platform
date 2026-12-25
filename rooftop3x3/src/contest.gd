@@ -1,5 +1,6 @@
 extends RefCounted
 # Fixed 60 Hz animation timeline. Frame zero is the start of the finishing motion.
+const Link=preload("res://src/growth.gd").Link
 enum Kind { JUMPER, LAYUP, SLAM, REVERSE }
 const NAMES = ["跳投","上籃","灌籃","拉桿"]
 const WINDOWS = [Vector2i(0,5),Vector2i(2,8),Vector2i(6,11),Vector2i(1,6)]
@@ -37,9 +38,10 @@ static func pressure(g,shooter,i):
 	if d.freeze>0 or (d.jump>0 and not hand_up(g,i)):
 		value*=0.32
 	elif hand_up(g,i):
-		value*=1.18
+		value*=1.18*(1.0+d.links[Link.HAND])
 	elif g.guarding_at(i):
 		value*=1.10
+		if d.velocity.length()>0.5: value*=1.0+d.links[Link.CHASE]
 	return minf(value,1.0)
 
 static func primary(g,shooter):

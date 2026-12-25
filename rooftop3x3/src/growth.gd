@@ -18,7 +18,7 @@ static func option(skill,tier,side):
 	return ["調息","招牌技冷卻減少 1 秒"] if side==0 else SPECIAL[skill]
 
 static func effect(i,n):
-	return ["移速 +%.1f%%"%(1.2*n),"突破冷卻 −%.1f 秒"%(0.1*n),"兩分跳投 +%d%%"%n,"三分命中 +%d%%"%n,"干擾半徑 +%d cm"%(3*n),"爭搶優勢 +%d cm"%(4*n)][i]
+	return ["移速 +%.1f%%"%(1.2*n),"突破冷卻 −%d ms"%(46*n),"兩分跳投 +%d%%"%n,"三分命中 +%d%%"%n,"干擾半徑 +%d cm"%(3*n),"爭搶優勢 +%d cm"%(4*n)][i]
 
 static func valid(data,rank):
 	if not data is Array or data.size() not in [3,4]: return false
@@ -49,3 +49,32 @@ static func recommended(role,budget):
 
 static func cooldown(rank,picks):
 	return 16-2*rank-int(picks[1]==1)
+
+# Nodes are derived from the player's paid ranks only, never equipment or
+# client-supplied bonuses. The same six integers drive offline, cloud and rooms.
+const CATEGORIES=["控球","投射","腳步","防守","籃板"]
+const ROOTS=[1,3,0,4,5]
+const PARTNERS=[[0,2],[2,0],[2,4],[1,5],[0,2]]
+enum Link { PROTECT, PULL, SET_SHOT, CATCH_SHOT, DRIVE, CHASE, SWIPE, HAND, LEAP, BOX }
+const LINKS=[
+	["穩健護球","被抄機率降低 %d%%",6],["急停拔起","急停跳投命中 +%d%%",2],
+	["定點遠射","綠區定點三分 +%d%%",2],["跑位接投","接球跳投命中 +%d%%",2],
+	["穿切上籃","切入上籃命中 +%d%%",2],["滑步跟防","滑步干擾強度 +%d%%",4],
+	["看準球路","抄截成功機率提高 %d%%",5],["高舉雙手","舉手干擾強度 +%d%%",5],
+	["制空起跳","起跳爭搶優勢 +%d cm",4],["守住落點","卡位爭搶優勢 +%d cm",6]
+]
+const NEED=[[1,1],[3,2],[5,4]]
+static func tier(values,id):
+	var group=floori(id/2.0)
+	var root=values[ROOTS[group]]
+	var side=values[PARTNERS[group][id%2]]
+	var rank=0
+	for pair in NEED:
+		if root<pair[0] or side<pair[1]: break
+		rank+=1
+	return rank
+
+static func bonuses(values):
+	var out=[]
+	for id in LINKS.size(): out.append(LINKS[id][2]*tier(values,id)*0.01)
+	return out

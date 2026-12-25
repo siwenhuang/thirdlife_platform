@@ -3,6 +3,7 @@ extends RefCounted
 # Seconds and metres. The same rules run in drills and full matches.
 const BRAKE_WINDOW = 0.24
 const COUNTER_WINDOW = 0.36
+const Link=preload("res://src/growth.gd").Link
 const Balance=preload("res://src/balance.gd")
 const BODY_RADIUS = Balance.WIDTH
 const HANDOFF = 7.0/60.0
@@ -139,9 +140,9 @@ static func rebound_cost(g,i):
 	var bonus=0.0
 	if p.rebounding and p.jump>0:
 		# Reach peaks near the apex. A jump taken at the rim can be too early.
-		bonus=1.08*sin(PI*clampf(p.jump/0.64,0,1))
+		bonus=(1.08+p.links[Link.LEAP])*sin(PI*clampf(p.jump/0.64,0,1))
 	if (p.credit>0 if g.online else (i==0 and g.box_credit>0)) and d<2.15:
-		bonus+=0.40
+		bonus+=0.40+p.links[Link.BOX]
 		if g.signature(i)==2 and p.talents[1]==2: bonus+=0.15
 	return d-p.role*0.078-bonus-0.04*p.stats[5]
 

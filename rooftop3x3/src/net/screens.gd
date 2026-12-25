@@ -44,6 +44,7 @@ func launch():
 	elif invited!="": join_screen()
 	elif fragment=="pg": m.lab.open()
 	elif fragment=="free": m.free_play()
+	elif fragment=="talents": m.gym.open()
 	elif m.mode!="home": m.home()
 
 func join_screen():
@@ -123,7 +124,7 @@ func menu(message="",success=false):
 	if public_mode and invited!="": hint="已填入邀請房號，點「加入房間」即可。"
 	status=m.words(p,message if message!="" else hint,130,509,1020,52,19,m.CYAN if success else (m.RED if message!="" else "d2e3f7"))
 	m.button(p,"返回主場",130,581,185,56,leave)
-	m.button(p,"球員培養  ·  %d 點"%c.available(),328,581,203,56,m.gym.open.bind(true),"21605f",18)
+	m.button(p,"球員天賦  ·  %d 點"%c.available(),328,581,203,56,m.gym.open.bind(true),"21605f",18)
 	m.button(p,"裝備與潛能",545,581,189,56,m.gear.open.bind(true),"29496b",19)
 	if public_mode: m.button(p,"排位賽    /    自動配對",754,581,396,56,m.open_rank,m.GOLD,21)
 	else: m.button(p,"本機六席連線自測",874,581,276,56,self_test)

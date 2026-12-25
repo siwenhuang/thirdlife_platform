@@ -657,7 +657,7 @@ func finish():
 	words(panel,career.summary,326,453,628,47,20,CYAN)
 	button(panel,"主場",327,524,105,64,abandon)
 	button(panel,"拜師換招",444,524,148,64,locker)
-	button(panel,"球員培養",604,524,152,64,gym.open,CYAN)
+	button(panel,"球員天賦",604,524,152,64,gym.open,CYAN)
 	button(panel,"再戰一場",768,524,179,64,start,GOLD,23)
 
 func update_hud():

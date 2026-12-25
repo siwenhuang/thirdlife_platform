@@ -38,6 +38,12 @@ func enter(idx,code="",token=""):
 	hub.receive(link,JSON.stringify(["enter",4,code,c.local_card() if token=="" else token]))
 	return link
 
+func force_duration(client):
+	var payload=JSON.parse_string(client.out.pop_back())
+	check(payload.size()==8,"opt-in release duration")
+	payload[-1]=370
+	client.out.append(JSON.stringify(payload))
+
 func pump(n):
 	for i in n:
 		for peer in peers:
@@ -75,6 +81,24 @@ func run():
 	defender.move(Vector2.RIGHT)
 	pump(5)
 	check(creator.client.game.actors[3].pos.x>1.6,"movement broadcast")
+	check(defender.last_ack==defender.serial and defender.ack_ticks>0,"server movement watermark")
+	g.setup(0)
+	creator.client.press("shot",true,Vector2.ZERO)
+	pump(18)
+	var measured=g.charge
+	creator.client.shot_started=0
+	creator.client.press("shot",false,Vector2.ZERO)
+	force_duration(creator.client)
+	pump(1)
+	check(measured<0.325 and g.phase==g.Phase.SHOT and g.notice.contains("完美"),"two-frame jitter correction")
+	g.setup(0)
+	creator.client.press("shot",true,Vector2.ZERO)
+	pump(11)
+	creator.client.shot_started=0
+	creator.client.press("shot",false,Vector2.ZERO)
+	force_duration(creator.client)
+	pump(1)
+	check(g.notice.contains("偏早"),"cannot forge perfect timing beyond tolerance")
 	defender.move(Vector2.ZERO)
 	pump(2)
 	g.setup(0)
@@ -179,6 +203,7 @@ func mixed(humans):
 	for i in 6:
 		check(g.human(i)==(i in room.ORDER.slice(0,humans)) and host.game.human(i)==g.human(i),"identity")
 	if humans==1:
+		g.rng.seed=47
 		g.setup(0)
 		g.owner=1
 		host.press("pass",true,Vector2.ZERO)

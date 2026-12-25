@@ -96,6 +96,7 @@ func reset_input(id):
 		if i<0: return
 		game.actors[i].intent=Vector2.ZERO
 		game.actors[i].guard=false
+		game.actors[i].pending=""
 		if i==game.owner and game.charge>=0 and game.charge<game.FAKE: game.charge=-1
 		if i==game.receiver: game.catch_press=false
 
@@ -220,6 +221,11 @@ func input_from(link,data):
 		"key","move":
 			if state!="play" or not deadlines.is_empty(): return
 			var action=data[0]=="key"
+			var hold_ms=-1
+			if action and data.size()==8:
+				if data[3]!="shot" or data[4]!=false: return
+				hold_ms=data.pop_back()
+				if not hold_ms is int or hold_ms<0 or hold_ms>1000: return
 			if data.size()!=(7 if action else 5): return
 			var seen=data.pop_back()
 			if not seen is int or seen<0 or seen>game.tick or game.tick-seen>90: return
@@ -230,7 +236,7 @@ func input_from(link,data):
 			data[-1]=Vector2(v[0],v[1])
 			var i=find_seat(id)
 			var old=game.actors[i].block_tick
-			handle_client(id,data)
+			handle_client(id,data,hold_ms)
 			if action and game.actors[i].block_tick!=old:
 				compensate(i,seen,link.rtt)
 
@@ -282,7 +288,10 @@ func advance():
 		var final=game.phase==Game.Phase.FINAL
 		report_blocks()
 		if final or game.tick%2==0:
-			broadcast(["finish" if final else "frame",epoch,Wire.pack(game),game.notice,game.wind])
+			var acks=[]
+			for row in members:
+				acks.append([movement_ids.get(row.id,0),clampi(tick-last_input.get(row.id,tick),0,16)])
+			broadcast(["finish" if final else "frame",epoch,Wire.pack(game),game.notice,game.wind,acks])
 		if final:
 			rank_event("win",0 if game.scores[0]>game.scores[1] else 1)
 			state="results"

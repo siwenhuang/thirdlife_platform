@@ -82,13 +82,20 @@ func rod(parent,a,b,r,col,glow=false):
 	return segment
 
 func ring(parent, at, r, width, col, half=false):
-	var pivot = group(parent,at)
+	# One surface per ring instead of 36–56 individual mesh instances.
 	var count = 56 if half else 36
 	var step = (PI if half else TAU)/count
+	var segment=BoxMesh.new()
+	segment.size=Vector3(width,width,2*r*sin(step*0.5)+0.007)
+	var surface=SurfaceTool.new()
 	for j in count:
-		var a = step*j
-		rod(pivot,Vector3(cos(a)*r,0,sin(a)*r),Vector3(cos(a+step)*r,0,sin(a+step)*r),width,col,true)
-	return pivot
+		var angle=step*(j+0.5)
+		var radial=Vector3(cos(angle),0,sin(angle))
+		var pose=Transform3D(Basis(Vector3.UP,-angle),radial*r*cos(step*0.5))
+		surface.append_from(segment,0,pose)
+	var line=add_shape(parent,surface.commit(),at,col,true)
+	line.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return line
 
 func text3(parent,at,words,px,color,face=false):
 	var tag = Label3D.new()
@@ -302,27 +309,34 @@ func player(i,career):
 	tube(torso,Vector3(0,1.31,0),0.266,0.26,0.07,CHALK)
 	var arms = []
 	var legs = []
+	var knees=[]
+	var elbows=[]
 	for s in [-1,1]:
 		var leg = group(torso,Vector3(s*0.183,0.73,0))
 		legs.append(leg)
 		tube(leg,Vector3(0,-0.16,0),0.18,0.16,0.33,shorts)
 		tube(leg,Vector3(0,-0.32,0),0.181,0.181,0.044,trim)
-		tube(leg,Vector3(0,-0.44,0),0.10,0.121,0.25,skin)
-		tube(leg,Vector3(0,-0.555,0),0.109,0.115,0.13,CHALK)
-		oval(leg,Vector3(0,-0.63,0.05),Vector3(0.285,0.23,0.44),colors[0])
-		box(leg,Vector3(0,-0.69,0.07),Vector3(0.275,0.065,0.37),shorts)
-		box(leg,Vector3(0,-0.57,0.155),Vector3(0.24,0.066,0.065),jersey)
+		var knee=group(leg,Vector3(0,-0.325,0))
+		knees.append(knee)
+		tube(knee,Vector3(0,-0.11,0),0.096,0.121,0.28,skin)
+		tube(knee,Vector3(0,-0.23,0),0.106,0.115,0.14,CHALK)
+		oval(knee,Vector3(0,-0.305,0.05),Vector3(0.26,0.214,0.42),colors[0])
+		box(knee,Vector3(0,-0.365,0.07),Vector3(0.253,0.065,0.37),shorts)
+		box(knee,Vector3(0,-0.245,0.155),Vector3(0.22,0.066,0.065),jersey)
 		var arm = group(torso,Vector3(s*0.348,1.20,0))
 		arms.append(arm)
-		oval(arm,Vector3(0,-0.225,0),Vector3(0.23,0.64,0.23),skin)
-		tube(arm,Vector3(0,-0.396,0),0.118,0.118,0.12,colors[1])
-		oval(arm,Vector3(0,-0.528,0),Vector3.ONE*0.252,skin)
+		oval(arm,Vector3(0,-0.127,0),Vector3(0.226,0.45,0.226),skin)
+		var elbow=group(arm,Vector3(0,-0.28,0))
+		elbows.append(elbow)
+		tube(elbow,Vector3(0,-0.115,0),0.084,0.108,0.296,skin)
+		tube(elbow,Vector3(0,-0.18,0),0.101,0.104,0.098,colors[1])
+		oval(elbow,Vector3(0,-0.299,0),Vector3.ONE*0.222,skin)
 		var tag = text3(torso,Vector3(0,1.006,s*0.354),str(custom[i].number if not custom.is_empty() else [career.number,11,35,4,23,15][i]),0.29,"ffffff")
 		if s<0:
 			tag.rotation.y=PI
 	var head = group(torso,Vector3(0,1.715,0))
-	head.scale=Vector3.ONE*0.75
-	head.position.y=1.665
+	head.scale=Vector3(0.57,0.626,0.59)
+	head.position.y=1.586
 	if outfit[2]: tube(head,Vector3(0,0.108,-0.05),0.514,0.514,0.116,colors[2])
 	oval(head,Vector3.ZERO,Vector3(0.91,0.885,0.844),skin)
 	oval(head,Vector3(0,0.195,-0.052),Vector3(1.0,0.79,0.914),hair)
@@ -343,8 +357,8 @@ func player(i,career):
 		tube(head,Vector3(0,0.207,-0.025),0.505,0.505,0.118,CHALK if i==0 else "ffb337")
 	var role=custom[i].role if not custom.is_empty() else (career.role if i==0 else (4 if i%3==2 else 1))
 	var size = [0.94,0.985,1.0,1.05,1.09][role]
-	torso.scale=Vector3.ONE*size
-	return {"base":root,"body":torso,"arms":arms,"legs":legs}
+	torso.scale=Vector3(0.89,1.06,0.92)*size
+	return {"base":root,"body":torso,"arms":arms,"legs":legs,"knees":knees,"elbows":elbows,"step":0.0}
 
 func sync(game,dt,display_positions=[]):
 	var t = game.age
@@ -354,7 +368,11 @@ func sync(game,dt,display_positions=[]):
 		a.base.visible=p.enabled
 		if not p.enabled: continue
 		var loc = p.pos if display_positions.is_empty() else display_positions[i]
-		var running = minf(1.0,p.velocity.length()/3.0)
+		var motion=p.velocity
+		if not display_positions.is_empty() and i==game.active and dt>0 and dt<0.1:
+			var last=Vector2(a.base.position.x,a.base.position.z)
+			if last.distance_to(loc)<0.25: motion=(loc-last)/dt
+		var running = minf(1.0,motion.length()/3.0)
 		var jump = sin(PI*p.jump/0.64)
 		var owns = game.owner==i
 		var finishing=owns and game.phase==game.Phase.SHOT
@@ -366,15 +384,17 @@ func sync(game,dt,display_positions=[]):
 			var travel=maxf(0,game.release_pos.distance_to(game.RIM)-0.44)
 			loc=game.release_pos+approach*travel*glide*clampf((game.tick-game.release_tick)/18.0,0,1)
 		var dir = target_pos - p.pos
-		if p.velocity.length()>1.5 and not owns and not game.guarding_at(i):
-			dir = p.velocity
+		if motion.length()>1.5 and not game.guarding_at(i) and p.jump<=0:
+			dir=motion.normalized().lerp(dir.normalized(),0.27) if owns else motion
 		if game.boxing_at(i)>=0:
 			dir=game.landing-p.pos
 		var angle = atan2(dir.x,dir.y)
-		a.base.rotation.y = lerp_angle(a.base.rotation.y,angle,minf(1,dt*14))
+		a.base.rotation.y = lerp_angle(a.base.rotation.y,angle,minf(1,dt*21))
 		a.base.position = Vector3(loc.x,0,loc.y)
-		var swing = sin(p.stride)*running
-		a.body.position.y = jump*0.92 + absf(swing)*0.085 + sin(t*3+i)*0.018
+		if display_positions.is_empty(): a.step=p.stride
+		else: a.step=fmod(a.step+motion.length()*dt*3.7,TAU)
+		var swing = sin(a.step)*running
+		a.body.position.y = jump*0.92 + absf(swing)*0.042 + sin(t*3+i)*0.018
 		a.body.rotation.x = 0.12*running + (0.18 if p.dash>0 else 0.0)
 		a.body.rotation.z=-p.lean*game.hand_side*1.12
 		if owns and game.wind>0:
@@ -392,20 +412,25 @@ func sync(game,dt,display_positions=[]):
 			a.body.position.y-=0.075
 			a.body.rotation.x+=0.12
 		var sliding=game.guarding_at(i) and not attack and p.jump<=0
-		var lateral=clampf(p.velocity.dot(Vector2(cos(angle),-sin(angle)))/4.0,-1,1)
+		var lateral=clampf(motion.dot(Vector2(cos(angle),-sin(angle)))/4.0,-1,1)
 		if sliding:
 			a.body.rotation.z-=0.12*lateral
 			a.body.position.y-=0.06
 		for j in 2:
 			var side = 2*j-1
 			a.legs[j].rotation.z=(0.22*side+0.24*swing*lateral) if sliding else 0.0
-			a.legs[j].rotation.x = side*swing*(0.20 if sliding else 0.57)+jump*0.36
+			var plant=0.56 if sliding else 0.16
+			var flex=plant+maxf(0,side*cos(a.step))*running*(0.42 if sliding else 0.89)+jump*0.31
+			a.knees[j].rotation.x=flex
+			a.legs[j].rotation.x = side*swing*(0.20 if sliding else 0.57)+jump*0.36-0.5*flex
+			a.elbows[j].rotation.x=-0.21-running*0.63 if attack else -0.12
 			if finishing and game.shot_kind!=Contest.Kind.JUMPER:
 				a.legs[j].rotation.x = jump*(0.86 if j==0 else -0.83)
 			a.arms[j].scale.y=1.0
 			a.arms[j].rotation.z = side*(0.24 if attack else (1.37 if game.guarding_at(i) else 1.0))
 			a.arms[j].rotation.x = -side*swing*0.43
 			if p.jump>0 and game.tick-p.block_tick<38:
+				a.elbows[j].rotation.x=0.0
 				a.arms[j].rotation.x=Contest.arm_angle(game,i)
 				if Contest.hand_up(game,i): a.arms[j].scale.y=1.17
 				a.arms[j].rotation.z=-side*0.18
@@ -416,12 +441,19 @@ func sync(game,dt,display_positions=[]):
 				a.arms[j].rotation.x=0.47
 				a.arms[j].rotation.z=side*1.24
 			elif p.jump>0 or (owns and (game.charge>=0 or game.wind>0 or game.fake_time>0)):
+				a.elbows[j].rotation.x=-0.68*(1.0-clampf(game.charge/0.25,0,1)) if owns and game.charge>=0 else -0.04
 				a.arms[j].rotation.x = -1.5-1.34*clampf(game.charge/0.24,0,1) if owns and game.charge>=0 else -2.84
 				a.arms[j].rotation.z = -side*0.23
 			elif p.hand>0:
 				a.arms[j].rotation.x=-1.55
-			elif owns and j==(0 if not game.human(i) or game.hand_side>0 else 1):
-				a.arms[j].rotation.x=-0.55-absf(sin(game.dribble_phase()))*0.76
+			elif owns and game.phase==game.Phase.LIVE and j==(0 if not game.human(i) or game.hand_side>0 else 1):
+				var bounce=absf(sin(game.dribble_phase()))
+				a.arms[j].rotation.x=-0.40-bounce*0.58
+				a.elbows[j].rotation.x=-0.12-0.76*bounce
+			elif game.phase==game.Phase.PASS and (owns or game.receiver==i):
+				var reach=clampf(game.elapsed/maxf(0.01,game.duration),0,1)
+				a.arms[j].rotation.x=-1.37*(1.0-reach if owns else reach)
+				a.elbows[j].rotation.x=-0.26
 	var pos = avatars[game.active].base.position
 	indicator.position = pos+Vector3.UP*0.083
 	hero_tag.position = pos+Vector3.UP*(avatars[game.active].body.position.y+2.78)

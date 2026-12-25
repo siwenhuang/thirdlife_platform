@@ -14,7 +14,18 @@ var tries=0
 var heard=0
 var rtt=0
 var blocked=false
-var predict=Vector2.ZERO
+const Feet=preload("res://src/footwork.gd")
+const MAX_PREDICTION=9
+var inputs=[]
+var supports_timing=false
+var shot_started=-1
+var last_ack=0
+var ack_ticks=0
+var previous_serial=-1
+var held_ticks=0
+var predicted_at=-1
+var predicted_pos=Vector2.ZERO
+var predicted_velocity=Vector2.ZERO
 var visual=[]
 var visual_tick=-1
 var grace={}
@@ -99,7 +110,12 @@ func remaining(id):
 
 func create_game(opening):
 	super(opening)
-	predict=Vector2.ZERO
+	inputs.clear()
+	shot_started=-1
+	last_ack=0
+	previous_serial=-1
+	ack_ticks=0
+	predicted_at=-1
 	visual.clear()
 	visual_tick=-1
 	tip_until=0
@@ -113,6 +129,12 @@ func request(data,_fast=false):
 		var v=data[-1]
 		data[-1]=[v.x,v.y]
 		data.append(maxi(0,game.tick))
+		if data[0]=="key" and data[3]=="shot":
+			if data[4]:
+				shot_started=Time.get_ticks_msec() if game.owner==seat and game.phase==Game.Phase.LIVE else -1
+			elif shot_started>=0:
+				if supports_timing: data.append(clampi(Time.get_ticks_msec()-shot_started,0,1000))
+				shot_started=-1
 	write(data)
 
 func receive_text(text):
@@ -173,6 +195,12 @@ func receive_text(text):
 			if data[1]!=epoch or state!="play": return
 			if not Wire.apply(game,data[2],data[3]): return
 			game.wind=data[4] if data.size()>4 else 0.0
+			if data.size()>5 and data[5] is Array and data[5].size()==6:
+				var ack=data[5][seat]
+				if ack is Array and ack.size()==2 and ack[0] is int and ack[1] is int:
+					supports_timing=true
+					last_ack=ack[0]
+					ack_ticks=clampi(ack[1],0,16)
 			if data[0]=="finish":
 				state="results"
 				revision+=1
@@ -204,13 +232,48 @@ func poll():
 		receive_text(packet.get_string_from_utf8())
 		if not ws: return
 
-func render(arena,dt,direction):
+# Re-simulate only directions that the server has not processed. This is
+# presentation state. Contact, shot timing and possession use server positions.
+func local_position(direction,dt):
 	var p=game.actors[seat]
-	var offset=Vector2.ZERO
-	if not blocked and game.phase==Game.Phase.LIVE and p.dash<=0 and p.jump<=0 and p.freeze<=0 and not p.guard and (game.owner!=seat or game.charge<0):
-		offset=direction*p.speed()*minf(0.105,rtt*0.001)
-	predict=predict.lerp(offset,clampf(dt*24,0,1))
-	# Split each two-tick network update over two draws. Never change physics coordinates.
+	if blocked or game.phase in [Game.Phase.RESET,Game.Phase.FINAL] or p.dash>0 or p.jump>0 or p.freeze>0 or (game.owner==seat and game.charge>=0):
+		inputs.clear()
+		predicted_at=-1
+		return p.pos
+	if predicted_at!=game.tick:
+		while inputs.size()>0:
+			var seq=inputs[0][0]
+			if seq>last_ack: break
+			if seq==last_ack and inputs[0][2]>=ack_ticks: break
+			inputs.pop_front()
+	# Keep a bounded scrollback even when a tab stalls or loses connectivity.
+	held_ticks=held_ticks+1 if serial==previous_serial else 0
+	previous_serial=serial
+	inputs.append([serial,direction,held_ticks])
+	if inputs.size()>MAX_PREDICTION: inputs.pop_front()
+	var speed=p.speed()*(0.82 if p.guard and game.defending(seat) else 1.0)
+	var target=p.pos
+	var velocity=p.velocity
+	for row in inputs:
+		velocity=Feet.respond(velocity,row[1]*speed,speed,1.0/60.0)
+		target+=velocity/60.0
+	if predicted_at>=0 and predicted_pos.distance_squared_to(target)<0.64:
+		var next=Feet.respond(predicted_velocity,direction*speed,speed,dt)
+		var path=predicted_pos+next*dt
+		target=path.lerp(target,clampf(18*dt,0,1))
+		velocity=next
+	var displacement=(target-p.pos).limit_length(0.66)
+	for j in 6:
+		if j==seat or not game.actors[j].enabled: continue
+		var delta=p.pos-game.actors[j].pos
+		if (delta+displacement).length_squared()<Feet.BODY_RADIUS*Feet.BODY_RADIUS and delta.dot(displacement)<0:
+			displacement=displacement.slide(delta.normalized())
+	predicted_at=game.tick
+	predicted_velocity=velocity
+	predicted_pos=(p.pos+displacement).clamp(Vector2(-7.13,0.45),Vector2(7.13,10.54))
+	return predicted_pos
+
+func render(arena,dt,direction):
 	var fresh=visual_tick!=game.tick
 	var continuous=visual_tick>=0 and game.tick-visual_tick<=4 and game.phase!=Game.Phase.RESET
 	for i in 6:
@@ -220,6 +283,5 @@ func render(arena,dt,direction):
 			visual[i]=visual[i].lerp(target,0.5)
 		else: visual[i]=target
 	visual_tick=game.tick
-	var positions=visual.duplicate()
-	positions[seat]=(positions[seat]+predict).clamp(Vector2(-7.13,0.45),Vector2(7.13,10.54))
-	arena.sync(game,dt,positions)
+	visual[seat]=local_position(direction,dt)
+	arena.sync(game,dt,visual)

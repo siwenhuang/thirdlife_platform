@@ -22,6 +22,11 @@ const GOLD = "ffce45"
 const CYAN = "53f5df"
 const RED = "ff7065"
 const KEYS = {KEY_J:"pass",KEY_K:"dash",KEY_L:"shot",KEY_SPACE:"shot",KEY_I:"skill"}
+const PAD={JOY_BUTTON_A:"pass",JOY_BUTTON_B:"dash",JOY_BUTTON_X:"shot",JOY_BUTTON_Y:"skill"}
+var pad_id=-1
+var pad_hints=false
+var pressed_by={}
+var joy_center=Vector2(112,593)
 const JOY = Vector2(112,593)
 var career = Career.new()
 var game
@@ -63,6 +68,8 @@ var cloud_button
 var cloud_poll=0.0
 
 func _ready():
+	Input.use_accumulated_input=false
+	Input.joy_connection_changed.connect(on_pad_connection)
 	if not test_mode:
 		career.restore()
 	layer = CanvasLayer.new()
@@ -240,10 +247,10 @@ func create_hud():
 	badges.flash.add_theme_constant_override("outline_size",10)
 	badges.flash.add_theme_color_override("font_outline_color",Color(INK))
 
-	timing_meter=plate(screen,473,543,334,44,"091529ed",9,"456482",1)
-	plate(timing_meter,16,18,302,9,"485972",4)
-	plate(timing_meter,16+302*(Game.PURE-Game.GREEN)/Game.RELEASE,13,302*2*Game.GREEN/Game.RELEASE,19,CYAN,3)
-	meter_line=plate(timing_meter,16,8,4,28,"ffffff",2)
+	timing_meter=plate(screen,0,0,22,136,"091529ed",10,"91a6c0",1)
+	plate(timing_meter,7,8,8,120,"485972",4)
+	plate(timing_meter,5,128-120*(Game.PURE+Game.GREEN)/Game.RELEASE,12,120*2*Game.GREEN/Game.RELEASE,CYAN,3)
+	meter_line=plate(timing_meter,1,126,20,4,"ffffff",2)
 	timing_meter.visible=false
 	contest_bg=plate(screen,23,81,190,45,"0a1832ee",9)
 	badges.pressure=words(contest_bg,"",0,0,190,45,18,CYAN)
@@ -273,6 +280,10 @@ func clear_panel():
 		panel.queue_free()
 	panel=null
 	joy_id=-99
+	joy_center=JOY
+	stick_pad.position=JOY-Vector2(81,81)
+	hold_start=-1
+	pressed_by.clear()
 	stick=Vector2.ZERO
 	fingers.clear()
 	for b in buttons.values(): b.scale=Vector2.ONE
@@ -492,9 +503,9 @@ func help():
 	plate(panel,242,67,796,585,INK,18)
 	words(panel,"半場規則",280,93,700,58,34,GOLD,true)
 	var rows=[
-		"每場 2 分鐘，先拿 11 分勝出。平手時下一球決勝。",
-		"青綠圈為空檔，橘圈為輕微干擾，紅圈為嚴重干擾。",
-		"WASD 移動，Shift 控速，鬆開方向急停再投。",
+		"2 分鐘搶 11 分，平手加賽。抄截、搶板後可直接反攻。",
+		"手把左搖桿移動，A 傳球、B 突破、X 投籃、Y 招牌技。",
+		"WASD 移動，Shift 控速。L 起手接 K 切入，起跳初段可按 J 分球。",
 		"J    傳球或要球。防守按住盯防，出手後按住卡位。",
 		"K   持球突破可反向換手，無球切入，防守時抄截。",
 		"L   輕點假投，綠區放開跳投。防守封阻，落球時搶板。",
@@ -528,6 +539,7 @@ func pause_game():
 	game.charge=-1
 	game.guarding=false
 	game.catch_press=false
+	game.actors[game.active].pending=""
 	overlay("pause")
 	plate(panel,378,164,524,390,INK,18)
 	words(panel,"練習暫停" if practice else "比賽暫停",385,192,510,59,33,GOLD)
@@ -592,8 +604,13 @@ func update_hud():
 	var held=(Time.get_ticks_msec()-hold_start)/1000.0 if hold_start>=0 else -1.0
 	if not own or game.phase!=Game.Phase.LIVE or held>0.7: hold_start=-1
 	var meter=held if hold_start>=0 and game.online else game.charge
+	if game.online and hold_start<0 and not pressed_by.get("shot",{}).size(): meter=-1.0
 	timing_meter.visible=own and game.phase==Game.Phase.LIVE and meter>=0
-	meter_line.position.x=14+302*clampf(meter/Game.RELEASE,0,1)
+	if timing_meter.visible:
+		var player=arena.avatars[local].base.position
+		var at=arena.cam.unproject_position(player)
+		timing_meter.position=(at+Vector2(48,-149)).clamp(Vector2(14,115),Vector2(1244,504))
+		meter_line.position.y=126-120*clampf(meter/Game.RELEASE,0,1)
 	var board = game.phase==Game.Phase.BOARD
 	var shot=game.phase==Game.Phase.SHOT
 	var coming=game.phase==Game.Phase.PASS and game.receiver==local
@@ -604,10 +621,16 @@ func update_hud():
 	buttons.shot.text="L\n"+("籃板" if board else ((attack_shot if own else "接球即投") if off else "火鍋"))
 	buttons.shot.disabled=not board and off and (shot or (not own and not coming))
 	buttons["pass"].disabled=game.drill>=0 and off and not (board or shot)
-	buttons.dash.disabled=board or shot or game.phase==Game.Phase.PASS
-	if coming: buttons.shot.text="L\n接球即投"
+	buttons.dash.disabled=board or shot or (game.phase==Game.Phase.PASS and not off)
+	if coming:
+		buttons.shot.text="L\n接球即投"
+		buttons["pass"].text="J\n快傳"
+		buttons.dash.text="K\n接球切入"
+	elif own and game.charge>=0 and game.charge<=0.32:
+		buttons["pass"].text="J\n分球"
+		if game.charge<Game.FAKE and who.rest<=0: buttons.dash.text="K\n假投真切"
 	buttons.skill.text="I\n"+((Career.SKILLS[career.skill] if ability_cd<=0 else "%d 秒"%ceili(ability_cd)) if off else "加速")
-	buttons.skill.disabled=game.phase!=Game.Phase.LIVE or (off and (not own or ability_cd>0)) or (not off and who.rest>0)
+	buttons.skill.disabled=game.phase not in [Game.Phase.LIVE,Game.Phase.PASS] or (off and (not (own or coming) or ability_cd>Game.BUFFER_TICKS/60.0)) or (not off and who.rest>Game.BUFFER_TICKS/60.0)
 	if compact:
 		keyboard_line.text=("%s   %s   %s   %s"%[buttons["pass"].text,buttons.dash.text,buttons.shot.text,buttons.skill.text]).replace("\n"," ")
 	if board:
@@ -621,7 +644,27 @@ func update_hud():
 	else:
 		badges.hint.text="綠區放開 L   /   輕點假投   /   方向 + J 傳球"
 
+	if coming:
+		badges.hint.text="接球前可先按 J 快傳、K 切入或按住 L 跳投"
+	elif own and game.charge>=0 and game.charge<0.32:
+		badges.hint.text="方向 + J 分球   /   看準綠區放開 L"
+	if pad_hints:
+		keyboard_line.text=pad_text(keyboard_line.text)
+		badges.hint.text=pad_text(badges.hint.text)
 	if practice: drill_hud()
+
+func pad_text(value):
+	return value.replace("J ","A ").replace("K ","B ").replace("L","X").replace("I ","Y ")
+
+func on_pad_connection(device,connected):
+	if device==pad_id and not connected:
+		for k in PAD:
+			route(PAD[k],false,"pad"+str(k))
+		pad_id=-1
+		pad_hints=false
+
+func radial(raw,deadzone):
+	return raw.normalized()*clampf((raw.length()-deadzone)/(1.0-deadzone),0,1)
 
 func movement():
 	var v=Vector2.ZERO
@@ -630,6 +673,9 @@ func movement():
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): v.y-=1
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): v.y+=1
 	var axis=(v+stick).limit_length(1)
+	if pad_id>=0:
+		var pad=radial(Vector2(Input.get_joy_axis(pad_id,JOY_AXIS_LEFT_X),Input.get_joy_axis(pad_id,JOY_AXIS_LEFT_Y)),0.16)
+		if pad.length_squared()>axis.length_squared(): axis=pad
 	return axis*0.48 if Input.is_physical_key_pressed(KEY_SHIFT) else axis
 
 func _physics_process(dt):
@@ -661,6 +707,19 @@ func _notification(what):
 			clear_panel()
 		else: pause_game()
 
+# Different physical switches may map to the same action. Release on last up.
+func route(k,down,source):
+	if not pressed_by.has(k): pressed_by[k]={}
+	var group=pressed_by[k]
+	var was=not group.is_empty()
+	if down: group[source]=true
+	else: group.erase(source)
+	var is_down=not group.is_empty()
+	if was==is_down or mode!="play": return
+	command(k,is_down)
+	buttons[k].pivot_offset=buttons[k].size*0.5
+	buttons[k].scale=Vector2.ONE*(0.91 if down else 1.0)
+
 func command(k,down):
 	if k=="shot":
 		hold_start=Time.get_ticks_msec() if down and game.owner==game.active else -1
@@ -673,26 +732,30 @@ func command(k,down):
 
 func pointer(index,pos,down,moving):
 	if index==joy_id:
-		stick=((pos-JOY)/58.0).limit_length(1.0) if down else Vector2.ZERO
-		if not down: joy_id=-99
+		if not down:
+			joy_id=-99
+			joy_center=JOY
+			stick=Vector2.ZERO
+		else:
+			joy_center=pos+(joy_center-pos).limit_length(65.0)
+			stick=radial((pos-joy_center)/54.0,0.09)
 	elif not down:
 		if fingers.has(index):
-			buttons[fingers[index]].scale=Vector2.ONE
-			command(fingers[index],false)
+			route(fingers[index],false,index)
 			fingers.erase(index)
 	elif not moving and (not practice or practice.active):
-		if pos.distance_to(JOY)<=112 and joy_id==-99:
+		if pos.x<520 and pos.y>370 and joy_id==-99:
 			joy_id=index
-			stick=((pos-JOY)/58.0).limit_length()
+			joy_center=JOY if pos.distance_to(JOY)<=102 else pos
+			stick=radial((pos-joy_center)/54.0,0.09)
 		else:
 			for k in buttons:
 				if not buttons[k].disabled and buttons[k].get_global_rect().has_point(pos):
 					fingers[index]=k
-					buttons[k].pivot_offset=buttons[k].size*0.5
-					buttons[k].scale=Vector2.ONE*0.91
-					command(k,true)
+					route(k,true,index)
 					break
-	knob.position=JOY-Vector2(35,35)+stick*50
+	stick_pad.position=joy_center-Vector2(81,81)
+	knob.position=joy_center-Vector2(35,35)+stick*50
 
 func set_compact(value):
 	if compact==value: return
@@ -705,8 +768,20 @@ func set_compact(value):
 
 func _input(e):
 	if mode=="play":
-		if e is InputEventKey and e.pressed: set_compact(true)
-		elif e is InputEventScreenTouch or e is InputEventMouseButton: set_compact(false)
+		if e is InputEventKey and e.pressed:
+			pad_hints=false
+			set_compact(true)
+		elif e is InputEventScreenTouch or e is InputEventMouseButton:
+			pad_hints=false
+			set_compact(false)
+		elif e is InputEventJoypadButton or (e is InputEventJoypadMotion and e.axis in [JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y] and absf(e.axis_value)>0.18):
+			pad_id=e.device
+			pad_hints=true
+			set_compact(true)
+			if e is InputEventJoypadButton and e.button_index in PAD and (not practice or practice.active or not e.pressed):
+				route(PAD[e.button_index],e.pressed,"pad"+str(e.button_index))
+				get_viewport().set_input_as_handled()
+				return
 	if e is InputEventKey and not e.echo:
 		var key=e.physical_keycode if e.physical_keycode!=0 else e.keycode
 		if e.pressed and key==KEY_ESCAPE and mode=="kit":
@@ -730,10 +805,7 @@ func _input(e):
 			retry()
 			return
 		if mode=="play" and key in KEYS and (not practice or practice.active or not e.pressed):
-			command(KEYS[key],e.pressed)
-			var key_button = buttons[KEYS[key]]
-			key_button.pivot_offset = key_button.size*0.5
-			key_button.scale=Vector2.ONE*(0.91 if e.pressed else 1.0)
+			route(KEYS[key],e.pressed,"key"+str(key))
 			get_viewport().set_input_as_handled()
 	if mode!="play" or e.device==InputEvent.DEVICE_ID_EMULATION:
 		return

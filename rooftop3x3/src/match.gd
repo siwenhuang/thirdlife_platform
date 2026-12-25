@@ -94,6 +94,7 @@ var last_pressure=0.0
 var release_pressure=0.0
 var last_rate=0.0
 var hand_side=1.0
+const BUFFER_TICKS=8
 var catch_press=false
 var catch_window=0.0
 var drill=-1
@@ -124,6 +125,12 @@ class Athlete:
 		talents=data[2].duplicate()
 	func speed():
 		return SPEEDS[role]*(1.0+0.012*stats[0])
+	var pending=""
+	var expires=0
+	var context=-1
+	var queued_direction=Vector2.ZERO
+	var tapped=false
+	var directed=false
 	var intent=Vector2.ZERO
 	var guard=false
 	var box=-1
@@ -202,6 +209,7 @@ func setup(t):
 		var p = actors[i]
 		p.pos = OFFENSE[i%3] if (i < 3) == (team == 0) else DEFENSE[i%3]
 		p.velocity = Vector2.ZERO
+		p.pending=""
 		p.guard=false
 		p.box=-1
 		p.credit=0.0
@@ -241,7 +249,41 @@ func exchange(t):
 	guarding=false
 	box_target=-1
 	catch_press=false
-	transition(Phase.RESET,1.18)
+	transition(Phase.RESET,0.62)
+
+# Live changes of possession keep the rebounder or interceptor at the ball.
+func secure(i):
+	team=0 if i<3 else 1
+	owner=i
+	receiver=i
+	phase=Phase.LIVE
+	assister=-1
+	charge=-1.0
+	wind=0.0
+	passes=0
+	possession=18.0
+	ai_wait=1.05
+	call_lock=0.0
+	catch_press=false
+	guarding=false
+	pull_up=false
+	drifting=false
+	stop_window=0.0
+	catch_window=0.0
+	fake_time=0.0
+	box_credit=0.0
+	box_target=-1
+	for a in actors:
+		a.pending=""
+		a.guard=false
+		a.box=-1
+		a.credit=0.0
+		a.called=0.0
+	var p=actors[i]
+	p.rest=0.0
+	p.hand=0.0
+	if p.rebounding:
+		p.jump=minf(p.jump,0.12)
 
 func nearest(pos, side, skip = -1):
 	var chosen = -1
@@ -323,10 +365,10 @@ func give(to):
 	stop_window=0
 	pull_up=false
 	catch_press=false
-	origin = ball_at(actors[owner].pos,1.2)
+	origin = ball_position() if charge>=0 else ball_at(actors[owner].pos,1.2)
 	receiver = to
 	passes += 1
-	transition(Phase.PASS,clampf(actors[to].pos.distance_to(actors[owner].pos)/17,0.18,0.57))
+	transition(Phase.PASS,clampf(actors[to].pos.distance_to(actors[owner].pos)/22,0.12,0.44))
 
 func signature(i):
 	return roster[i].skill if online else profile.skill
@@ -385,7 +427,7 @@ func shoot(strength, special = -1, timing = -1.0):
 	var penalty=0.08 if special==2 and p.talents[0]==2 else 0.16
 	last_rate=1.0-tight*penalty if dunk else clampf(rate,0.035,1.0)
 	good = rng.randf()<last_rate
-	p.jump = 0.48 if charge>0 or not human(owner) else 0.64
+	p.jump = clampf(p.jump,0.22,0.56) if charge>0 else (0.48 if not human(owner) else 0.64)
 	p.dash = 0.0
 	origin = ball_at(p.pos,2.75 if p.jump<0.6 else 2.12)
 	landing = Vector2(rng.randf_range(-3.2,3.2),rng.randf_range(2.6,4.3))
@@ -446,15 +488,17 @@ func sprint(i, direction, fast = false):
 	var p = actors[i]
 	p.cut_time=0.0
 	p.cut_used=false
+	p.directed=direction_of(i).length()>0.1 and human(i)
 	p.dash = 0.37 if fast else 0.265
 	p.burst = direction.normalized() if direction.length()>0.1 else p.pos.direction_to(RIM)
-	p.rest = 0.45 if fast else 2.4-0.1*p.stats[1]
+	p.rest = 0.45 if fast else (0.98-0.046*p.stats[1] if human(i) else 2.4-0.1*p.stats[1])
 	if fast and owner==i and signature(i)==0:
 		if p.talents[0]==1: p.dash+=0.05
 		if p.talents[0]==2: p.rest-=0.2
 	elif not fast and signature(i)==0 and p.talents[1]==2:
 		p.rest-=0.2
 	if human(i) and owner==i:
+		catch_window=0.0
 		hand_side=signf(p.burst.x) if absf(p.burst.x)>0.2 else hand_side
 		if fake_time>0:
 			var mark=nearest(p.pos,1-team)
@@ -468,20 +512,50 @@ func sprint(i, direction, fast = false):
 
 func steal(i):
 	var p = actors[i]
-	p.rest = 1.8
+	p.rest = 0.94 if human(i) else 1.8
 	p.hand=0.28
 	if p.pos.distance_to(actors[owner].pos)<1.5 and actors[owner].dash<=0 and wind<=0 and rng.randf()<(0.64 if human(i) else 0.24):
 		if i<3:
 			stats.steals += 1
 		p.steals+=1
 		msg(roster[i].nick+"  抄截！" if online else ("抄截成功！" if i<3 else "被抄截了"))
-		exchange(1-team)
+		secure(i)
 	elif human(i):
-		p.freeze = 0.23
+		p.freeze = 0.13
 		if not online: msg("抄截落空",0.47)
 
 func action(key, down = true):
 	control(active,key,down)
+
+# Only the most recent intent survives. Never reinterpret a shot as a block.
+func queue_action(i,key,catching=false):
+	var p=actors[i]
+	p.pending=key
+	p.context=i if catching else owner
+	p.queued_direction=direction_of(i)
+	p.expires=tick+BUFFER_TICKS+(ceili((duration-elapsed)*60) if catching else 0)
+	p.tapped=false
+	if catching: catch_press=key=="shot"
+
+func consume(i):
+	var p=actors[i]
+	if p.pending=="": return
+	if tick>p.expires or phase!=Phase.LIVE or owner!=p.context:
+		p.pending=""
+		return
+	if p.jump>0 or p.freeze>0: return
+	if (p.pending=="dash" or (p.pending=="skill" and defending(i))) and p.rest>0: return
+	if p.pending=="skill" and not defending(i) and (p.cd if online else cooldown)>0: return
+	var key=p.pending
+	var tapped=p.tapped
+	var old=direction_of(i)
+	p.pending=""
+	if online: p.intent=p.queued_direction
+	else: aim=p.queued_direction
+	control(i,key)
+	if tapped and key=="shot": control(i,key,false)
+	if online: p.intent=old
+	else: aim=old
 
 func control(i,key,down=true):
 	var p=actors[i]
@@ -491,7 +565,7 @@ func control(i,key,down=true):
 		if key=="pass":
 			if online: p.guard=false
 			else: guarding=false
-		if key=="shot" and receiver==i: catch_press=false
+		if key=="shot" and p.pending=="shot": p.tapped=true
 		if key=="shot" and owner==i and charge>=FAKE and phase==Phase.LIVE:
 			release_jump()
 			return
@@ -508,15 +582,31 @@ func control(i,key,down=true):
 	if phase in [Phase.FINAL,Phase.RESET]:
 		return
 	if drill>=0 and phase==Phase.LIVE and team==0 and key=="pass": return
-	if phase==Phase.PASS and key!="pass" and key!="shot": return
-	if phase==Phase.SHOT and key not in ["pass","shot"]: return
 	if key=="pass" and (defense or phase in [Phase.SHOT,Phase.BOARD]):
 		if online: p.guard=true
 		else: guarding=true
 		return
-	if key=="shot" and phase==Phase.PASS and receiver==i:
-		catch_press=true
+	if phase==Phase.PASS and receiver==i:
+		queue_action(i,key,true)
 		return
+	if phase==Phase.PASS and not ((key=="dash" and not defense) or (key=="skill" and defense)):
+		return
+	if phase==Phase.SHOT and key!="shot": return
+	if phase==Phase.LIVE and owner==i and charge>=0:
+		if key=="pass" and charge<=0.32:
+			give(target())
+		elif key=="dash" and charge<FAKE and p.rest<=0:
+			control(i,"shot",false)
+			sprint(i,stick)
+		return
+	if phase==Phase.LIVE:
+		p.pending=""
+		var delay=maxf(p.jump,p.freeze)
+		if key=="dash" or (defense and key=="skill"): delay=maxf(delay,p.rest)
+		if not defense and owner==i and key=="skill": delay=maxf(delay,p.cd if online else cooldown)
+		if delay>0 and delay<=BUFFER_TICKS/60.0:
+			queue_action(i,key)
+			return
 	if p.jump>0 or p.freeze>0:
 		return
 	if phase==Phase.BOARD:
@@ -536,9 +626,11 @@ func control(i,key,down=true):
 		if key=="skill" and p.rest<=0:
 			sprint(i,stick if stick.length()>0.1 else actors[owner].pos-p.pos)
 		return
-	if phase!=Phase.LIVE or charge>=0:
-		return
-	if owner!=i:
+	if phase not in [Phase.LIVE,Phase.PASS]: return
+	if owner!=i or phase==Phase.PASS:
+		if phase==Phase.PASS or charge>=0:
+			if key=="dash" and p.rest<=0: sprint(i,stick)
+			return
 		if online and key=="pass":
 			p.called=1.05
 			if not human(owner) and call_lock<=0 and wind<=0 and possession>0.65:
@@ -618,31 +710,34 @@ func walk(i,dt):
 	if p.jump<=0: p.rebounding=false
 	if p.landing_lock and p.jump<0.08:
 		p.landing_lock=false
-		p.freeze=maxf(p.freeze,0.16)
+		p.freeze=maxf(p.freeze,0.085)
 	if not p.enabled or p.jump>0.08 or p.freeze>0:
 		return
+	if p.dash>0 and human(i):
+		p.cut_time+=dt
+		if p.directed and p.cut_time>=0.083 and direction_of(i).length()<0.14:
+			p.dash=0.0
+			prior=prior.limit_length(speed)
+			if owner==i: stop_window=Feet.BRAKE_WINDOW
 	if p.dash>0:
 		if human(i) and owner==i and phase==Phase.LIVE:
 			var changed=p.cut_used
 			Feet.read_cut(self,p,dt)
 			if not changed and p.cut_used:
 				hand_side=-hand_side
-		p.velocity = p.burst*10.7
+		p.velocity = p.burst*(lerpf(speed,11.4,minf(1.0,p.dash/0.083)) if human(i) else 10.7)
 	elif human(i):
 		var intent=direction_of(i)
 		if guarding_at(i) and defending(i) and phase in [Phase.LIVE,Phase.PASS]:
 			var handler=actors[receiver if phase==Phase.PASS else owner].pos
 			var spot=handler.move_toward(RIM,1.02)
 			var assist=(spot-p.pos).limit_length(1.0)
-			intent=(assist*0.28+intent*0.94).limit_length(1)
+			if intent.dot(assist)>0: intent=(assist*0.12*intent.length()+intent*0.96).limit_length(1)
 			speed*=0.82
 		if owner==i and phase==Phase.LIVE and charge<0 and intent.length()<0.18 and prior.length()>3.0:
 			stop_window=Feet.BRAKE_WINDOW
 		var desired=intent*speed*(0.1 if owner==i and charge>=0 else 1.0)
-		var decel=desired.length()<0.25 or prior.dot(desired)<0
-		var accel=38.0 if decel else 29.0
-		if defending(i) and guarding_at(i): accel=48.0
-		p.velocity=prior.move_toward(desired,accel*dt)
+		p.velocity=Feet.respond(prior,desired,speed,dt)
 	else:
 		var dest = p.pos
 		var attack = (i<3)==(team==0)
@@ -678,9 +773,10 @@ func walk(i,dt):
 	p.stride += p.velocity.length()*dt*3.7
 
 func move_all(dt):
+	var starting_team=team
 	for i in 6:
 		walk(i,dt)
-		if phase==Phase.RESET:
+		if team!=starting_team or phase==Phase.RESET:
 			return
 	if online:
 		for j in 6:
@@ -698,14 +794,13 @@ func resolve():
 		Phase.PASS:
 			owner = receiver
 			assist_until=tick+180
-			if human(owner):
-				catch_window=0.48
-				if catch_press:
-					drifting=false
-					charge=0.0
-					catch_press=false
 			ai_wait = rng.randf_range(1.0,1.95)
 			phase = Phase.LIVE
+			catch_press=false
+			if human(owner):
+				catch_window=0.48
+				consume(owner)
+				if charge>=0: drifting=false
 		Phase.SHOT:
 			if good:
 				scores[team] += pts
@@ -743,13 +838,7 @@ func resolve():
 			if owner<3:
 				stats.boards += 1
 			msg("海風籃板" if owner<3 else "赤焰籃板")
-			if (team==0)!=(owner<3):
-				exchange(1-team)
-			else:
-				phase = Phase.LIVE
-				possession = 18.0
-				passes = 0
-				ai_wait = 1.2
+			secure(owner)
 
 # Exactly one physics step. All animation and input frames share this clock.
 func step(dt,direction):
@@ -783,7 +872,7 @@ func step(dt,direction):
 	fake_time=maxf(0,fake_time-dt)
 	if charge>=0:
 		var was = charge
-		charge += dt
+		charge = snappedf(charge+dt,0.000000001)
 		if was<FAKE and charge>=FAKE:
 			actors[owner].jump=0.65
 			actors[owner].dash=0
@@ -801,6 +890,9 @@ func step(dt,direction):
 		else:
 			think(dt)
 	move_all(dt)
+	if phase==Phase.LIVE:
+		for i in 6:
+			if actors[i].pending!="": consume(i)
 	if phase==Phase.SHOT:
 		elapsed=(tick-release_tick)/60.0
 		check_blocks()

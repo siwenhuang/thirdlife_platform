@@ -64,7 +64,7 @@ func run():
 	g.action("skill")
 	check(is_equal_approx(g.actors[0].dash,0.42) and g.cooldown==7,"skill duration")
 	g.sprint(0,Vector2.RIGHT)
-	check(is_equal_approx(g.actors[0].rest,1.9),"drive")
+	check(is_equal_approx(g.actors[0].rest,0.75),"drive")
 	c.enroll("小許",17,0,2,1)
 	c.mastery[1]=3
 	c.equip([0,0,2,3,0,0],[1,2])

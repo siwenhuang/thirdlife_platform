@@ -21,6 +21,7 @@ jobs:
           import {chromium} from 'playwright-core';
           const browser=await chromium.launch({channel:"chrome",args:["--enable-unsafe-swiftshader","--use-angle=swiftshader","--disable-dev-shm-usage"]});
           const p=await browser.newPage({viewport:{width:1280,height:720}});
+          let drive=0, reverse=0, neutral=0, watchMovement=false;
           let trainingSaved=false, trainingRestored=false;
           let welcomes=0, prior="", mismatch=false, ready=false, mixed=false, live=false, restored=false;
           p.on("pageerror",e=>console.log("JS error",e.message.slice(0,220)));
@@ -41,7 +42,14 @@ jobs:
             if(k==="start")mixed=id.filter(m=>m?.bot).length===5;
             if(["welcome","restore","go","reject","start"].includes(k))console.log("Socket",socket,k);
             if(k==="frame"){
-              const tick=Buffer.from(id,"base64").readFloatLE(0);
+              const frame=Buffer.from(id,"base64");
+              const tick=frame.readFloatLE(0);
+              if(watchMovement){
+                const vx=frame.readFloatLE((34+2)*4);
+                if(vx>1)drive++;
+                if(drive&&vx<-1)reverse++;
+                if(reverse&&Math.abs(vx)<0.01)neutral++;
+              }
               if(socket===1){oldTick=tick;live=true;}
               else if(restored){newTick=tick;freshFrames++;}
             }
@@ -89,5 +97,15 @@ jobs:
             console.log({welcomes,serial,mismatch,restored,freshFrames,input,oldTick,newTick});
             if(!trainingRestored||welcomes<2||mismatch||!restored||freshFrames<4||newTick<=oldTick||!input)throw Error("Tab did not return to its seat");
             console.log("PASS: same room, growth and seat after Chrome reload");
+            watchMovement=true;
+            await p.keyboard.down("d");
+            for(let n=0;n<40&&!drive;n++)await wait(100);
+            await p.keyboard.up("d");
+            await p.keyboard.down("a");
+            for(let n=0;n<40&&!reverse;n++)await wait(100);
+            await p.keyboard.up("a");
+            for(let n=0;n<40&&!neutral;n++)await wait(100);
+            if(!neutral)throw Error("Live directional input did not move, reverse and stop the local seat");
+            console.log("PASS: Chrome movement, reversal and brake confirmed in authoritative frames");
           }finally{await browser.close()}
           JS

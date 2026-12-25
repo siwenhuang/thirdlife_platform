@@ -273,7 +273,7 @@ func move(direction):
 	serial+=1
 	request(["move",epoch,serial,direction.limit_length(1)],true)
 
-func handle_client(id,data):
+func handle_client(id,data,hold_ms=-1):
 	if data.is_empty() or not data[0] is String: return
 	var idx=find_seat(id)
 	if idx==-1:
@@ -340,6 +340,11 @@ func handle_client(id,data):
 			if action:
 				var latest=p.intent
 				p.intent=direction.limit_length(1)
+				# Correct at most two simulation frames, after validating sequence,
+				# release edge and possession. Never change a fake into a jump.
+				if hold_ms>=0 and idx==game.owner and game.phase==Game.Phase.LIVE and game.charge>=Game.FAKE and hold_ms>=150:
+					var tolerance=2.0/60.0
+					game.charge=clampf(hold_ms*0.001,maxf(Game.FAKE,game.charge-tolerance),minf(Game.RELEASE,game.charge+tolerance))
 				game.control(idx,data[3],data[4])
 				p.intent=latest
 

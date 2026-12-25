@@ -63,8 +63,11 @@ func _init():
 	g.setup(1)
 	g.action("pass")
 	var before=g.actors[0].pos.distance_to(g.actors[3].pos)
-	run_for(g,0.38)
-	expect(g.actors[0].pos.distance_to(g.actors[3].pos)<before,"follow defender")
+	var start=g.actors[0].pos
+	run_for(g,0.1)
+	expect(g.actors[0].pos==start,"stance holds ground")
+	for n in 15: g.step(1.0/60,start.direction_to(g.actors[3].pos))
+	expect(g.actors[0].pos.distance_to(g.actors[3].pos)<before,"manual defensive slide")
 	g.action("pass",false)
 	expect(not g.guarding,"release guard")
 	g.setup(0)

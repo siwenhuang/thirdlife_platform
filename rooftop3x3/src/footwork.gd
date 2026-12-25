@@ -3,12 +3,19 @@ extends RefCounted
 # Seconds and metres. The same rules run in drills and full matches.
 const BRAKE_WINDOW = 0.24
 const COUNTER_WINDOW = 0.36
-const CROSS_OPEN = 0.055
-const CROSS_CLOSE = 0.205
+const CROSS_OPEN = 0.04
+const CROSS_CLOSE = 0.24
 const BODY_RADIUS = 0.93
 
-static func read_cut(g, p, dt):
-	p.cut_time+=dt
+# Four ticks from rest, two to plant, five for a committed reversal.
+static func respond(prior,desired,speed,dt):
+	var rate=15.0
+	if desired.length_squared()<0.01: rate=30.0
+	elif prior.dot(desired)<0: rate=38.0
+	elif prior.length()>speed: rate=23.0
+	return prior.move_toward(desired,speed*rate*dt)
+
+static func read_cut(g, p, _dt):
 	if p.cut_used or p.cut_time<CROSS_OPEN or p.cut_time>CROSS_CLOSE or g.direction_of(g.owner).length()<0.52:
 		return
 	var steer=g.direction_of(g.owner).normalized()
@@ -84,19 +91,23 @@ static func separate(g):
 					if driver:
 						var other=b if driver==a else a
 						var normal=-line if driver==a else line
-						var square=driver.burst.dot(normal)>0.84
+						var square=driver.burst.dot(normal)>0.93
 						if driver.dash>0 and other.freeze<=0 and other.jump<=0 and square:
 							driver.dash=0.0
-							driver.freeze=0.105
-							driver.velocity=Vector2.ZERO
+							driver.freeze=0.045
+							driver.velocity=driver.velocity.slide(normal)
 							share=0.95 if driver==a else 0.05
 							bump=true
 							if not g.online and i==0:
 								g.moves.contact+=1
 								g.msg("防守擋下突破" if driver==a else "正面擋下！",0.5)
 				if not bump and not box:
-					if a.dash>0: share=0.27
-					elif b.dash>0: share=0.73
+					if a.dash>0 or b.dash>0:
+						var runner=a if a.dash>0 else b
+						var tangent=runner.burst.slide(line)
+						if tangent.length()>0.34 and tangent.length()<0.98 and runner.burst.dot(line)*(1 if runner==a else -1)<0:
+							runner.burst=tangent.normalized()
+						share=0.62 if runner==a else 0.38
 				var offset=line*(space-dist)
 				a.pos+=offset*share
 				b.pos-=offset*(1.0-share)

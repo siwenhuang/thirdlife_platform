@@ -29,6 +29,21 @@ export const MINI_GAMES: MiniGame[] = [
     preview: { href: "/games/baseball/preview", label: "3 對 3 動畫預覽" },
   },
   {
+    id: "basketball",
+    name: { zh: "天台鬥牛", en: "Rooftop 3×3" },
+    desc: {
+      zh: "每人操控一名球員，抓準時機出手或蓋火鍋。開房後把六位數房號傳給朋友，人沒到齊也能用電腦球員補位。",
+      en: "Control one player in a half-court match. Share a six-digit room code with friends or fill empty spots with bots.",
+    },
+    tags: [
+      { zh: "籃球", en: "Basketball" },
+      { zh: "1～6 人連線", en: "1–6 online players" },
+      { zh: "免安裝", en: "Browser" },
+    ],
+    href: { zh: "/games/basketball" },
+    action: "開始對戰",
+  },
+  {
     id: "tabletop",
     name: { zh: "一頁江湖", en: "One-Page Jianghu" },
     desc: {

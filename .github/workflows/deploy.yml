@@ -7,7 +7,7 @@ name: 平台上版
 on:
   push:
     branches: [main]
-    paths: ["src/**", "site/**", "content/**", "deploy/**", "package*.json", "build.mjs", "tsconfig.json", "Dockerfile", ".github/workflows/deploy.yml"]
+    paths: ["rooftop3x3/**", "src/**", "site/**", "content/**", "deploy/**", "package*.json", "build.mjs", "tsconfig.json", "Dockerfile", ".github/workflows/deploy.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -28,6 +28,13 @@ jobs:
   check:
     name: 型別檢查與測試
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: court_test
+        ports: ["5432:5432"]
+        options: --health-cmd="pg_isready -U postgres" --health-interval=3s --health-timeout=3s --health-retries=10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,6 +45,29 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - uses: actions/cache@v4
+        id: court
+        with:
+          path: rooftop3x3/build/bundle.tar
+          key: court-linux-v1-${{ hashFiles('rooftop3x3/**') }}
+      - name: 匯出網頁與執行對戰測試
+        working-directory: rooftop3x3
+        run: |
+          if [ -s build/bundle.tar ]; then
+            tar xf build/bundle.tar -C build
+          else
+            bash deploy/build.sh
+          fi
+      - name: 六人跨執行個體與斷線重連
+        env:
+          COURT_TEST_DB: postgres://postgres:court_test@127.0.0.1:5432/postgres
+        run: timeout 90 node rooftop3x3/deploy/platform-test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: basketball
+          path: rooftop3x3/build/bundle.tar
+          retention-days: 1
+          compression-level: 1
 
   deploy:
     name: 部署到 Cloud Run
@@ -48,6 +78,13 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: basketball
+          path: rooftop3x3/build
       - name: 登入 Google Cloud
         uses: google-github-actions/auth@v2
         with:
@@ -59,6 +96,7 @@ jobs:
           IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${AR_REPO}/thirdlife-platform:${GITHUB_SHA}"
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker build -t "$IMAGE" .
+          docker run --rm --entrypoint sh "$IMAGE" -c 'test -r dist/public/basketball/index.wasm.gz && test -r dist/public/basketball/index.pck.gz && ./court/godot --headless --version'
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
       - name: 部署
@@ -69,3 +107,44 @@ jobs:
         run: |
           curl --fail --silent --show-error --retry 5 --retry-delay 3 https://thirdlifegame.app/ -o /dev/null # Cloud Run 保留 /healthz（回 404），改看首頁
           echo "### 已上版：https://thirdlifegame.app" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 確認遊戲入口與主站連線
+        run: |
+          curl -fsSL --retry 4 https://thirdlifegame.app/games -o /tmp/game-list
+          grep -q 'href="/games/basketball"' /tmp/game-list
+          curl -fsSL --retry 4 https://thirdlifegame.app/games/baseball -o /dev/null
+          curl -fsSL --retry 4 https://thirdlifegame.app/games/basketball -o /tmp/court
+          grep -q '<base href="/games/basketball/">' /tmp/court
+          timeout 90 node rooftop3x3/deploy/smoke.mjs https://thirdlifegame.app/games/basketball
+
+  browser:
+    needs: deploy
+    if: startsWith(github.event.head_commit.message, '[basketball-cutover]')
+    uses: ./.github/workflows/rooftop3x3.yml
+
+  retire:
+    name: 主站驗證成功後停用舊試玩服務
+    needs: browser
+    if: success() && startsWith(github.event.head_commit.message, '[basketball-cutover]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: 僅停用 rooftop3x3-trial
+        run: |
+          gcloud run services update rooftop3x3-trial --project "$PROJECT" --region "$REGION" --scaling=0 --quiet
+          gcloud run services describe rooftop3x3-trial --project "$PROJECT" --region "$REGION" --format=json | python3 -c 'import json,sys; a=json.load(sys.stdin)["metadata"]["annotations"];print("Trial scaling",a.get("run.googleapis.com/scalingMode"),a.get("run.googleapis.com/manualInstanceCount"));assert a.get("run.googleapis.com/manualInstanceCount")=="0"'
+          curl -fsSL --retry 4 https://thirdlifegame.app/games/basketball -o /dev/null
+          for i in {1..12}; do
+            status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' https://rooftop3x3-trial-839609730423.asia-east1.run.app/)
+            echo "Old trial HTTP $status"
+            if [[ "$status" == 503 || "$status" == 404 ]]; then exit 0; fi
+            sleep 5
+          done
+          exit 1

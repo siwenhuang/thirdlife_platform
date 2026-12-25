@@ -1,86 +1,11 @@
-name: 天台鬥牛 Web 試玩
+name: 天台鬥牛主站瀏覽器測試
 on:
-  push:
-    branches: [main]
-    paths: ["rooftop3x3/**", ".github/workflows/rooftop3x3.yml"]
+  workflow_call:
   workflow_dispatch:
-concurrency:
-  group: rooftop3x3-trial
-  cancel-in-progress: false
-permissions:
-  contents: read
-env:
-  PROJECT: vietgo-184001
-  REGION: asia-east1
-  SERVICE: rooftop3x3-trial
-  DEPLOY_SA: mkt-deploy@vietgo-184001.iam.gserviceaccount.com
-  WIF_PROVIDER: projects/839609730423/locations/global/workloadIdentityPools/github/providers/mkt-github
+permissions: {}
 jobs:
-  build:
-    if: "!startsWith(github.event.head_commit.message, '[trial-check]')"
-    runs-on: ubuntu-latest
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: rooftop3x3
-      - name: Check Godot distribution
-        run: |
-          curl -fsSL --retry 3 https://github.com/godotengine/godot/releases/download/4.7-stable/SHA512-SUMS.txt | grep -E 'linux.x86_64.zip|export_templates.tpz'
-      - id: game
-        run: if test -f rooftop3x3/deploy/build.sh; then echo "ready=true" >> "$GITHUB_OUTPUT"; fi
-      - name: Build and test six clients
-        if: hashFiles('rooftop3x3/deploy/build.sh') != ''
-        working-directory: rooftop3x3
-        run: bash deploy/build.sh
-      - uses: actions/upload-artifact@v4
-        if: hashFiles('rooftop3x3/deploy/build.sh') != ''
-        with:
-          name: game-container
-          path: rooftop3x3/build/bundle.tar
-          retention-days: 1
-    outputs:
-      ready: ${{ steps.game.outputs.ready }}
-  deploy:
-    needs: build
-    outputs:
-      trial: ${{ steps.publish.outputs.trial }}
-    if: needs.build.outputs.ready == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: game-container
-      - run: tar xf bundle.tar
-      - uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ env.WIF_PROVIDER }}
-          service_account: ${{ env.DEPLOY_SA }}
-      - uses: google-github-actions/setup-gcloud@v2
-      - name: Publish only the isolated trial service
-        id: publish
-        run: |
-          IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/mkt/${SERVICE}:${GITHUB_SHA}"
-          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
-          docker build -t "$IMAGE" bundle
-          docker push "$IMAGE"
-          gcloud run deploy "$SERVICE" --image "$IMAGE" --project "$PROJECT" --region "$REGION" \
-            --service-account "mkt-run@${PROJECT}.iam.gserviceaccount.com" --allow-unauthenticated --port=8080 --cpu=1 --memory=1Gi --min-instances=0 \
-            --max-instances=1 --concurrency=100 --timeout=3600 --no-use-http2 --quiet
-          URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format='value(status.url)')
-          echo "trial=$URL" >> "$GITHUB_OUTPUT"
-          curl -fsS --retry 5 "$URL/" >/dev/null
-          echo "### [開啟天台鬥牛]($URL)" >> "$GITHUB_STEP_SUMMARY"
-          npx --yes --package=node@22 node bundle/smoke.mjs "$URL"
   browser:
     runs-on: ubuntu-latest
-    needs: deploy
-    if: always() && (needs.deploy.result == 'success' || startsWith(github.event.head_commit.message, '[trial-check]'))
     timeout-minutes: 5
     permissions: {}
     steps:
@@ -89,7 +14,7 @@ jobs:
           node-version: 22
       - name: Verify Chrome opens a room and restores the tab
         env:
-          TRIAL: ${{ needs.deploy.outputs.trial || 'https://rooftop3x3-trial-839609730423.asia-east1.run.app' }}
+          COURT: https://thirdlifegame.app/games/basketball
         run: |
           npm install --no-save --ignore-scripts playwright-core@1.56.1
           node --input-type=module <<'JS'
@@ -101,6 +26,7 @@ jobs:
           p.on("console",m=>{if(m.type()==="error")console.log("browser",m.text().slice(0,200))});
           let serial=0, freshFrames=0, oldTick=-1, newTick=-1, input=false;
           p.on("websocket",s=>{
+            if(!s.url().endsWith("/games/basketball/court"))return;
             const socket=++serial;
             s.on("framesent",({payload})=>{
               if(socket>1&&payload.toString().startsWith('["move"'))input=true;
@@ -121,7 +47,8 @@ jobs:
           });
           const wait=ms=>p.waitForTimeout(ms);
           try{
-            await p.goto(process.env.TRIAL,{timeout:60000});
+            p.on("response",r=>{if(r.status()>=400)console.log("HTTP",r.status(),r.url().split("?")[0])});
+            await p.goto(process.env.COURT,{timeout:60000});
             await p.locator("#status").waitFor({state:"detached",timeout:90000});
             await wait(4500);
             for(const [x,y] of [[1025,198],[945,617],[319,450]]){
@@ -148,4 +75,3 @@ jobs:
             console.log("PASS: same room and seat after Chrome reload");
           }finally{await browser.close()}
           JS
-

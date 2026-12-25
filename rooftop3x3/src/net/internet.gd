@@ -46,7 +46,7 @@ func open_public(code="",resume_token="",endpoint=""):
 	url=endpoint
 	if url=="" and OS.has_feature("web"):
 		var loc=JavaScriptBridge.get_interface("location")
-		url=("wss://" if loc.protocol=="https:" else "ws://")+str(loc.host)+"/court"
+		url=("wss://" if loc.protocol=="https:" else "ws://")+str(loc.host)+"/games/basketball/court"
 	if url=="":
 		close("請從試玩網站開啟公網對戰。")
 		return

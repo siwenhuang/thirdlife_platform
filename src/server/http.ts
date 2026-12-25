@@ -77,6 +77,7 @@ export function summarize(body: unknown): string {
 }
 
 const TYPES: Record<string, string> = {
+  ".txt": "text/plain; charset=utf-8",
   ".wasm": "application/wasm",
   ".webmanifest": "application/manifest+json",
   ".html": "text/html; charset=utf-8",
@@ -761,12 +762,15 @@ export function createHandler(d: Deps) {
       if (path === "/rpg" && url.pathname !== "/rpg/") {
         return send(res, 308, "", "text/plain", { location: "/rpg/" + url.search });
       }
-      if (path === "/rpg" || path.startsWith("/rpg/")) {
-        const name = path === "/rpg" ? "index.html" : path.slice(5);
-        if (!/^index[.a-zA-Z0-9_-]*\.(html|js|wasm|pck|png|json|webmanifest|ico)$/.test(name))
+      const court = path === "/games/basketball" || path.startsWith("/games/basketball/");
+      if (court && req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "", "text/plain");
+      if (court || path === "/rpg" || path.startsWith("/rpg/")) {
+        const name = court ? path.slice("/games/basketball/".length) || "index.html" : path === "/rpg" ? "index.html" : path.slice(5);
+        const extra = court && ["loading.css", "dusk.jpg", "OFL.txt"].includes(name);
+        if (!extra && !/^index[.a-zA-Z0-9_-]*\.(html|js|wasm|pck|png|json|webmanifest|ico)$/.test(name))
           return send(res, 404, "", "text/plain");
         const packed = /\.(wasm|pck)$/.test(name);
-        const file = join(d.publicDir, "rpg", name + (packed ? ".gz" : ""));
+        const file = join(d.publicDir, court ? "basketball" : "rpg", name + (packed ? ".gz" : ""));
         const info = await stat(file).catch(() => null);
         if (!info?.isFile()) return send(res, 404, "", "text/plain");
         const gzip = packed && /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers["accept-encoding"] ?? "");

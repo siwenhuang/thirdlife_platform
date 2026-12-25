@@ -1,3 +1,4 @@
+import { attachCourt } from "./games/court.mjs";
 // 第三人生平台的伺服器入口。
 // 環境變數：DATABASE_URL（和館主同一個資料庫，放 Secret Manager）、FIREBASE_PROJECT_ID、FIREBASE_API_KEY、
 // ADMIN_EMAILS（後台帳號，逗號分隔）、NOVEL_API_KEY（小說送稿金鑰）、GA_ID、SITE_ORIGIN、DEV_AUTH（只限本機）、
@@ -88,4 +89,6 @@ const handle = createHandler({
 });
 
 const port = Number(env.PORT) || 8080;
-createServer((req, res) => void handle(req, res)).listen(port, () => console.log(`thirdlife platform on :${port}`));
+const server = createServer((req, res) => void handle(req, res));
+attachCourt(server);
+server.listen(port, () => console.log(`thirdlife platform on :${port}`));

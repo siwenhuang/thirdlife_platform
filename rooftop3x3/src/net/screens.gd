@@ -58,7 +58,7 @@ func wait_page():
 
 func share():
 	var loc=JavaScriptBridge.get_interface("location")
-	var url=str(loc.origin)+"/#"+room.room_code
+	var url=str(loc.origin)+"/games/basketball#"+room.room_code
 	DisplayServer.clipboard_set(url)
 	copied.text="邀請網址   "+url
 

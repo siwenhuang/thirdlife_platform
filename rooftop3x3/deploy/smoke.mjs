@@ -7,7 +7,8 @@ const until=async (fn,reason)=>{
   throw Error("timeout: "+reason);
 };
 async function connect(code,index,token){
-  const ws=new WebSocket(endpoint);
+  const ws=new WebSocket(process.argv[3] && (index % 2 === 1 || token) ? process.argv[3].replace(/^http/,"ws")+"/court" : endpoint);
+  ws.onerror=e=>console.error("WebSocket error",index,e.message);
   const c={ws,index,send:(...data)=>ws.send(JSON.stringify(data))};
   clients.push(c);
   ws.onopen=()=>c.send("enter",4,code,token||["Player"+index,20+index,index%5,index%4,index%3,0]);

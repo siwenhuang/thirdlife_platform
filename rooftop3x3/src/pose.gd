@@ -24,6 +24,8 @@ var was_hit=false
 var rebound=Vector2.ZERO
 var recoil_speed=Vector2.ZERO
 var push_off=[Vector3.ZERO,Vector3.ZERO]
+var previous_step=[0.0,0.0]
+var turn_lift=[-1.0,-1.0]
 var foot_yaw=[0.0,0.0]
 var was_grounded=[false,false]
 var did_brake=false
@@ -129,7 +131,6 @@ func legs(a,j,dt,grounded):
 		var stance=lerpf(0.30,0.255,lateral)
 		var stride=minf(0.265,stance*PI/3.8)*smoothstep(0.0,1.8,prev_velocity.length())
 		var u=fposmod(gait/TAU+0.5*j,1.0)
-		var swing=smoothstep(stance,1.0,u)
 		var height=(0.0955 if a.rig else 0.107)*a.body.scale.y
 		var center=Vector3(width*side,height,0.027*side)
 		var home=a.base.transform*center
@@ -141,24 +142,32 @@ func legs(a,j,dt,grounded):
 			foot_yaw[j]=yaw
 			push_off[j]=home
 		var moving=rate>0.1
-		if u<stance and moving:
+		# Pivot out of a planted stride by starting the recovery swing
+		# early. Do not drag a planted ankle to follow the turning hip.
+		if u<previous_step[j] or not moving or not initialized or not was_grounded[j]:
+			turn_lift[j]=-1.0
+		previous_step[j]=u
+		if moving and pinned[j] and u<stance and (absf(angle_difference(foot_yaw[j],yaw))>0.52 or home.distance_to(foot[j])>0.33):
+			turn_lift[j]=maxf(0.001,u-0.035)
+		if u<stance and moving and turn_lift[j]<0:
 			if not pinned[j]:
 				foot[j]=step_in
 				foot_yaw[j]=yaw
-			# Break a planted foot loose on abrupt turns or a teleport.
-			if home.distance_to(foot[j])>0.39:
-				foot[j]=home+(foot[j]-home).limit_length(0.31)
 			pinned[j]=true
 			push_off[j]=foot[j]
 		else:
 			if pinned[j]: push_off[j]=foot[j]
 			pinned[j]=false
+			var swing=smoothstep(turn_lift[j] if turn_lift[j]>=0 else stance,1.0,u)
 			var target=push_off[j].lerp(step_in,swing)
 			# Lateral slides keep the passing ankle outside the knee.
 			var offset=a.base.basis.inverse()*(target-home)
 			offset.x=side*maxf(side*offset.x,0.108-width)
 			target=home+a.base.basis*offset.limit_length(0.34)
 			target.y=height+sin(PI*swing)*rate*lerpf(0.16,0.095,lateral)
+			if turn_lift[j]>=0:
+				var pivot_lift=smoothstep(0.0,0.12,u-turn_lift[j])*(1.0-smoothstep(0.5,0.88,u))
+				target.y=maxf(target.y,height+0.115*pivot_lift)
 			if not moving:
 				push_off[j]=home
 				target=home

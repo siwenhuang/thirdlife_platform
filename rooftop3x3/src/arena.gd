@@ -434,7 +434,18 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 		if game.boxing_at(i)>=0:
 			dir=game.landing-p.pos
 		var angle = atan2(dir.x,dir.y) if not dir.is_zero_approx() else a.base.rotation.y
-		a.base.rotation.y = lerp_angle(a.base.rotation.y,angle,minf(1,dt*21))
+		var yaw=lerp_angle(a.base.rotation.y,angle,minf(1,dt*21))
+		# At the hoop the vector to the rim can flip by 180 degrees in
+		# one tick. Carry the dribble around the hip during the pivot.
+		if owns and (bouncing or gather) and game.rhythm.blend<=0 and not fresh:
+			var to_rim=game.RIM-p.pos
+			var near_rim=1.0-smoothstep(0.65,1.35,to_rim.length())
+			if near_rim>0:
+				yaw=rotate_toward(a.base.rotation.y,yaw,dt*25.0)
+				var forward=atan2(to_rim.x,to_rim.y) if not to_rim.is_zero_approx() else PI
+				var center=Vector3(loc.x,0,loc.y)
+				ball=center+(ball-center).rotated(Vector3.UP,angle_difference(forward,yaw)*near_rim)
+		a.base.rotation.y=yaw
 		a.base.position = Vector3(loc.x,0,loc.y)
 		a.pose.prepare(a,p,motion,dt,reset)
 		var swing = sin(a.step)*running

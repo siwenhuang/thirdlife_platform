@@ -120,6 +120,8 @@ func variants(m):
 			m.game.step(DT,Vector2.RIGHT)
 			m.arena.sync(m.game,DT)
 			check(rig.model.is_visible_in_tree() and rig.sk.get_bone_global_pose(rig.bones.HandR).is_finite(),"moving avatar")
+		pivot_test(m,false)
+		pivot_test(m,true)
 	var players=[]
 	for i in 6:
 		players.append({"nick":"測%d"%i,"number":21+i,"role":i%5,"hair":i%4,"skill":0,"rank":0})
@@ -130,3 +132,42 @@ func variants(m):
 		var rig=m.arena.avatars[i].rig
 		check(rig.sk.get_node("Uniform").mesh==meshes[i%5] and rig.numbers[0].text==str(21+i),"remote seat")
 		check(rig.sk.get_node("Uniform").material_override.get_shader_parameter("jersey")==Color("dc2544" if i>=3 else "1459da"),"team")
+
+# Drive through the centre of the rim. The direction to the rim reverses
+# within one tick, both during a live bounce and when gathering immediately.
+func pivot_test(m,gather):
+	m.retry()
+	var a=m.arena.avatars[0]
+	var rig=a.rig
+	var g=m.game
+	var peak=0.0
+	var last=Vector2.ZERO
+	var crossed=false
+	var stance=[false,false]
+	var soles=[Vector3.ZERO,Vector3.ZERO]
+	var planted=0
+	var skid=0.0
+	var lifted=false
+	for k in 80:
+		if not crossed and g.actors[0].pos.y<g.RIM.y:
+			crossed=true
+			if gather: m.command("shot",true)
+		g.step(DT,Vector2.UP)
+		m.arena.sync(g,DT)
+		var delta=m.arena.ball_holder.position-a.base.position
+		var offset=Vector2(delta.x,delta.z)
+		if k>0: peak=maxf(peak,last.distance_to(offset))
+		last=offset
+		for j in 2:
+			var bone=rig.bones["FootR" if j==0 else "FootL"]
+			var sole=rig.sk.global_transform*rig.sk.get_bone_global_pose(bone)*Vector3(0,-0.0955,0.078)
+			if a.pose.pinned[j] and stance[j]:
+				skid=maxf(skid,sole.distance_to(soles[j]))
+				planted+=1
+			if crossed and a.pose.turn_lift[j]>=0 and sole.y>0.04: lifted=true
+			soles[j]=sole
+			stance[j]=a.pose.pinned[j]
+	check(crossed and peak<0.28,"continuous pivot dribble and gather")
+	if not gather:
+		check(planted>=25 and skid<0.035,"pivot stance stability")
+		check(lifted,"pivot recovery lifts the shoe")

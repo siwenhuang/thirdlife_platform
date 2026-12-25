@@ -86,7 +86,9 @@ try{
   console.log("PASS: second account session loaded");
   await click(b,428,608);
   await click(b,430,166);
-  await click(b,575,400);
+  // The tree starts on ball handling. Select shooting before raising 3PT.
+  await click(b,160,239);
+  await click(b,533,407);
   await click(b,1080,647);
   await status(b,"雲端已同步");
   const changed=await profile();

@@ -10,6 +10,10 @@ const TITLES=["右手控球","左手控球","推進運球","右路突破","左�
 	"收球起手","跳投壓腕","假投","跨步上籃","空中拉桿","雙手灌籃","胸前傳球","迎球接應","無球跑動","站定掩護",
 	"防守預備","向右滑步","向左滑步","轉身回追","伸手抄球","起跳封阻","背身卡位","雙手搶板","飛撲救球","對抗卸力"]
 const Pose=preload("res://src/pose.gd")
+const STYLES=["Uniform","Shooter","Wing","Power","Center"]
+const HAIR=["182039","79402a","a6abbf","563779"]
+const WIDTH=[0.89,0.90,0.94,1.00,1.055]
+var role=0
 var model
 var sk
 var player
@@ -24,15 +28,23 @@ var progress=0.0
 var previous=[]
 var transition=1.0
 
-func _init(arena,parent,number,red=false,look="142440",kit=[]):
+func _init(arena,parent,number,red=false,look="142440",kit=[],position_id=0):
+	role=position_id
 	model=MODEL.instantiate()
-	parent.add_child(model)
 	sk=model.get_node("Skeleton3D")
+	# All five jerseys share one skin and one set of clips. Drop unused
+	# surfaces before they enter the scene, so each player costs one mesh.
+	var uniform=sk.get_node("Uniform")
+	uniform.mesh=sk.get_node(STYLES[role]).mesh
+	for j in range(1,STYLES.size()): sk.get_node(STYLES[j]).free()
+	parent.add_child(model)
 	player=model.get_node("AnimationPlayer")
 	player.active=false
 	var mat=ShaderMaterial.new()
 	mat.shader=SHADER
-	sk.get_node("Uniform").material_override=mat
+	uniform.material_override=mat
+	mat.set_shader_parameter("band",Color(["36e3c6","ffe9cb","4de3ff","ffbd58","e7eef5"][role]) if not red else Color("ffbb53"))
+	mat.set_shader_parameter("wrist",Color("ffbf58" if not red else "ffdfaa"))
 	for pair in [["jersey","dc2544" if red else "1459da"],["shorts","761738" if red else "102e79"],["accent","ffb947" if red else "51ffde"],["hair",look]]:
 		mat.set_shader_parameter(pair[0],Color(pair[1]))
 	if kit.size()==3:
@@ -52,7 +64,7 @@ func _init(arena,parent,number,red=false,look="142440",kit=[]):
 			if idx>=0: mapping.append([j,idx,clip.track_get_type(j)])
 		channels.append(mapping)
 	for side in [1,-1]:
-		var tag=arena.text3(model,Vector3.ZERO,str(number),0.17 if side==1 else 0.235,"ffffee")
+		var tag=arena.text3(model,Vector3.ZERO,str(number),0.184 if side==1 else 0.248,"ffffee")
 		tag.outline_size=10
 		tag.double_sided=false
 		numbers.append(tag)

@@ -77,7 +77,56 @@ func run():
 	m.pause_game()
 	m.drill_menu()
 	lab.exit_lab()
-	check(m.mode=="home" and m.arena.visible and m.arena.avatars[0].rig==null,"resume own player")
+	check(m.mode=="home" and m.arena.visible and m.arena.avatars[0].rig.role==1 and m.arena.avatars[0].rig.numbers[0].text=="29","resume own player")
 	check(m.career.portable()==old,"profile unchanged")
+	variants(m)
 	print("PG rig checks ",checks,", 30 distinct actions, failures ",failures)
 	quit(1 if failures else 0)
+
+func variants(m):
+	var before=m.career.portable()
+	m.edit_profile()
+	m.number_field.text="82"
+	m.number_field.text_changed.emit("82")
+	m.lobby.preview.turn(2)
+	var facing=m.lobby.preview.angle
+	var meshes=[]
+	for role in 5:
+		m.role_field.select(role)
+		m.role_field.item_selected.emit(role)
+		m.look_field.select(role%4)
+		m.look_field.item_selected.emit(role%4)
+		var view=m.lobby.preview
+		var rig=view.rig
+		view.update(DT)
+		var uniform=rig.sk.get_node("Uniform")
+		check(rig.sk.get_child_count()==1 and rig.role==role,"only selected mesh")
+		check(uniform.mesh not in meshes,"different silhouette")
+		meshes.append(uniform.mesh)
+		check(uniform.material_override.get_shader_parameter("hair")==Color(Guard.HAIR[role%4]),"hair")
+		check(rig.numbers[1].text=="82" and is_equal_approx(view.pivot.rotation.y,facing),"draft number and view angle")
+		check(rig.clips.size()==30 and view.ball.position.is_finite(),"preview animations")
+	m.cancel_locker()
+	check(m.career.portable()==before and m.lobby.preview.rig.role==1,"cancel keeps profile")
+	for role in 5:
+		m.career.role=role
+		m.rebuild()
+		m.home()
+		check(m.lobby.preview.rig.sk.get_node("Uniform").mesh==meshes[role],"home mesh")
+		m.free_play()
+		var rig=m.arena.avatars[0].rig
+		check(rig.sk.get_node("Uniform").mesh==meshes[role],"court mesh")
+		for i in 48:
+			m.game.step(DT,Vector2.RIGHT)
+			m.arena.sync(m.game,DT)
+			check(rig.model.is_visible_in_tree() and rig.sk.get_bone_global_pose(rig.bones.HandR).is_finite(),"moving avatar")
+	var players=[]
+	for i in 6:
+		players.append({"nick":"測%d"%i,"number":21+i,"role":i%5,"hair":i%4,"skill":0,"rank":0})
+	var match_game=m.Game.new(m.career)
+	match_game.configure(players,3)
+	m.rebuild(match_game)
+	for i in 6:
+		var rig=m.arena.avatars[i].rig
+		check(rig.sk.get_node("Uniform").mesh==meshes[i%5] and rig.numbers[0].text==str(21+i),"remote seat")
+		check(rig.sk.get_node("Uniform").material_override.get_shader_parameter("jersey")==Color("dc2544" if i>=3 else "1459da"),"team")

@@ -71,7 +71,7 @@ func open():
 	rate=1.0
 	select(index)
 
-func stage(p,x,y):
+func stage(p,x,y,profile=null):
 	# Separate world keeps the showroom camera and lighting out of live play.
 	var holder=SubViewportContainer.new()
 	m.place(p,holder,x,y,606,483)
@@ -92,7 +92,9 @@ func stage(p,x,y):
 	pivot=Node3D.new()
 	view.add_child(pivot)
 	pivot.rotation.y=angle
-	rig=Guard.new(m.arena,pivot,7)
+	rig=null
+	if profile: dress(profile)
+	else: rig=Guard.new(m.arena,pivot,7)
 	shadow=m.arena.oval(pivot,Vector3.ZERO,Vector3(1.19,0.016,0.89),"091829",true)
 	m.arena.ring(pivot,Vector3(0,0.005,0),0.82,0.011,"397598")
 	ball=m.arena.ball_holder.duplicate()
@@ -101,6 +103,13 @@ func stage(p,x,y):
 	var light=DirectionalLight3D.new()
 	light.rotation_degrees=Vector3(-42,-32,0)
 	view.add_child(light)
+
+	return holder
+
+func dress(profile):
+	if rig: rig.model.free()
+	rig=m.arena.make_rig(pivot,0,profile)
+	rig.model.scale=Vector3(Guard.WIDTH[rig.role]/0.94,1.0,1.0)
 
 func exit_lab():
 	m.arena.visible=true
@@ -169,7 +178,7 @@ func update(dt):
 
 func hand(side):
 	var bone=rig.bones["Hand"+side]
-	return rig.sk.get_bone_global_pose(bone)*Vector3(0,-0.062,0.005)
+	return rig.model.basis*(rig.sk.get_bone_global_pose(bone)*Vector3(0,-0.062,0.005))
 
 func show_frame():
 	var length=rig.clips[index].length

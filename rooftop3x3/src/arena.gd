@@ -166,7 +166,6 @@ func build(career,roster=[]):
 	batch.flatten(self)
 	for i in 6:
 		avatars.append(player(i,career))
-		batch.flatten(avatars[i].base)
 		if not custom.is_empty():
 			tags.append(text3(self,Vector3.ZERO,"",0.28,"ffffff",true))
 	indicator = ring(self,Vector3.ZERO,0.74,0.064,GOLD)
@@ -304,85 +303,42 @@ func build_hoop():
 			rod(net,Vector3(cos(a)*0.33,0,sin(a)*0.33),Vector3(cos(a+s*0.85)*0.205,-0.51,sin(a+s*0.85)*0.205),0.016,"fff9ed",true)
 	ring(net,Vector3(0,-0.51,0),0.213,0.016,CHALK)
 
+func make_rig(root,i,career,roster=[]):
+	var style=preload("res://src/kit.gd")
+	var build=roster[i].get("growth",[]) if not roster.is_empty() else (career.loadout() if i==0 else [])
+	var outfit=build[3] if build.size()==4 else style.EMPTY
+	var kit=["","",""]
+	for slot in 3:
+		if outfit[slot]: kit[slot]=style.COLORS[(outfit[slot]-1)>>1]
+	var role=roster[i].role if not roster.is_empty() else [career.role,1,4,0,1,4][i]
+	var number=roster[i].number if not roster.is_empty() else [career.number,11,35,4,23,15][i]
+	var hair=Guard.HAIR[roster[i].hair] if not roster.is_empty() else [Guard.HAIR[career.hair],"623223","171827","3d2732","885729","24182f"][i]
+	return Guard.new(self,root,number,i>=3,hair,kit,role)
+
 func player(i,career):
 	var root = group(self,Vector3.ZERO)
 	var torso = group(root,Vector3.ZERO)
-	var style=preload("res://src/kit.gd")
-	var build=custom[i].get("growth",[]) if not custom.is_empty() else (career.loadout() if i==0 else [])
-	var outfit=build[3] if build.size()==4 else style.EMPTY
-	var colors=["f9f7ed",CHALK,""]
-	for n in 3:
-		if outfit[n]: colors[n]=style.COLORS[(outfit[n]-1)>>1]
-	var jersey = "1374dc" if i<3 else "ef3b48"
-	var shorts = "133365" if i<3 else "791d38"
-	var trim = "61ffff" if i<3 else "ffbb57"
-	var skin = ["ffc596","f5ae82","ba6942","f5b383","ef9969","ba6742"][i]
-	var hair = ["182039","6f3621","a6abbf","563779"][custom[i].hair if not custom.is_empty() else career.hair] if (i==0 or not custom.is_empty()) else ["","623223","171827","3d2732","453567","251923"][i]
-	tube(torso,Vector3(0,1.0,0),0.31,0.365,0.64,jersey)
-	tube(torso,Vector3(0,0.725,0),0.34,0.34,0.072,trim)
-	tube(torso,Vector3(0,1.31,0),0.266,0.26,0.07,CHALK)
-	var arms = []
-	var legs = []
+	# Invisible pivots are the IK reference. Geometry lives only on the skin.
+	torso.visible=false
+	var arms=[]
+	var legs=[]
 	var knees=[]
 	var elbows=[]
 	var shoes=[]
 	for s in [-1,1]:
-		var leg = group(torso,Vector3(s*0.183,0.73,0))
-		legs.append(leg)
-		tube(leg,Vector3(0,-0.16,0),0.18,0.16,0.33,shorts)
-		tube(leg,Vector3(0,-0.32,0),0.181,0.181,0.044,trim)
+		var leg=group(torso,Vector3(s*0.183,0.73,0))
 		var knee=group(leg,Vector3(0,-0.325,0))
+		var arm=group(torso,Vector3(s*0.348,1.20,0))
+		legs.append(leg)
 		knees.append(knee)
-		tube(knee,Vector3(0,-0.11,0),0.096,0.121,0.28,skin)
-		tube(knee,Vector3(0,-0.23,0),0.106,0.115,0.14,CHALK)
-		var shoe=group(knee,Vector3(0,-0.305,0))
-		shoes.append(shoe)
-		oval(shoe,Vector3(0,0,0.05),Vector3(0.26,0.214,0.42),colors[0])
-		box(shoe,Vector3(0,-0.06,0.07),Vector3(0.253,0.065,0.37),shorts)
-		box(shoe,Vector3(0,0.06,0.155),Vector3(0.22,0.066,0.065),jersey)
-		var arm = group(torso,Vector3(s*0.348,1.20,0))
+		shoes.append(group(knee,Vector3(0,-0.305,0)))
 		arms.append(arm)
-		oval(arm,Vector3(0,-0.127,0),Vector3(0.226,0.45,0.226),skin)
-		var elbow=group(arm,Vector3(0,-0.28,0))
-		elbows.append(elbow)
-		tube(elbow,Vector3(0,-0.115,0),0.084,0.108,0.296,skin)
-		tube(elbow,Vector3(0,-0.18,0),0.101,0.104,0.098,colors[1])
-		oval(elbow,Vector3(0,-0.299,0),Vector3.ONE*0.222,skin)
-		var tag = text3(torso,Vector3(0,1.006,s*0.354),str(custom[i].number if not custom.is_empty() else [career.number,11,35,4,23,15][i]),0.29,"ffffff")
-		if s<0:
-			tag.rotation.y=PI
-	var head = group(torso,Vector3(0,1.715,0))
-	head.scale=Vector3(0.57,0.626,0.59)
-	head.position.y=1.586
-	if outfit[2]: tube(head,Vector3(0,0.108,-0.05),0.514,0.514,0.116,colors[2])
-	oval(head,Vector3.ZERO,Vector3(0.91,0.885,0.844),skin)
-	oval(head,Vector3(0,0.195,-0.052),Vector3(1.0,0.79,0.914),hair)
-	oval(head,Vector3(0,-0.014,-0.17),Vector3(0.92,0.696,0.655),hair)
-	for s in [-1,1]:
-		oval(head,Vector3(0.438*s,-0.013,0.02),Vector3(0.164,0.224,0.14),skin)
-		oval(head,Vector3(0.169*s,-0.015,0.397),Vector3(0.143,0.194,0.059),"fff9eb")
-		oval(head,Vector3(0.153*s,-0.009,0.426),Vector3(0.086,0.162,0.035),NAVY)
-		box(head,Vector3(0.17*s,0.098,0.414),Vector3(0.175,0.04,0.044),NAVY).rotation.z=s*0.19
-	box(head,Vector3(0,-0.203,0.373),Vector3(0.119,0.023,0.02),"9b4937")
-	for k in 7:
-		var a = k*TAU/7.0
-		var tuft=tube(head,Vector3(cos(a)*0.295,0.438,sin(a)*0.227),0.158,0.014,0.31 if i%3!=2 else 0.14,hair)
-		tuft.rotation.z=-cos(a)*0.58
-		tuft.rotation.x=sin(a)*0.58
-	var short_hair=(i==0 or i==4) if custom.is_empty() else custom[i].hair==0
-	if short_hair:
-		tube(head,Vector3(0,0.207,-0.025),0.505,0.505,0.118,CHALK if i==0 else "ffb337")
-	var role=custom[i].role if not custom.is_empty() else (career.role if i==0 else (4 if i%3==2 else (0 if i==3 else 1)))
-	var size = [0.94,0.985,1.0,1.05,1.09][role]
-	torso.scale=Vector3(0.89,1.06,0.92)*size
-	var rig=null
-	if role==0:
-		# Keep the procedural joints as IK targets. Only the skinned mesh renders.
-		torso.visible=false
-		var kit=colors.duplicate()
-		for slot in 3:
-			if not outfit[slot]: kit[slot]=""
-		rig=Guard.new(self,root,custom[i].number if not custom.is_empty() else career.number,i>=3,hair,kit)
+		elbows.append(group(arm,Vector3(0,-0.28,0)))
+	var head=group(torso,Vector3(0,1.586,0))
+	var rig=make_rig(root,i,career,custom)
+	var role=rig.role
+	var size=[0.94,0.985,1.0,1.05,1.09][role]
+	torso.scale=Vector3(Guard.WIDTH[role],1.06,0.92+0.022*role)*size
 	return {"rig":rig,"pose":preload("res://src/pose.gd").new(),"head":head,"shoes":shoes,"base":root,"body":torso,"arms":arms,"legs":legs,"knees":knees,"elbows":elbows,"step":0.0,"weight":0.0,"stance":0.0,"load":0.0}
 
 func sync(game,dt,display_positions=[],local_hand=1.0):

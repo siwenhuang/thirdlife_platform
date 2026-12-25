@@ -19,9 +19,14 @@ void fragment() {
 	else if (region==5) { tint=shoes; }
 	else if (region==6) { tint=wrist; }
 	else if (region==7) { tint=band; }
+	else if (region==8) { tint=mix(hair,vec3(0.58,0.72,0.96),0.23); }
 	vec3 n=normalize(NORMAL);
 	float l=dot(n,normalize(vec3(-0.54,0.81,0.51)));
-	float f=0.68+0.23*smoothstep(-0.16,-0.09,l)+0.12*smoothstep(0.52,0.64,l);
+	float f=0.64+0.25*smoothstep(-0.20,-0.07,l)+0.13*smoothstep(0.47,0.62,l);
+	float edge=smoothstep(0.72,0.94,1.0-abs(n.z));
+	float sheen=smoothstep(0.84,0.98,dot(n,normalize(vec3(-0.32,0.52,0.8))));
 	float rim=smoothstep(0.60,0.94,1.0-abs(n.z))*max(0.0,n.y+0.28);
-	ALBEDO=tint*f+vec3(0.12,0.21,0.23)*rim;
+	vec3 cloth=tint*f*(1.0-0.33*edge);
+	if (region==4 || region==8) { cloth+=sheen*vec3(0.055,0.082,0.118); }
+	ALBEDO=cloth+vec3(0.19,0.17,0.14)*rim;
 }

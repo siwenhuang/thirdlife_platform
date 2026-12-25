@@ -61,7 +61,7 @@ func draw():
 	else: m.button(p,"區域網路連線",60,458,378,61,m.net_ui.menu,"23405d",22)
 	# A live skinned player doubles as an extra hit target for instant play.
 	preview=preload("res://src/guard_lab.gd").new(m)
-	preview.stage(p,377,72)
+	preview.stage(p,377,72,c)
 	preview.angle=-0.45
 	preview.pivot.rotation.y=preview.angle
 	preview.show_frame()
@@ -79,3 +79,31 @@ func draw():
 	if m.net_ui.public_mode and c.cloud:
 		item(p,"cup","排位賽","自動配對真人對手",m.open_rank,840,581,382,86,"21304bec",m.GOLD)
 	else: item(p,"cup","單挑搶五","一對一，先拿 5 分獲勝",m.begin_drill.bind(8),840,581,382,86)
+
+# Reuse the animation clock and camera while the user edits an unsaved look.
+func show_kit():
+	var p=m.panel
+	var draft=m.Career.new()
+	draft.kit=m.career.kit.duplicate()
+	draft.number=m.career.number
+	draft.role=m.career.role
+	draft.hair=m.career.hair
+	var position_name=m.words(p,draft.POSITIONS[draft.role],55,94,284,49,25,"ffffff")
+	m.words(p,"造型預覽",55,141,284,37,17,m.CYAN)
+	preview=preload("res://src/guard_lab.gd").new(m)
+	var holder=preview.stage(p,-15,169,draft)
+	holder.scale=Vector2.ONE*0.70
+	preview.show_frame()
+	m.button(p,"左轉",73,558,116,55,preview.turn.bind(-1),"254665",19)
+	m.button(p,"右轉",205,558,116,55,preview.turn.bind(1),"254665",19)
+	var change=func(_index):
+		draft.role=m.role_field.selected
+		draft.hair=m.look_field.selected
+		position_name.text=draft.POSITIONS[draft.role]
+		preview.dress(draft)
+		preview.show_frame()
+	m.role_field.item_selected.connect(change)
+	m.look_field.item_selected.connect(change)
+	m.number_field.text_changed.connect(func(value):
+		draft.number=value.to_int() if value.is_valid_int() and value.to_int() in range(1,100) else m.career.number
+		for tag in preview.rig.numbers: tag.text=str(draft.number))

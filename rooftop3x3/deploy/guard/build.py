@@ -5,6 +5,7 @@ Run from the project with Blender 4.3's bpy or blender -b -P deploy/guard/build.
 import sys, math, json, struct
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
+from model import STYLES,build
 from model import bones, verts, weights, tags, colors, faces
 from moves import actions
 ROOT=Path(__file__).resolve().parents[2]
@@ -33,26 +34,33 @@ def blender(clips):
         if parent: b.parent=arm.edit_bones[parent]
     bpy.ops.object.mode_set(mode='OBJECT')
     arm.display_type='STICK'
-    mesh=bpy.data.meshes.new('Yao_kit')
-    mesh.from_pydata([xyz(v) for v in verts],[],faces)
-    mesh.update()
-    obj=bpy.data.objects.new('Guard',mesh)
-    scene.collection.objects.link(obj)
-    mod=obj.modifiers.new('Court16','ARMATURE')
-    mod.object=rig
-    obj.parent=rig
-    groups={n:obj.vertex_groups.new(name=n) for n in bones}
-    for i,row in enumerate(weights):
-        for name,w in row.items(): groups[name].add([i],w,'REPLACE')
-    rgb=mesh.color_attributes.new(name='Uniform',type='FLOAT_COLOR',domain='POINT')
-    for item,c in zip(rgb.data,colors): item.color=(*c,1)
-    mat=bpy.data.materials.new('Court colours')
-    mat.use_nodes=True
-    node=mat.node_tree.nodes.new('ShaderNodeVertexColor')
-    node.layer_name='Uniform'
-    mat.node_tree.links.new(node.outputs['Color'],mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
-    mesh.materials.append(mat)
-    for p in mesh.polygons: p.use_smooth=True
+    variants=[]
+    for role,style in enumerate(STYLES):
+        build(role)
+        mesh=bpy.data.meshes.new('Kit_'+style)
+        mesh.from_pydata([xyz(v) for v in verts],[],faces)
+        mesh.update()
+        obj=bpy.data.objects.new(style,mesh)
+        scene.collection.objects.link(obj)
+        mod=obj.modifiers.new('Court16','ARMATURE')
+        mod.object=rig
+        obj.parent=rig
+        groups={n:obj.vertex_groups.new(name=n) for n in bones}
+        for i,row in enumerate(weights):
+            for name,w in row.items(): groups[name].add([i],w,'REPLACE')
+        rgb=mesh.color_attributes.new(name='Uniform',type='FLOAT_COLOR',domain='POINT')
+        for item,c in zip(rgb.data,colors): item.color=(*c,1)
+        mat=bpy.data.materials.new('Court colours')
+        mat.use_nodes=True
+        node=mat.node_tree.nodes.new('ShaderNodeVertexColor')
+        node.layer_name='Uniform'
+        mat.node_tree.links.new(node.outputs['Color'],mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
+        mesh.materials.append(mat)
+        for p in mesh.polygons: p.use_smooth=True
+        obj.hide_render=role!=0
+        bpy.context.view_layer.update()
+        obj.hide_set(role!=0)
+        variants.append(obj)
     rig.animation_data_create()
     for label,keys in clips.items():
         act=bpy.data.actions.new(label)
@@ -90,12 +98,17 @@ def blender(clips):
     scene.frame_set(0)
     BLEND.parent.mkdir(exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(BLEND))
-    verts[:]=[yup(v.co) for v in mesh.vertices]
-    faces[:]=[tuple(p.vertices) for p in mesh.polygons]
-    weights[:]=[{obj.vertex_groups[g.group].name:g.weight for g in v.groups} for v in mesh.vertices]
-    colors[:]=[tuple(c.color[:3]) for c in mesh.color_attributes['Uniform'].data]
+    for role,obj in enumerate(variants):
+        build(role)
+        mesh=obj.data
+        assert len(mesh.vertices)==len(tags)
+        verts[:]=[yup(v.co) for v in mesh.vertices]
+        faces[:]=[tuple(p.vertices) for p in mesh.polygons]
+        weights[:]=[{obj.vertex_groups[g.group].name:g.weight for g in v.groups} for v in mesh.vertices]
+        colors[:]=[tuple(c.color[:3]) for c in mesh.color_attributes['Uniform'].data]
+        capture()
     for name,b in arm.bones.items(): bones[name]=(b.parent.name if b.parent else None,yup(b.head_local))
-    print("Blender",bpy.app.version_string,len(bpy.data.actions),"Actions",len(arm.bones),"bones",len(verts),"vertices",flush=True)
+    print("Blender",bpy.app.version_string,len(bpy.data.actions),"Actions",len(arm.bones),"bones",len(parts),"styles",sum(len(p[0]) for p in parts),"vertices",flush=True)
     return result
 
 def sub(a,b): return tuple(x-y for x,y in zip(a,b))
@@ -109,6 +122,10 @@ def normal_data():
     for v in normals:
         n=math.hypot(*v)
         yield tuple(k/n for k in v) if n>1e-10 else (0,1,0)
+
+parts=[]
+def capture():
+    parts.append((verts.copy(),colors.copy(),tags.copy(),weights.copy(),faces.copy(),list(normal_data())))
 
 def write_glb(clips):
     # Minimal glTF writer for one skin. Do not bake materials or resample
@@ -138,16 +155,20 @@ def write_glb(clips):
         x,y,z=pos
         inv.append((1,0,0,0,0,1,0,0,0,0,1,0,-x,-y,-z,1))
     skin=dict(name='Court16',inverseBindMatrices=field(inv),skeleton=0,joints=list(range(len(names))))
-    joints=[]; power=[]
-    for row in weights:
-        joints.append([names.index(n) for n in row]+[0]*(4-len(row)))
-        power.append(list(row.values())+[0]*(4-len(row)))
-    attrs=dict(POSITION=field(verts,bounds=True),NORMAL=field(normal_data()),COLOR_0=field(colors),
-               TEXCOORD_0=field((tag/8.,.5) for tag in tags),
-               JOINTS_0=field(joints,'H'),WEIGHTS_0=field(power))
-    indices=field(((v,) for tri in faces for v in tri),'H')
-    prim=dict(attributes=attrs,indices=indices,material=0)
-    nodes.append(dict(name='Uniform',mesh=0,skin=0))
+    meshes=[]
+    for role,style in enumerate(STYLES):
+        verts,colors,tags,weights,faces,normals=parts[role]
+        joints=[]; power=[]
+        for row in weights:
+            joints.append([names.index(n) for n in row]+[0]*(4-len(row)))
+            power.append(list(row.values())+[0]*(4-len(row)))
+        attrs=dict(POSITION=field(verts,bounds=True),NORMAL=field(normals),COLOR_0=field(colors),
+                   TEXCOORD_0=field((tag/8.,.5) for tag in tags),
+                   JOINTS_0=field(joints,'H'),WEIGHTS_0=field(power))
+        indices=field(((v,) for tri in faces for v in tri),'H')
+        prim=dict(attributes=attrs,indices=indices,material=0)
+        nodes.append(dict(name=style,mesh=role,skin=0))
+        meshes.append(dict(name=style,primitives=[prim]))
     for label,keys in clips.items():
         times=field(((n/60.,) for n,_,_ in keys),bounds=True)
         channels=[]; samplers=[]
@@ -158,8 +179,8 @@ def write_glb(clips):
         for i,name in enumerate(names):
             channel(i,'rotation',[q[name] for _,_,q in keys])
         animations.append(dict(name=label,channels=channels,samplers=samplers))
-    spec=dict(asset=dict(version='2.0',generator='Rooftop / guard'),scene=0,scenes=[dict(nodes=[0,len(names)])],
-              nodes=nodes,skins=[skin],animations=animations,meshes=[dict(primitives=[prim])],
+    spec=dict(asset=dict(version='2.0',generator='Rooftop / guard'),scene=0,scenes=[dict(nodes=[0]+list(range(len(names),len(nodes))))],
+              nodes=nodes,skins=[skin],animations=animations,meshes=meshes,
               materials=[dict(name='Court',doubleSided=True,pbrMetallicRoughness=dict(metallicFactor=0))],
               buffers=[dict(byteLength=len(data))],bufferViews=views,accessors=access)
     s=json.dumps(spec,separators=(',',':'),allow_nan=False).encode()
@@ -168,4 +189,10 @@ def write_glb(clips):
     print('GLB',OUT.stat().st_size,len(animations),'actions')
 if __name__=='__main__':
     source=actions()
-    write_glb(source if '--reference' in sys.argv else blender(source))
+    if '--reference' in sys.argv:
+        for role in range(len(STYLES)):
+            build(role)
+            capture()
+    else:
+        source=blender(source)
+    write_glb(source)

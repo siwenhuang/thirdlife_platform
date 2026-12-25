@@ -295,7 +295,7 @@ func create_hud():
 	free_ui.build()
 
 func clear_panel():
-	if mode=="home":
+	if mode in ["home","locker"]:
 		lobby.preview=null
 		arena.cam.cull_mask=1
 		arena.visible=true
@@ -501,36 +501,38 @@ func locker(for_network=false,profile=false):
 	profile_only=profile
 	online_edit=for_network
 	overlay("locker")
-	plate(panel,145,40,990,640,INK,20,"546b8a",2)
-	words(panel,"我的球員",190,65,390,59,35,GOLD,true)
-	words(panel,("生涯     /     %d 場   %d 勝" if online_edit else "海風隊     /     %d 場   %d 勝")%[career.games,career.wins],739,72,350,50,20,CYAN)
-	for pair in [["暱稱",190],["背號",442],["位置",576],["造型",855]]:
+	plate(panel,34,40,1212,640,INK,20,"546b8a",2)
+	plate(panel,52,58,290,604,"152e4d",16)
+	words(panel,"我的球員",372,65,390,59,35,GOLD,true)
+	words(panel,("生涯     /     %d 場   %d 勝" if online_edit else "海風隊     /     %d 場   %d 勝")%[career.games,career.wins],870,72,350,50,20,CYAN)
+	for pair in [["暱稱",372],["背號",601],["位置",731],["髮色",993]]:
 		words(panel,pair[0],pair[1],130,166,34,18,"c0d4ec",true)
-	name_field=field(career.nick,190,236,8)
-	number_field=field(str(career.number),442,118,2)
-	role_field=options(Career.POSITIONS,career.role,576,262)
-	look_field=options(Career.HAIR,career.hair,855,233)
-	role_help=words(panel,Career.TRAITS[career.role],190,230,880,39,18,CYAN,true)
+	name_field=field(career.nick,372,212,8)
+	number_field=field(str(career.number),601,113,2)
+	role_field=options(Career.POSITIONS,career.role,731,245)
+	look_field=options(Career.HAIR,career.hair,993,216)
+	role_help=words(panel,Career.TRAITS[career.role],372,230,830,39,18,CYAN,true)
 	role_field.item_selected.connect(func(idx): role_help.text=Career.TRAITS[idx])
-	words(panel,"拜師學招",190,277,250,47,26,"ffffff",true)
-	words(panel,"首招自選，完賽一場可再學一招，每場裝備一招",445,279,640,42,18,"c8d9ee")
+	lobby.show_kit()
+	words(panel,"拜師學招",372,277,250,47,26,"ffffff",true)
+	words(panel,"首招自選，完賽一場可再學一招，每場裝備一招",584,279,625,42,18,"c8d9ee")
 	menu_cards.clear()
 	for i in 3:
 		var status = "可拜師" if career.can_learn(i) else "再完成一場解鎖"
 		if i in career.learned:
 			status="已學會    Lv."+str(1+career.mastery[i])
 		var title=Career.MASTERS[i]+"   /   "+Career.SKILLS[i]+"\n"+status
-		var card=button(panel,title,190+i*304,334,290,108,choose.bind(i),"263c61",21)
+		var card=button(panel,title,372+i*284,334,269,108,choose.bind(i),"263c61",21)
 		card.disabled=not career.can_learn(i)
 		menu_cards.append(card)
-	guide=words(panel,"",190,448,896,47,20,CYAN,true)
-	words(panel,"使用招式並完賽後升 1 級，最高 5 級。"+("已啟用雲端同步。" if career.connected else "進度儲存在這台裝置。"),190,497,906,36,18,"c7d3e9",true)
-	error_label=words(panel,"",190,538,915,40,19,RED,true)
-	button(panel,"返回",190,589,172,59,cancel_locker)
+	guide=words(panel,"",372,448,837,47,20,CYAN,true)
+	words(panel,"使用招式並完賽後升 1 級，最高 5 級。"+("已啟用雲端同步。" if career.connected else "進度儲存在這台裝置。"),372,497,837,36,18,"c7d3e9",true)
+	error_label=words(panel,"",372,538,837,40,19,RED,true)
+	button(panel,"返回",372,589,159,59,cancel_locker)
 	var save_label="儲存球員" if profile_only else ("儲存並開房" if net_ui.pending_action=="host" else "儲存並加入" if net_ui.pending_action=="join" else "儲存並返回連線") if online_edit else "裝備上場"
-	button(panel,save_label,812,585,276,65,submit,GOLD,24)
+	button(panel,save_label,933,585,276,65,submit,GOLD,24)
 	if not online_edit or net_ui.pending_action=="":
-		button(panel,"儲存並培養",387,589,212,59,submit.bind(true),"235a73",20)
+		button(panel,"儲存並培養",552,589,212,59,submit.bind(true),"235a73",20)
 	choose(career.skill)
 
 func cancel_locker():
@@ -831,7 +833,7 @@ func _physics_process(dt):
 		update_hud()
 		if game.phase==Game.Phase.FINAL:
 			finish()
-	elif mode=="home" and lobby.preview:
+	elif mode in ["home","locker"] and lobby.preview:
 		lobby.preview.update(dt)
 
 func _exit_tree():

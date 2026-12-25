@@ -65,9 +65,10 @@ jobs:
             await wait(4500);
             for(const [x,y] of [[1025,198],[945,617],[428,608],[542,163],[1080,647]]){
               await p.mouse.click(x,y,{delay:180});
-              await wait(1800);
+              await wait(3000);
+              if(x===542 || x===1080)console.log("Gym preview "+x+" "+(await p.screenshot({type:"jpeg",quality:48})).toString("base64"));
             }
-            await wait(2500);
+            await wait(9000);
             await p.reload();
             await p.locator("#status").waitFor({state:"detached",timeout:90000});
             await wait(4500);

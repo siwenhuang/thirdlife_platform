@@ -9,7 +9,8 @@ const Academy=(()=>{
   const px=xp(g?.px,9),bx=xp(g?.bx,3);
   const paths=[0,1].map(i=>val(g?.paths?.[i],0,2));
   const stars=[...px,...bx].map((x,i)=>x===24?val(g?.stars?.[i],0,3):0);
-  return {focus:Number.isInteger(g?.focus)?val(g.focus,0,8):6,signature:val(g?.signature,6,8),
+  const kit=[0,1,2].map(i=>val(g?.kit?.[i],0,2));
+  return {kit,focus:Number.isInteger(g?.focus)?val(g.focus,0,8):6,signature:val(g?.signature,6,8),
     px,bx,paths,stars,bat:val(g?.bat,0,2),title:typeof g?.title==='string'&&validTitle(g.title)?g.title:''}
  }
  const detail=g=>{
@@ -33,7 +34,8 @@ const Academy=(()=>{
  }
  function badges(g){
    const name=validTitle(g.title)&&g.title||types[g.signature].name;
-   return '<span>★ '+name+' Lv.'+rank(g.px[g.signature])+['',' · 球速',' · 變化'][g.paths[0]]+'</span><span>◆ '+batNames[g.bat]+' Lv.'+rank(g.bx[g.bat])+['',' · 巧打',' · 重擊'][g.paths[1]]+'</span>'
+   return '<span>★ '+name+' Lv.'+rank(g.px[g.signature])+['',' · 球速',' · 變化'][g.paths[0]]+'</span><span>◆ '+batNames[g.bat]+' Lv.'+rank(g.bx[g.bat])+['',' · 巧打',' · 重擊'][g.paths[1]]+'</span>'+
+    (g.kit.some(Boolean)?'<span class="gearList">'+g.kit.map((v,i)=>v&&BallSkills.equipment[i].names[v-1]).filter(Boolean).join(' · ')+'</span>':'')
  }
  function readout(g){
   const elem=el('loadoutReadout');if(elem)elem.innerHTML=badges(g)
@@ -53,13 +55,26 @@ const Academy=(()=>{
    '<div class="nodes">'+['Lv.1 起步','Lv.3 強化','Lv.5 稀有','★ 突破'].map((name,k)=>'<span class="'+([lv>=1,lv>=3,lv===5,g.stars[j]===3][k]?'done':'')+'">'+name+'</span>').join('')+'</div>'+
    '<div class="tiny">'+note+'</div></div>'
  }
+ function outfit(){
+  const icons=[
+   'M6 36l6 6M9 39l13-13M19 25L34 5q4-4 8 0t0 8L23 29ZM6 29q-7-8 3-12t8 8q-2 5-11 4Z',
+   'M14 39Q7 34 4 21q0-6 5-3l5 6-4-13q0-7 6-3l5 12-2-14q3-6 6 0l3 14 1-13q4-5 6 1v14l3-9q6-3 5 4l-2 13-7 10ZM16 28q11-10 18 0M14 39v5h20v-4',
+   'M7 12L33 4l9 31-26 8ZM10 20l26-8M14 35l26-8M26 16l-6 11 9-3-4 7'
+  ];
+  return BallSkills.equipment.map((slot,i)=>'<div class="locker"><div class="itemIcon"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="'+icons[i]+'"/></svg>'+slot.slot+'</div>'+
+   slot.names.map((name,k)=>'<button data-do="kit" data-i="'+(2*i+k)+'" aria-pressed="'+(g.kit[i]===k+1)+'"><b>'+(g.kit[i]===k+1?'✓ ':'')+name+'</b><small>'+slot.effects[k]+'</small></button>').join('')+'</div>').join('')+
+   '<p class="helptext">每個部位選一件，再點一次卸下。六件裝備免費使用。儲存球員後可帶進練習與組隊賽，或先到技能樹試招。</p>'
+ }
  function render(){
-  el('discipline').innerHTML=['基本能力','投手牛棚','打者技能','技能樹'].map((t,i)=>'<button data-do="section" data-i="'+i+'" aria-pressed="'+(i===page)+'">'+t+'</button>').join('');
+  el('discipline').innerHTML=['基本能力','投手牛棚','打者技能','技能樹','裝備'].map((t,i)=>'<button data-do="section" data-i="'+i+'" aria-pressed="'+(i===page)+'">'+t+'</button>').join('');
   el('basePanel').hidden=page!==0;el('pitchPanel').hidden=page!==1;el('batPanel').hidden=page!==2;el('redistribute').hidden=page!==0;
   readout(g);
   el('treePanel').hidden=page!==3;
   el('testSkill').hidden=page!==3;
-  if(page===3){
+  el('kitPanel').hidden=page!==4;
+  if(page===4){
+   el('kitPanel').innerHTML=outfit();
+  }else if(page===3){
    el('treePanel').innerHTML=track(0)+track(1)+
     '<p class="helptext">投打各選一路，再點可取消。試招可打自己的必殺球，打者技能已預備。Lv.5 後再完賽 3 場可突破，基礎效果升一階。每場需主練或親投該球，打者需發動該招。</p>'
   }else if(page===1){
@@ -104,6 +119,10 @@ const Academy=(()=>{
   if(!g)return false;
   if(action==='drill'){drill();return true}
   if(action==='section')page=i;
+  else if(action==='kit'){
+   const row=Math.floor(i/2),option=i%2+1;
+   g.kit[row]=g.kit[row]===option?0:option
+  }
   else if(action==='path'){
    const row=Math.floor(i/2),option=i%2+1;
    g.paths[row]=g.paths[row]===option?0:option
@@ -117,7 +136,7 @@ const Academy=(()=>{
  function keyboard(e){
   if(run&&e.code==='Space'&&e.target?.tagName!=='INPUT'){e.preventDefault();if(!e.repeat)drill()}
  }
- const layout='<div id="treePanel" hidden></div><div id="pitchPanel" hidden><div id="pitchDeck"></div><div id="pitchData"></div>'+
+ const layout='<div id="kitPanel" hidden></div><div id="treePanel" hidden></div><div id="pitchPanel" hidden><div id="pitchDeck"></div><div id="pitchData"></div>'+
   '<div class="sigRow"><label><span id="sigLabel"></span><input id="signatureName" placeholder="自訂招式名（選填）" maxlength="8" autocomplete="off"></label><button id="setSpecial" data-do="equip"></button></div>'+
   '<div class="drillRow"><div class="rail"><i id="spot"></i><b id="pin"></b></div><button id="bullpen" data-do="drill">開始特訓</button></div><div id="tipPitch" role="status"></div>'+
   '<p class="helptext">特訓命中立即存入 1 點。儲存球員後，選中的球種每次完賽加 2 點，真人賽親自投出再加 1 點，觸身球除外。紫色三招共用一次，★ 必殺球額外強化一階。</p></div>'+

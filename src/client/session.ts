@@ -75,10 +75,15 @@ export async function signOut(): Promise<void> {
   location.reload();
 }
 
-async function token(): Promise<string> {
-  if (window.TL.dev) return "dev:" + (localStorage.getItem("tl-dev") ?? "");
+export async function token(expectedUid?:string): Promise<string> {
+  if (window.TL.dev) {
+    const uid="dev:"+(localStorage.getItem("tl-dev")??"");
+    if(expectedUid&&uid!==expectedUid)throw new Error("帳號已切換，請重新整理");
+    return uid;
+  }
   const u = fb?.auth.currentUser;
   if (!u) throw new Error("請先登入");
+  if(expectedUid&&u.uid!==expectedUid)throw new Error("帳號已切換，請重新整理");
   return u.getIdToken();
 }
 

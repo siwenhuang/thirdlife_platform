@@ -298,11 +298,26 @@ export function createHandler(d: Deps) {
       }
       return json(res,200,{email:w.email,owned:await s.playOwned(w.uid,now())});
     }
+    if (path === "/api/baseball/config" && m === "GET")return json(res,200,d.site.client);
+    if (path === "/api/baseball/board" && m === "GET"){
+      return json(res,200,{players:await s.ballCareer.leaderboard(url.searchParams.get("sort")??"rating")});
+    }
+    if (path === "/api/baseball/profile" && (m==="GET"||m==="POST")){
+      const a=await member(req);
+      if(m==="GET")return json(res,200,await s.ballCareer.load(a.uid,a.nickname));
+      const b=await readJson(req,8192,true);
+      try{return json(res,200,await s.ballCareer.save(a.uid,b,now()))}
+      catch(err){
+        if(err instanceof BallError)throw new HttpError(err.status,err.message);
+        throw err;
+      }
+    }
     if (path === "/api/baseball/room" && m === "POST") {
       if (!req.headers["content-type"]?.startsWith("application/json")) throw new HttpError(415, "需要 JSON");
       const b=await readJson(req, 2048, true);
       try {
-        const result=await s.baseball(req.headers["x-ball-player"],b,now);
+        const uid=req.headers.authorization?(await member(req)).uid:undefined;
+        const result=await s.baseball(req.headers["x-ball-player"],b,now,uid);
         return json(res,200,result);
       } catch (err) {
         if(err instanceof BallError)throw new HttpError(err.status,err.message);

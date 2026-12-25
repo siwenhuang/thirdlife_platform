@@ -258,3 +258,47 @@
  #tryBack{padding:0 8px}
  #hud:has(#tryBack:not([hidden])) #help{display:none}
 }
+#club #cloudBar,#club .rating{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:14px;flex-wrap:wrap}
+#club #cloudBar{padding:9px 15px;background:#071c3ceb;border-radius:14px;border:var(--rim);margin:0 0 12px;color:#c5e8ff}
+#club #cloudBar button{height:32px}
+#club a{color:#80ffdd;font-weight:800;text-underline-offset:4px}
+#club .restore{max-width:530px;margin:auto}
+#club .restore h2{margin-bottom:20px}
+#club .rankInvite{background:linear-gradient(125deg,#2d4183,#0d2747);border:1px solid #5b75bc;padding:15px;border-radius:16px;margin:0 0 20px}
+#club .rankInvite h3{color:var(--gold)}
+#club .rankInvite button{height:39px;background:#77f7d2;color:#071e3a}
+#club .rating{margin:12px 0;padding:13px 16px;background:#041932ad;border-radius:12px}
+#club .rating b{color:var(--gold);font-size:19px}
+#club .sorters{display:flex;gap:6px;margin:20px 0 15px}
+#club .sorters button{flex:1;padding:0 5px;height:40px}
+#club .sorters [aria-pressed=true]{background:#80ffdd;color:#052340}
+#rankRows{overflow:auto;max-height:51dvh;border-radius:13px;background:#051b38a8}
+#rankRows table{width:100%;border-collapse:collapse;text-align:center;font-variant-numeric:tabular-nums}
+#rankRows th,#rankRows td{padding:12px 9px;white-space:nowrap;border-bottom:1px solid #93baff2b}
+#rankRows th{position:sticky;top:0;background:#20487a;color:#dcecff;font-size:14px}
+#rankRows tr:nth-child(-n+3) td:first-child,#rankRows td:nth-child(3){font-size:18px;color:#ffdc55}
+#rankRows tr.self{background:#186164}
+#rankRows small{color:#89d9ff;margin-left:8px}
+#rankRows .emptyRank{text-align:center;padding:45px 15px;color:#bed6ef}
+#rankRows .emptyRank b{font-size:23px;color:var(--gold)}
+#club #discipline{grid-template-columns:repeat(5,minmax(0,1fr))}
+#club #discipline button{font-size:clamp(13px,1.45vw,16px)}
+#club .locker{display:grid;grid-template-columns:60px 1fr 1fr;gap:9px;align-items:stretch;margin-bottom:12px}
+#club .itemIcon{display:grid;justify-items:center;align-content:center;gap:4px;font-size:13px;color:var(--gold)}
+#club .itemIcon svg{height:38px;width:38px;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round}
+#club .locker button{display:grid;align-content:center;height:auto;min-height:86px;gap:5px;padding:10px 4px;background:linear-gradient(140deg,#1a4479,#0c294d);white-space:normal;line-height:1.4}
+#club .locker button small{color:#aacaea}
+#club .locker [aria-pressed=true]{color:#80ffdd;border-color:#80ffdd;background:#134552;box-shadow:inset 0 0 0 1px #80ffdd}
+#club .gearList{color:white}
+@media(max-width:600px){
+ #club .bar .tabs{width:100%;gap:1px}
+ #club .bar .tabs button{padding:0 4px;flex:auto;font-size:13px}
+ #club .locker{grid-template-columns:38px 1fr 1fr;gap:6px}
+ #club .locker button{font-size:13px}
+ #club .itemIcon svg{height:30px;width:30px}
+ #club #discipline button{font-size:clamp(11px,3.1vw,14px);padding:0}
+ #club #cloudBar{font-size:13px}
+ #rankRows td,#rankRows th{padding:10px 5px;font-size:12px}
+ #rankRows small{display:block;margin:0}
+ #rankRows tr:nth-child(-n+3) td:first-child,#rankRows td:nth-child(3){font-size:14px}
+}

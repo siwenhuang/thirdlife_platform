@@ -431,3 +431,34 @@ test("棒球大廳允許免登入，但憑證不能省略或取得別人的席�
   assert.equal((await call(path,{headers,body:{...poll,op:"leave"}})).data.left,true);
   assert.equal((await call(path,{headers,body:poll})).status,404);
 });
+
+test("棒球存檔沿用會員身分，拒絕冒用、過期版本、無效裝備與自行上傳積分",async()=>{
+  const t=await boot(),url="/api/baseball/profile";
+  try{
+    assert.equal((await t.call(url)).status,401);
+    assert.equal((await t.call(url,{as:"test"})).status,403);
+    for(const as of ["amy","bob"])await t.call("/api/me",{as,body:{nickname:as}});
+    const a=(await t.call(url,{as:"amy"})).data;
+    assert.equal(a.record.rating,1000);assert.equal(a.rev,0);
+    const profile={name:"小海",number:7,xp:100,games:1,hits:1,hr:0,awards:[],skills:[2,1,1],
+      gear:{focus:6,signature:6,title:"追月",bat:0,px:Array(9).fill(0),bx:[0,0,0],kit:[2,1,1]},rating:9999};
+    const body={owner:a.uid,rev:0,profile};
+    assert.equal((await t.call(url,{as:"bob",body})).status,403);
+    assert.equal((await t.call(url,{as:"amy",body})).data.rev,1);
+    assert.equal((await t.call(url,{as:"amy",body})).status,409);
+    const loaded=(await t.call(url,{as:"amy"})).data;
+    assert.deepEqual(loaded.profile.gear.kit,[2,1,1]);
+    assert.equal(loaded.profile.rating,undefined);assert.equal(loaded.record.rating,1000);
+    assert.equal((await t.call(url,{as:"bob"})).data.profile,null);
+    assert.equal((await t.call(url,{as:"amy",body:{...body,rev:1,profile:{...profile,gear:{...profile.gear,kit:[9,1,1]}}}})).status,400);
+    const writes=await Promise.all([1,2].map(i=>t.call(url,{as:"amy",body:{...body,rev:1,profile:{...profile,number:i}}})));
+    assert.deepEqual(writes.map(x=>x.status).sort(),[200,409]);
+    assert.deepEqual((await t.call("/api/baseball/board")).data.players,[]);
+    const headers={"x-ball-player":"a".repeat(48)};
+    const request={op:"create",ranked:true,uid:"dev:amy",card:{...profile,level:2}};
+    assert.equal((await t.call("/api/baseball/room",{body:request,headers})).status,401);
+    assert.equal((await t.call("/api/baseball/room",{as:"amy",body:request,headers})).data.ranked,true);
+    await t.store.setBan(a.uid,true,"test");
+    assert.equal((await t.call(url,{as:"amy"})).status,403);
+  }finally{t.close()}
+});

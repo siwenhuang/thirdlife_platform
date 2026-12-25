@@ -1,6 +1,18 @@
 // 共用投打規則。建置時同一份程式也會提供給球場與牛棚。
-export type Gear = {px:number[];bx:number[];focus:number;signature:number;title:string;bat:number;paths?:number[];stars?:number[]};
+export type Gear = {px:number[];bx:number[];focus:number;signature:number;title:string;bat:number;paths?:number[];stars?:number[];kit?:number[]};
 export type Usage = {gear?:Gear; thrown?:number[]; activated?:boolean};
+export const equipment=[
+  {slot:"球棒",names:["白樺巧打棒","黑楓重砲棒"],effects:["擊球 +1","力量 +1"]},
+  {slot:"手套",names:["疾風投手套","旋流投手套"],effects:["球速 +2 km/h","非直球變化量 +8%"]},
+  {slot:"護腕",names:["節拍護腕","追球護腕"],effects:["時機 +1","擊球 +1"]}
+];
+export function equipped(skills:number[],gear?:Gear){
+  const [bat,,band]=gear?.kit??[];
+  return [skills[0]+Number(bat===1)+Number(band===2),skills[1]+Number(bat===2),skills[2]+Number(band===1)];
+}
+export function division(rating:number){
+  return rating>=1400?"鑽石":rating>=1250?"白金":rating>=1100?"黃金":rating>=950?"白銀":"青銅";
+}
 export const thresholds=[0,3,8,15,24];
 export const batNames=["磁力甜區","瞬間專注","重砲覺醒"];
 export const pitches=[
@@ -16,8 +28,9 @@ export function pitchStats(kind:number,gear?:Gear){
   const gain=lv-1+(signature?1:0)+(gear?.stars?.[kind]===3?1:0);
   const path=signature?gear.paths?.[0]:0;
   const pressure=path===1&&lv===5?8:0,lateRead=path===2&&lv===5;
-  const speed=base.speed+gain*([0,6].includes(kind)?2:1)+(path===1?tier(lv):0);
-  return {lv,signature,speed,pressure,lateRead,ms:Math.round(base.ms*base.speed/speed),bend:kind===0?1:1+.075*gain+(path===2?.05*tier(lv):0),
+  const glove=gear?.kit?.[1];
+  const speed=base.speed+(glove===1?2:0)+gain*([0,6].includes(kind)?2:1)+(path===1?tier(lv):0);
+  return {lv,signature,speed,pressure,lateRead,ms:Math.round(base.ms*base.speed/speed),bend:kind===0?1:1+.075*gain+(glove===2?.08:0)+(path===2?.05*tier(lv):0),
     label:signature&&gear.title?gear.title:base.name};
 }
 export function batBoost(gear?:Gear){

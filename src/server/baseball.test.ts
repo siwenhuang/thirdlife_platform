@@ -1,4 +1,4 @@
-import {grade,rank,pitchStats,batBoost,grow,type Gear} from "./games/ball-skills.ts";
+import {equipped,grade,rank,pitchStats,batBoost,grow,type Gear} from "./games/ball-skills.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newDb } from "pg-mem";
@@ -282,4 +282,59 @@ test("真人房：伺服器以開賽配備決定突破與天賦，舊版球員�
  const {ball}=(await play(1,"throw",{turn:0,match,kind:7,x:0,y:0,pressure:0,speed:200})).match.duel;
  assert.equal(ball.speed,140);assert.equal(ball.pressure,8);
  assert.deepEqual((await play(2,"poll")).match.duel.ball,ball);
+});
+
+test("排位限定六個獨立帳號，統一能力，賽後按隊伍計分且重連不重複",async()=>{
+ const {Pool}=newDb().adapters.createPg();
+ const db=new Pool(),store=createStore(db as any);await store.init();
+ let now=1800000000000,code="";
+ for(let i=1;i<=6;i++)await store.createAccount("private"+i,"test"+i+"@invalid.test","球員"+i,now);
+ const gear={...loadout(),kit:[2,1,1]};
+ const call=async(id:number,op:string,more:any={},uid="private"+id):Promise<any>=>
+   store.baseball(id.toString(16).padStart(48,"0"),{op,code,card:rookie(gear),...more},()=>now,uid);
+ const host=await call(1,"create",{ranked:true});code=host.code;
+ assert.equal(host.versus,true);
+ assert.ok(!JSON.stringify(host).includes("private"));
+ await assert.rejects(call(2,"join",{},"private1"),/席位/);
+ await assert.rejects(call(1,"poll",{},"private2"),/原本/);
+ await call(1,"ready",{ready:true});
+ await assert.rejects(call(1,"start"),/六個/);
+ for(let i=2;i<=6;i++){await call(i,"join");await call(i,"ready",{ready:true})}
+ let room=await call(1,"start");
+ assert.deepEqual(room.players[0].skills,[3,3,3]);
+ assert.equal(room.players[0].gear.px[7],8);
+ const id=(seat:number)=>room.players.findIndex((p:any)=>p.seat===seat)+1;
+ for(let turn=0;turn<12;turn++){
+   const {pitcher,batter}=room.match.duel;
+   const info={turn,match:room.match.id,x:0,y:0};
+   const {ball}=(await call(id(pitcher),"throw",{...info,kind:0})).match.duel;
+   assert.equal(ball.speed,152);
+   now=ball.start+ball.ms;
+   const result=await call(id(batter),"bat",{...info,strong:false,t:ball.ms,x:batter<3?0:1});
+   now=result.match.duel.next+1;
+   room=await call(1,"poll");
+ }
+ assert.equal(room.finished,true);
+ assert.equal(room.players[0].delta,20);assert.equal(room.players[1].delta,-20);
+ for(let i=1;i<=6;i++)await call(i,"poll");
+ await call(1,"again",{match:room.match.id});
+ for(const sort of ["rating","hr","wins","hits"]){
+   const top=await store.ballCareer.leaderboard(sort);
+   assert.equal(top.length,6);assert.equal(top[0].rating,1020);
+   assert.equal(top[0].wins,1);assert.equal(top[0].hr,2);
+   assert.equal(top[5].rating,980);assert.equal(top[5].losses,1);
+   assert.ok(!JSON.stringify(top).includes("private"));
+ }
+ const me=await store.ballCareer.load("private1","球員1");
+ assert.equal(me.record.rating,1020);
+});
+
+test("球棒、手套和護腕影響對戰數值，卸下後恢復原能力",()=>{
+ const g={...loadout(),kit:[1,2,1]},skills=[1,2,3];
+ assert.deepEqual(equipped(skills,g),[2,2,4]);
+ assert.deepEqual(equipped(skills),[1,2,3]);
+ assert.deepEqual(equipped(skills,{...g,kit:[2,1,2]}),[2,3,3]);
+ assert.ok(pitchStats(7,g).bend>pitchStats(7,loadout()).bend);
+ assert.equal(pitchStats(0,g).bend,1);
+ assert.equal(pitchStats(7,{...g,kit:[0,1,0]}).speed,137);
 });

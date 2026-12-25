@@ -1,5 +1,5 @@
 // 同房共享投打時間軸。只在出招、投打、換人時寫入，任何執行個體都能重算格鬥狀態。
-import {grade, pitchStats, activate, type Gear, type Usage} from "./ball-skills.ts";
+import {equipped,grade, pitchStats, activate, type Gear, type Usage} from "./ball-skills.ts";
 import {randomInt} from "node:crypto";
 
 export class BallError extends Error {
@@ -170,7 +170,7 @@ export function control(m:Game,players:Member[],p:Member,b:any,now:number){
         typeof b.strong!=="boolean"||b.t<0||b.t>1300||now<q.start||
         now-q.start-b.t < -160||now-q.start-b.t>1150)throw new BallError("出棒逾時或落點有誤");
       const skill=useSkill(p,b.skill);
-      p.played=true;score(d,p,{...grade(p.skills,q,b,q.boost,skill),skill:skill?.bat,at:now});return true;
+      p.played=true;score(d,p,{...grade(equipped(p.skills,p.gear),q,b,q.boost,skill),skill:skill?.bat,at:now});return true;
     }
     case "strike":{
       const f=d.fight;

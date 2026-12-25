@@ -834,6 +834,8 @@ export function createHandler(d: Deps) {
       }
       if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "", "text/plain");
       // 試玩與動畫分開，兩個入口都不需要登入或讀取角色。
+      if (path === "/games/baseball-sw.js")
+        return send(res,200,await readFile(join(d.publicDir,"assets/baseball/push.js")),"text/javascript; charset=utf-8",{"cache-control":"no-cache","service-worker-allowed":"/games/baseball"});
       if (path === "/games/baseball" || path === "/games/baseball/preview") {
         const file = path === "/games/baseball" ? "index.html" : "preview.html";
         if (await serveStatic(res, "/assets/baseball/" + file)) return;

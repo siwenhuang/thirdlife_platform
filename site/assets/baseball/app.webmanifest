@@ -1,0 +1,11 @@
+{
+  "id":"/games/baseball",
+  "start_url":"/games/baseball",
+  "scope":"/games/baseball",
+  "name":"三人上場 · 第三人生棒球聯賽",
+  "short_name":"三人上場",
+  "display":"standalone",
+  "theme_color":"#07162d",
+  "background_color":"#07162d",
+  "icons":[{"src":"/assets/baseball/ball192.png","sizes":"192x192","type":"image/png"},{"src":"/assets/baseball/ball512.png","sizes":"512x512","type":"image/png"}]
+}

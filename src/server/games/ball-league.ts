@@ -1,3 +1,5 @@
+import {mailSchema,mail,shop,clubLevel,order,unread} from "./ball-mail.ts";
+import {pushSchema,pushSettings,deliver} from "./ball-push.ts";
 import {socialSchema,heartbeat,guildChat,warRanks} from "./ball-social.ts";
 import {squad,squadOps,squadSchema,lockLine} from "./ball-squad.ts";
 import type pg from "pg";
@@ -19,7 +21,7 @@ export const leagueSchema=[
   "create table if not exists tl_baseball_gate(id int primary key)",
   "insert into tl_baseball_gate(id) values(1) on conflict do nothing",
   "create table if not exists tl_baseball_line(uid text primary key, seatkey text unique not null, body text not null, entered bigint not null, seen bigint not null, room text)",
-  ...squadSchema,...socialSchema
+  ...squadSchema,...socialSchema,...mailSchema,...pushSchema
 ];
 async function transaction<T>(pool:Pool,run:(db:pg.PoolClient)=>Promise<T>){
   const db=await pool.connect();
@@ -59,7 +61,7 @@ async function progress(db:Db,uid:string,now:number){
   const current=rows.filter(r=>r.ended>=start),season=current.filter(r=>r.active);
   const daily=season.filter(r=>r.ended>=midnight),last=rows.filter(r=>r.ended<start);
   const sum=(list:any[],key:string)=>list.reduce((n,r)=>n+r[key],0);
-  const {medals,quality,claimed}=uid?await inventory(db,uid):{medals:0,quality:Array(6).fill(0),claimed:new Set()};
+  const {medals,quality,claimed}=uid?await inventory(db,uid):{medals:0,quality:Array(6).fill(0),claimed:new Set<string>()};
   const goal=(id:string,label:string,value:number,target:number,amount:number)=>({id,label,value,target,amount,claimed:claimed.has(id)});
   const missions=[
     goal(day+"/visit","每日報到",1,1,10),
@@ -86,7 +88,7 @@ async function progress(db:Db,uid:string,now:number){
     if(i>=0)warRewards.push(goal(previous+"/warFinal",previous+" · "+ranks[i].title+" 第 "+(i+1)+" 名",1,1,
       i===0?200:i<3?150:i<10?100:50));
   }
-  return {day,month,medals,quality,missions,rewards,warRewards,games:season.length,wins:sum(season,"won"),rating:1000+sum(current,"delta")};
+  return {shop:await shop(db,uid,claimed),day,month,medals,quality,missions,rewards,warRewards,games:season.length,wins:sum(season,"won"),rating:1000+sum(current,"delta")};
 }
 async function guild(db:Db,uid:string,now:number){
   const {rows:[team]}=await db.query("select g.code,g.title,g.captain from tl_baseball_guilds g join tl_baseball_members m on g.code=m.code where m.uid=$1",[uid]);
@@ -95,7 +97,7 @@ async function guild(db:Db,uid:string,now:number){
     from tl_baseball_members m join tl_accounts a on a.uid=m.uid
     left join tl_baseball_results r on r.uid=m.uid and r.active=true and r.ended>=m.joined and r.ended >= $2
     where m.code=$1 group by a.nickname,m.uid,m.joined order by m.joined,m.uid`,[team.code,period(now).start]);
-  return {code:team.code,title:team.title,members:rows.map(r=>({
+  return {...await clubLevel(db,team.code),code:team.code,title:team.title,members:rows.map(r=>({
     name:r.nickname,captain:r.uid===team.captain,me:r.uid===uid,wins:Number(r.wins||0),hits:Number(r.hits||0)
   }))};
 }
@@ -180,9 +182,21 @@ export function ballLeague(pool:Pool){
     return {...state,wars,guild:uid?await guild(pool,uid,now):null};
   }
   async function act(uid:string,b:any,now:number,secret?:unknown){
-    if(b?.op==="pulse")return heartbeat(pool,uid,now,b.playing===true);
+    if(b?.op==="pulse")return {...await heartbeat(pool,uid,now,b.playing===true),unread:await unread(pool,uid)};
+    if(b?.op==="pushTest")return pushSettings(pool,uid,b,now);
+    if(["pushInfo","pushOn","pushOff"].includes(b?.op))return transaction(pool,db=>pushSettings(db,uid,b,now));
+    if(b?.op==="dm"||b?.op==="dmSend"){
+      const result=await transaction(pool,db=>mail(db,uid,b,now));
+      if(result.delivery)await deliver(pool,result.delivery,"mail",now).catch(()=>0);
+      return result.data;
+    }
     if(b?.op==="chat"||b?.op==="say")return transaction(pool,db=>guildChat(db,uid,b,now));
-    if(squadOps.includes(b?.op))return transaction(pool,db=>squad(db,uid,secret,b,now));
+    if(squadOps.includes(b?.op)){
+      let recipient="";
+      const result=await transaction(pool,db=>squad(db,uid,secret,b,now,target=>{recipient=target}));
+      if(recipient)await deliver(pool,recipient,"invite",now).catch(()=>0);
+      return result;
+    }
     if(b?.op==="practice")return transaction(pool,db=>practice(db,uid,secret,b,now));
     if(["queue","check","cancel"].includes(b?.op))
       return transaction(pool,db=>match(db,uid,secret,b,now));
@@ -194,6 +208,10 @@ export function ballLeague(pool:Pool){
       }
       await db.query("select uid from tl_accounts where uid=$1 for update",[uid]);
       if(["found","join","leave"].includes(b?.op))return membership(db,uid,b,now);
+      if(["buy","wear","hideStyle"].includes(b?.op)){
+        const {medals,claimed}=await inventory(db,uid);
+        return order(db,uid,b,medals,claimed);
+      }
       const info=await progress(db,uid,now);
       let amount:number,id:string;
       if(b?.op==="claim"){

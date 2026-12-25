@@ -53,6 +53,11 @@ const Versus=(()=>{
  }
  function choose(cmd){
   if(!d)return;
+  if(d.field){
+   if(cmd==='run'||cmd==='hold')send('field',{extra:cmd==='run'});
+   if(cmd.startsWith('base'))send('field',{base:Number(cmd.slice(-1))});
+   return
+  }
   if(d.fight){
    const f=d.fight,me=f.fighters[mine],e=Date.now()+skew-f.start;
    if(cmd[0]==='t'){const n=Number(cmd.slice(1));if(f.fighters[n]?.hp)target=n;return}
@@ -74,6 +79,16 @@ const Versus=(()=>{
  function key(e){
   if(!d)return true;
   const n=Number(e.code.replace('Digit',''))-1;
+  if(d.field){
+   if(e.code==='Space')e.preventDefault();
+   if(!e.repeat&&!d.field.settled){
+    if(side(mine)===d.field.side){
+     if(e.code==='Space')choose('run');
+     if(e.code==='KeyS')choose('hold')
+    }else if(n>=0&&n<4)choose('base'+(n+1))
+   }
+   return true
+  }
   if(d.fight){
    const i=['KeyJ','KeyK','KeyL','KeyI'].indexOf(e.code);
    if(!e.repeat){
@@ -90,16 +105,42 @@ const Versus=(()=>{
   if(e.code==='KeyH'&&!e.repeat)choose('hbp');
   return !e.key.startsWith('Arrow')
  }
+ const baseNames=['','一壘','二壘','三壘','本壘'];
+ function scorebug(g){
+  return '<div class="bug"><span class="away">藍 <b>'+g.runs[0]+'</b></span>'+
+   '<span class="hosts">紅 <b>'+g.runs[1]+'</b></span><strong>'+(1+Math.floor(g.half/2))+(g.half%2?' ▼':' ▲')+'</strong>'+
+   '<div class="count">B <b>'+g.balls+'</b> S <b>'+g.strikes+'</b> O <b>'+g.outs+'</b></div>'+
+   '<div class="bags">'+g.bases.map(on=>'<i class="'+(on?'on':'')+'"></i>').join('')+'</div></div>'+
+   '<div class="vPair">'+label(d.pitcher)+' <em>投　｜　打</em> '+label(d.batter)+'</div>'
+ }
  function fieldHUD(error){
   const totals=[0,0];
   players.forEach(u=>totals[side(u.seat)]+=u.scores.reduce((n,v)=>n+(v||0),0));
   const role=pitching()?'投手':batting()?'打者':'應援';
-  const top='<div class="vScore'+(clubs?' clubScore':'')+'"><span class="sky">'+text(clubs?.[0]?.slice(0,4)||'藍')+' '+totals[0]+'</span><b>'+(turn+1)+' / 12</b><span class="ruby">'+totals[1]+' '+text(clubs?.[1]?.slice(0,4)||'紅')+'</span></div>'+
+  const g=d.diamond;
+  const top=g?scorebug(g):'<div class="vScore'+(clubs?' clubScore':'')+'"><span class="sky">'+text(clubs?.[0]?.slice(0,4)||'藍')+' '+totals[0]+'</span><b>'+(turn+1)+' / 12</b><span class="ruby">'+totals[1]+' '+text(clubs?.[1]?.slice(0,4)||'紅')+'</span></div>'+
    '<div class="vPair">'+label(d.pitcher)+' <em>投　對　打</em> '+label(d.batter)+'</div>';
   let tip='',tools='';
   const seconds=Math.max(0,Math.ceil((d.due-time)/1000));
   const b=d.ball,used=d.special.includes(mine);
-  if(d.play){
+  if(d.field&&!d.field.settled){
+   const f=d.field,atk=side(mine)===f.side,sec=Math.max(0,Math.ceil((f.deadline-time)/1000));
+   tip='<strong>'+d.play.name+'</strong>';
+   if(f.kind==='ground'||f.kind==='hit'){
+    if(atk){
+     if(f.kind==='ground')tip+='　全力衝刺！';
+     else if(f.extra===undefined){
+      tip+='　多跑一壘？ '+sec+' 秒';
+      tools=button('hold','守住壘包 S')+button('run','衝'+baseNames[f.target]+' ␣',false,false,'go')
+     }else tip+=f.extra?'　搶攻'+baseNames[f.target]:'　守住壘包'
+    }else if(!f.base){
+     tip+='　傳球封殺 · '+sec+' 秒';
+     tools=baseNames.slice(1).map((name,i)=>button('base'+(i+1),(i+1)+' '+name,false,false,i+1===f.target?'go':'')).join('')
+    }else tip+='　傳向'+baseNames[f.base]
+   }
+  }else if(g&&d.play){
+   tip='<strong>'+d.play.name+'</strong>　'+(g.over?'比賽結束':g.outs===3?'攻守交換':d.play.level===1?'繼續打擊':'')
+  }else if(d.play){
    tip=(d.play.skill!==undefined?'<b>'+BallSkills.batNames[d.play.skill]+'</b>　':'')+'<strong>'+d.play.name+(d.play.points?' ＋'+d.play.points:'')+'</strong>　'+(turn===11?'即將結算':'準備換人');
   }else if(!b&&pitching()){
    const gear=players[mine].gear,k=BallSkills.pitchStats(kind,gear);
@@ -114,7 +155,7 @@ const Versus=(()=>{
    const diff=b?time-b.start:-1;
    const go=b&&diff>=0&&diff<(b.ms??types[b.kind].ms)+180&&!shot&&!b.hbp;
    const title=!b?'等待投球 · '+seconds+' 秒':diff<0?'投手準備中':b.hbp?'內角球！':(b.signature?'★ ':'')+text(b.label||types[b.kind].name)+' Lv.'+(b.lv||1)+' · '+(b.speed||types[b.kind].speed)+' km/h';
-   tip='<b>'+team(mine)+'隊'+role+'</b>　'+title;
+   tip=batting()&&g&&!go&&!shot&&(!b||diff<0)?'<b>你打擊</b>　移動準星，球到按揮棒或空白鍵':'<b>'+team(mine)+'隊'+role+'</b>　'+title;
    if(batting()){
     const g=players[mine].gear;
     const skill=g?button('boost',(Club.used()?'已用 · ':Club.armed()?'已預備 · ':'F · ')+BallSkills.batNames[g.bat],!!Club.armed(),Club.used()||!canArm(),'batPower'):'';
@@ -128,10 +169,10 @@ const Versus=(()=>{
   if(!f.fighters[target]?.hp)target=f.fighters.find(q=>side(q.seat)!==side(mine)&&q.hp)?.seat??other(mine);
   const top='<div class="vScore'+(clubs?' clubScore':'')+'"><span class="sky">'+text(clubs?.[0]?.slice(0,4)||'藍')+' '+f.hp[0]+'</span><b>'+Math.max(0,Math.ceil((f.end-Math.max(0,e))/1000))+' 秒</b><span class="ruby">'+f.hp[1]+' '+text(clubs?.[1]?.slice(0,4)||'紅')+'</span></div>';
   let tip='',tools='';
-  if(f.done)tip='<strong>'+(f.winner===-1?'平手':(f.winner?'紅隊':'藍隊')+'拿下亂鬥')+'</strong>　'+(turn===11?'即將結算':'回到球場');
+  if(f.done)tip='<strong>'+(f.winner===-1?'平手':(f.winner?'紅隊':'藍隊')+'拿下亂鬥')+'</strong>　'+((d.diamond?d.diamond.over:turn===11)?'即將結算':'回到球場');
   else{
    const wait=e<me.next||e>=f.end||!me.hp;
-   tip=e<0?'<strong>觸身球！全員上場</strong>　打者 ＋100':!me.hp?'你已倒地，替隊友加油！':'<b>'+team(mine)+'隊 · 你 '+me.hp+' HP</b>　'+(e-me.guard<450?'成功化解！':wait?'回氣中':'選對手，出招！');
+   tip=e<0?'<strong>觸身球！全員上場</strong>　'+(d.diamond?'保送一壘':'打者 ＋100'):!me.hp?'你已倒地，替隊友加油！':'<b>'+team(mine)+'隊 · 你 '+me.hp+' HP</b>　'+(e-me.guard<450?'成功化解！':wait?'回氣中':'選對手，出招！');
    const targets=[0,1,2].map(i=>{const n=other(mine)+i;return button('t'+n,(i+1)+' '+text(players[n].name.slice(0,5))+' '+f.fighters[n].hp,n===target,!f.fighters[n].hp)}).join('');
    tools='<div class="vTargets">'+targets+'</div><div class="vMoves">'+moves.map((name,i)=>button('m'+i,name+' <kbd>'+'JKLI'[i]+'</kbd>',false,wait,'move'+i)).join('')+'</div>'
   }
@@ -182,9 +223,11 @@ const Versus=(()=>{
    aim={x:0,y:0};p=null;result=null;fx=swung=0;kind=0;strong=false
   }
   const battle=!!d.fight&&time>d.fight.start-1760;
+  el('exitSolo').hidden=!group.solo;
   const cls=battle?'melee':pitching()&&!d.ball?'throwing':'batting';
   if(root.className!==cls)root.className=cls;
   if(battle){p=null;melee();fightHUD(error);return true}
+  if(d.field&&time>=d.field.start+220){p=null;fieldHUD(error);DiamondView.draw(d,time);return true}
   if(d.ball&&!d.play&&!p)p={...d.ball,person:players[d.pitcher],start:d.ball.start-skew,id};
   if(d.play&&!seen){
    seen=true;p=null;fx=d.play.at-skew;
@@ -193,5 +236,6 @@ const Versus=(()=>{
   }
   fieldHUD(error);return false
  }
- return {open,close,frame,key,action,canArm,batting,marked,aiming,redBat};
+ el('exitSolo').onclick=()=>Club.quit();
+ return {innings:()=>!!d?.diamond,open,close,frame,key,action,canArm,batting,marked,aiming,redBat};
 })();

@@ -21,11 +21,13 @@
     "jose": "^6.2.19",
     "pg": "^8.23.1",
     "sharp": "^0.35.6",
+    "web-push": "3.6.7",
     "ws": "8.23.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "@types/web-push": "3.6.4",
     "esbuild": "^0.28.2",
     "pg-mem": "^3.0.14",
     "tsx": "^4.23.15",

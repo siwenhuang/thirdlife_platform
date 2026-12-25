@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-Hant"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>三人上場｜棒球投打試玩版・第三人生</title>
+<link rel="manifest" href="/assets/baseball/app.webmanifest"><link rel="apple-touch-icon" href="/assets/baseball/ball192.png"><meta name="theme-color" content="#08182f"><title>三人上場｜三局棒球聯賽・第三人生</title>
 <style>
 *{box-sizing:border-box;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 :root{--ink:#0b2140;--gold:#ffda38;--glass:rgba(7,28,54,.92);--rim:1px solid #ffffff48}
@@ -88,10 +88,10 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 #legend span{padding:5px 11px;background:#081b34c9;border-radius:9px}
 @media(max-height:550px),(max-width:600px){#brush{top:max(69px,calc(env(safe-area-inset-top) + 54px));font-size:14px}#label:not([hidden])~#brush{display:none}#fightHead{margin-top:3dvh}#callout{top:25%}.moveset button{font-size:15px}#legend{top:calc(3dvh + 60px)}}
 @media(max-height:450px){#legend{display:none}#callout{top:20%}.moveset button{height:38px}#moves{bottom:3dvh}}
-</style><link rel="stylesheet" href="/assets/baseball/club.css?v=9"></head><body><main>
+</style><link rel="stylesheet" href="/assets/baseball/club.css?v=11"></head><body><main>
 <canvas id="field" aria-label="投打球場"></canvas><div id="vignette"></div>
 <div id="hud"><header><a class="logo" href="/games" aria-label="回小遊戲清單" style="color:inherit;text-decoration:none"><svg viewBox="0 0 66 55"><path fill="#ffdc33" stroke="none" d="M2 18L44 6 34 18 0 26 26 26 22 32 4 38 41 38 37 9Z"/><circle cx="40" cy="26" r="22" fill="white" stroke="#103866" stroke-width="3"/><path stroke="#ee4d3e" d="M30 7Q44 24 28 44M51 8Q36 25 52 44M31 15l7 -2M33 22l7 -1M33 29l7 1M31 35l7 3M43 13l7 3M41 22l7 1M41 30l7 -1M43 37l7 -3"/></svg><div>三人上場<small>DIAMOND DUEL</small></div></a>
-<nav><button id="tryBack" hidden>返回技能樹</button><button id="clubEntry">組隊大廳</button><button id="friend"></button><button id="help" class="square" aria-label="玩法說明">?</button><button id="expand" class="square" aria-label="全螢幕"></button></nav></header>
+<nav><button id="tryBack" hidden>返回技能樹</button><button id="clubEntry">回首頁</button><button id="friend"></button><button id="help" class="square" aria-label="玩法說明">?</button><button id="expand" class="square" aria-label="全螢幕"></button></nav></header>
 <div id="score"><div id="mode"><span id="modeName"></span><span id="num"></span></div><div id="stats"></div></div>
 <button id="spark" hidden></button><button id="playerEntry">球員養成</button><div id="teamClock" hidden></div><div id="label" hidden></div><div id="feedback" role="status"></div><div id="toast" hidden role="status"></div>
 <footer><div class="pill" id="tools"></div><button class="gold" id="action"></button><div id="hint"></div></footer><button id="brush" hidden>試玩觸身球</button>
@@ -102,8 +102,8 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 </div>
 
 <div id="modal" hidden><section role="dialog" aria-modal="true" aria-labelledby="title"><div id="box"></div><button class="square" id="close" aria-label="關閉">✕</button></section></div>
-<aside id="inviteBox" aria-live="polite" hidden></aside><div id="club" hidden></div><div id="notice" role="status" hidden></div><div id="versus" hidden><div id="vHead"></div><div id="vPrompt" role="status"></div><div id="vControls"></div></div>
-<script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/versus.js?v=8"></script><script src="/assets/baseball/club.js?v=9"></script>
+<aside id="inviteBox" aria-live="polite" hidden></aside><div id="club" hidden></div><div id="notice" role="status" hidden></div><div id="versus" hidden><button id="exitSolo" hidden>離場</button><div id="vHead"></div><div id="vPrompt" role="status"></div><div id="vControls"></div></div>
+<script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/diamond.js?v=1"></script><script src="/assets/baseball/versus.js?v=11"></script><script src="/assets/baseball/club.js?v=11"></script>
 <script>
 const makeFight=function makeFight(id,bat,impact,ai=false){
  const f={id,bat,start:impact+2650,actions:[],ai};
@@ -571,6 +571,9 @@ function zone(){
   oval(bx,by-139*bs,36*bs,36*bs,'#ff5a4444','white',3);oval(bx,by-139*bs,25*bs,25*bs,'#ff4f3788','#ffcf41',3);return
  }
  const a=z*.91;c.save();c.translate(x0,y0);
+ if(Club.live()&&Versus.innings()){
+  c.save();c.strokeStyle='#fff8c1';c.lineWidth=2;c.setLineDash([5,3]);c.strokeRect(-a*.78,-z*.78,1.56*a,1.56*z);c.restore()
+ }
  c.fillStyle='#0b295721';c.fillRect(-a,-z,2*a,z*2);
  c.lineWidth=2.5;c.strokeStyle='#ffffffee';c.shadowColor='#10294488';c.shadowBlur=4;c.strokeRect(-a,-z,2*a,2*z);
  for(let i of [-1,1]){
@@ -638,6 +641,7 @@ function draw(){
  if(parkY>0){c.drawImage(bg,0,0,bg.width,1,(w-parkW)/2,0,parkW,parkY+1);c.drawImage(bg,0,bg.height-1,bg.width,1,(w-parkW)/2,parkY+parkH-1,parkW,h-parkY-parkH+2)}
  c.drawImage(bg,(w-parkW)/2,parkY,parkW,parkH)
  }
+ if(Club.live())DiamondView.defense(t,Versus.redBat());
  pitcher(t,age);const swingAge=Date.now()-swung; batter(t,swung?Math.min(clamp(swingAge/405),clamp((730-swingAge)/325)):0);
  zone();
  if(p&&age>=0){

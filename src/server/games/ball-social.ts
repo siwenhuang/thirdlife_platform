@@ -1,3 +1,4 @@
+import {badge} from "./ball-mail.ts";
 import type pg from "pg";
 import {BallError} from "./baseball.ts";
 type DB=Pick<pg.Pool,"query">;
@@ -56,10 +57,10 @@ export async function guildChat(db:DB,uid:string,b:any,now:number){
     if(last&&last.nonce!==b.nonce&&now-Number(last.stamp)<2000)throw new BallError("發言間隔為 2 秒，請稍候",429);
     await db.query("insert into tl_ball_chat(guild,author,stamp,body,nonce) values($1,$2,$3,$4,$5) on conflict(author,nonce) do nothing",[m.code,uid,now,body,b.nonce]);
   }
-  const {rows}=await db.query(`select c.id,c.stamp,c.body,c.author,a.nickname from tl_ball_chat c
+  const {rows}=await db.query(`select c.id,c.stamp,c.body,c.author,a.nickname,s.item from tl_ball_chat c
     join tl_accounts a on a.uid=c.author join tl_baseball_members m on m.code=c.guild and m.uid=$1
-    where c.guild=$2 and c.stamp>=m.joined and a.banned=false order by c.id desc limit 50`,[uid,m.code]);
-  return {messages:rows.reverse().map(r=>({id:String(r.id),time:Number(r.stamp),text:r.body,name:r.nickname,me:r.author===uid}))};
+    left join tl_ball_style s on s.uid=c.author where c.guild=$2 and c.stamp>=m.joined and a.banned=false order by c.id desc limit 50`,[uid,m.code]);
+  return {messages:rows.reverse().map(r=>({id:String(r.id),time:Number(r.stamp),text:r.body,name:r.nickname,badge:badge(r.item),me:r.author===uid}))};
 }
 
 // 結算依出賽時的隊伍，轉隊或解散不會改變歷史名次。並列時依勝場與隊名排序。

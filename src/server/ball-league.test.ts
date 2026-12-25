@@ -295,3 +295,65 @@ test("聊天只回最近 50 則，按發送順序顯示，解散後新同名球�
   const next=await act(2,"found",{name},now+300);
   assert.deepEqual((await act(2,"chat",{guild:next.guild.code},now+301)).messages,[]);
 });
+
+import {deliver} from "./games/ball-push.ts";
+import webpush from "web-push";
+import {randomBytes} from "node:crypto";
+test("雙向好友才能私訊，未讀、重送和解除好友後的對話隔離",async()=>{
+  const {act}=await setup();
+  const name="球員2",other={name:"球員1"};
+  await act(1,"request",{name});
+  await assert.rejects(act(1,"dm",{name}),/好友/);
+  await act(2,"accept",other);
+  const {channel}=await act(1,"dm",{name});
+  const msg={name,channel,nonce:"f".repeat(24),text:"今晚一起打球？"};
+  await act(1,"dmSend",msg);await act(1,"dmSend",msg);
+  await assert.rejects(act(1,"dmSend",{...msg,nonce:"a".repeat(24)}),/太快/);
+  await assert.rejects(act(3,"dm",{name,channel}),/好友/);
+  assert.equal((await act(2,"pulse")).unread[0].count,1);
+  const {messages}=await act(2,"dm",other);
+  assert.equal(messages.length,1);assert.equal(messages[0].text,msg.text);
+  assert.deepEqual((await act(2,"pulse")).unread,[]);
+  await act(1,"remove",{name});
+  await act(1,"request",{name});await act(2,"accept",other);
+  await assert.rejects(act(1,"dmSend",msg),/變更/);
+  assert.deepEqual((await act(2,"dm",other)).messages,[]);
+});
+test("公會勝場升級與個人獎章商店，不能重複扣款",async()=>{
+  const {act,load,pool}=await setup();
+  const item="sun";
+  await assert.rejects(act(1,"buy",{item}),/公會/);
+  const {guild}=await act(1,"found",{name:"風城隊"});
+  await assert.rejects(act(1,"buy",{item:"bolt"}),/等級/);
+  await assert.rejects(act(1,"buy",{item}),/獎章/);
+  await act(1,"claim",{id:(await load(1)).missions[0].id});
+  await act(1,"buy",{item});
+  await assert.rejects(act(1,"buy",{item}),/擁有/);
+  assert.equal((await load(1)).medals,0);
+  assert.equal((await load(1)).shop[0].equipped,true);
+  await act(1,"hideStyle",{item});assert.equal((await load(1)).shop[0].equipped,false);
+  await act(1,"wear",{item});
+  for(const game of ["a","b"])await pool.query("insert into tl_ball_wars(game,guild,ended,points) values($1,$2,$3,3)",[game,guild.code,now]);
+  assert.equal((await load(1)).guild!.level,2);
+});
+test("手機訂閱只收公開金鑰，模擬推播加密、限頻、失效清除與退訂",async()=>{
+  const {act,pool}=await setup();
+  const endpoint="https://fcm.googleapis.com/fcm/send/example";
+  const sub={endpoint,p256dh:webpush.generateVAPIDKeys().publicKey,auth:randomBytes(16).toString("base64url")};
+  await assert.rejects(act(1,"pushOn",{...sub,endpoint:"https://example.org/fcm/send"}),/支援/);
+  await act(1,"pushOn",sub);
+  const info=await act(1,"pushInfo",{endpoint});
+  assert.deepEqual(Object.keys(info).sort(),["enabled","key"]);assert.ok(info.enabled);
+  assert.equal((await act(2,"pushInfo",{endpoint})).enabled,false);
+  const send:typeof webpush.sendNotification=async(device,payload,options)=>{
+    assert.equal(payload,JSON.stringify({kind:"mail"}));
+    assert.ok(webpush.generateRequestDetails(device,payload,options).body);
+    return {statusCode:201,headers:{},body:""};
+  };
+  assert.equal(await deliver(pool as any,"id1","mail",now,endpoint,send),1);
+  assert.equal(await deliver(pool as any,"id1","mail",now+2000,endpoint,send),0);
+  await deliver(pool as any,"id1","mail",now+20000,endpoint,async()=>{throw {statusCode:410}});
+  assert.equal((await act(1,"pushInfo",{endpoint})).enabled,false);
+  await act(1,"pushOn",sub);await act(1,"pushOff",{endpoint});
+  assert.equal((await act(1,"pushInfo",{endpoint})).enabled,false);
+});

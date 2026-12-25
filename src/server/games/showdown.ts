@@ -2,6 +2,7 @@
 import {equipped,grade, pitchStats, activate, type Gear, type Usage} from "./ball-skills.ts";
 import {randomInt} from "node:crypto";
 
+import {newGame,atPlate,nextHalf,resolveField,type Field,type Diamond} from "./diamond.ts";
 export class BallError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
@@ -12,6 +13,7 @@ type Fight={start:number;actions:Move[];seed:number};
 type Play={skill?:number;name:string;points:number;err:number|null;level:number;at:number};
 export type Duel={
   turn:number;pitcher:number;batter:number;due:number;used:boolean[];special:number[];support:number[];
+  diamond?:Diamond;field?:Field;
   ball?:Ball;play?:Play;fight?:Fight;next?:number;
 };
 type Game={id:string;end:number;duel?:Duel};
@@ -27,7 +29,19 @@ function lineup(turn:number,players:Member[],now:number,used:boolean[],special:n
   const [pitcher,batter]=turn%2?[opposite,pair]:[pair,opposite];
   return {turn,pitcher,batter,used,special,support:[],due:now+(atSeat(players,pitcher).key?8500:2600)};
 }
-export const firstDuel=(players:Member[],now:number)=>lineup(0,players,now,[false,false]);
+function inningTurn(d:Duel,players:Member[],now:number,g:Diamond){
+  nextHalf(g);
+  const s=g.half%2;
+  d.batter=g.solo&&!s?0:s*3+g.order[s]%3;
+  d.pitcher=g.solo&&s?0:(1-s)*3+Math.floor(g.half/2);
+  d.due=now+(atSeat(players,d.pitcher).key?8500:1150);
+  d.diamond=g;
+  return d;
+}
+export function firstDuel(players:Member[],now:number,innings=false,solo=false){
+  const d=lineup(0,players,now,[false,false]);
+  return innings?inningTurn(d,players,now,newGame(solo)):d;
+}
 function pitch(d:Duel,now:number,kind:number,x:number,y:number,hbp:boolean,gear?:Gear){
   if(!Number.isInteger(kind)||kind<0||kind>8||![x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1))throw new BallError("球種或落點不正確");
   if(kind>=6){
@@ -41,6 +55,11 @@ function pitch(d:Duel,now:number,kind:number,x:number,y:number,hbp:boolean,gear?
 }
 function score(d:Duel,batter:Member,play:Play){
   d.play=play;
+  if(d.diamond){
+    d.field=atPlate(d.diamond,play,d.ball!,batter);
+    if(!d.field)d.next=play.at+(d.diamond.outs===3?2350:1200);
+    return;
+  }
   batter.scores[Math.floor(d.turn/6)]=play.points;
   d.next=play.at+1900;
 }
@@ -114,25 +133,37 @@ export function advance(m:Game,players:Member[],now:number){
   const d=m.duel!;
   if(now>=m.end)return false;
   if(d.next!==undefined&&now>=d.next){
-    if(d.turn===11)m.end=now;
+    if(d.diamond){
+      if(d.diamond.over)m.end=now;
+      else m.duel=inningTurn(lineup(d.turn+1,players,now,d.used,d.special),players,now,d.diamond);
+    }else if(d.turn===11)m.end=now;
     else m.duel=lineup(d.turn+1,players,now,d.used,d.special);
     return true;
   }
+  if(d.field&&!d.field.settled&&d.diamond&&now>=d.field.deadline){
+    resolveField(d.diamond,d.field,d.play!,atSeat(players,d.batter),
+      !players.some(p=>side(p.seat)===side(d.pitcher)&&p.key));
+    d.next=now+(d.field.relay?2450:1850);return true;
+  }
   if(!d.ball){
     if(now<d.due)return false;
-    pitch(d,now,randomInt(6),randomInt(-80,81)/100,randomInt(-80,81)/100,false);
+    const edge=d.diamond?(d.turn===0?35:93):80;
+    pitch(d,now,randomInt(6),randomInt(-edge,edge+1)/100,randomInt(-edge,edge+1)/100,false);
     return true;
   }
   const ball=d.ball,ms=ball.ms??pitchStats(ball.kind).ms,impact=ball.start+ms,batter=atSeat(players,d.batter);
   if(!d.play&&now>=impact){
     if(ball.hbp){
-      batter.walks=(batter.walks??0)+1;
+      if(!d.diamond)batter.walks=(batter.walks??0)+1;
       score(d,batter,{points:100,name:"觸身球",level:0,err:null,at:impact});
       d.fight={start:impact+2100,actions:[],seed:randomInt(1,1000000)};
       d.next=d.fight.start+duration+2100;
       return true;
     }
     if(!batter.key){
+      if(d.diamond&&randomInt(100)<(Math.abs(ball.x)>.78||Math.abs(ball.y)>.78?76:22)){
+        score(d,batter,{points:0,name:"未出棒",level:0,err:null,at:impact});return true;
+      }
       const a={x:ball.x+randomInt(-34,35)/100,y:ball.y+randomInt(-34,35)/100,
         t:ms+randomInt(-123,124),strong:false};
       score(d,batter,{...grade(batter.skills,ball,a,ball.boost),at:impact});
@@ -154,6 +185,19 @@ export function control(m:Game,players:Member[],p:Member,b:any,now:number){
   const d=m.duel!;
   if(m.id!==b.match||b.turn!==d.turn||now>=m.end)throw new BallError("已換人，請看下一球");
   switch(b.op){
+    case "field":{
+      const f=d.field;
+      if(!f||f.settled||now>=f.deadline||!["ground","hit"].includes(f.kind))throw new BallError("這次守備已結束");
+      if(side(p.seat)===f.side){
+        if(f.kind!=="hit"||typeof b.extra!=="boolean"||f.extra!==undefined)return false;
+        f.extra=b.extra;
+      }else{
+        if(!Number.isInteger(b.base)||b.base<1||b.base>4)throw new BallError("請選擇傳球壘包");
+        if(f.base!==undefined)return false;
+        f.base=b.base;
+      }
+      p.played=true;return true;
+    }
     case "cheer":
       if(d.ball||[d.pitcher,d.batter].includes(p.seat))throw new BallError("本球無法應援");
       if(d.support.includes(p.seat))return false;

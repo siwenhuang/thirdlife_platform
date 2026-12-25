@@ -1,3 +1,4 @@
+import {badge,unread} from "./ball-mail.ts";
 import {invitations,friends} from "./ball-social.ts";
 import type pg from "pg";
 import {randomBytes} from "node:crypto";
@@ -40,7 +41,7 @@ export async function lockLine(db:DB,now:number){
   }
 }
 
-async function contact(db:DB,uid:string,b:any,mine:any,now:number){
+async function contact(db:DB,uid:string,b:any,mine:any,now:number,invite:(id:string)=>void){
   const {rows:[other]}=await db.query("select uid from tl_accounts where lower(nickname)=lower($1) and banned=false",[String(b.name??"").trim().normalize("NFC")]);
   if(!other||uid===other.uid)throw new BallError("請輸入其他會員的完整平台暱稱");
   const pair=[uid,other.uid];
@@ -51,6 +52,7 @@ async function contact(db:DB,uid:string,b:any,mine:any,now:number){
     if(mine.guild?peer?.code!==mine.guild:!link?.accepted)throw new BallError(mine.guild?"只能邀請同公會成員":"請先成為好友");
     const members=await roster(db,mine.squad);
     if(members.length>=3||members.some(r=>r.uid===other.uid))throw new BallError("已在隊內或小隊已滿");
+    invite(other.uid);
     await db.query("insert into tl_ball_invites(squad,recipient,sent) values($1,$2,$3) on conflict(squad,recipient) do update set sent=excluded.sent",[mine.squad,other.uid,now]);
   }else if(b.op==="request"){
     if(link)throw new BallError("已是好友或已有邀請");
@@ -69,9 +71,9 @@ async function contact(db:DB,uid:string,b:any,mine:any,now:number){
   }
 }
 async function roster(db:DB,id:string){
-  return (await db.query(`select q.*,a.nickname,a.banned,m.code as membership from tl_baseball_line q
+  return (await db.query(`select q.*,a.nickname,a.banned,t.item,m.code as membership from tl_baseball_line q
     join tl_accounts a on a.uid=q.uid left join tl_baseball_members m on m.uid=q.uid
-    where q.squad=$1 order by q.entered,q.uid`,[id])).rows;
+    left join tl_ball_style t on t.uid=q.uid where q.squad=$1 order by q.entered,q.uid`,[id])).rows;
 }
 async function current(db:DB,uid:string){
   return (await db.query(`select q.*,s.leader,s.guild,s.queued from tl_baseball_line q
@@ -103,7 +105,7 @@ async function pairTeams(db:DB,mine:any,now:number){
 }
 
 export const squadOps=["squad","form","enter","exit","prepare","search","stop","invite","decline","request","accept","remove"];
-export async function squad(db:DB,uid:string,secret:unknown,b:any,now:number){
+export async function squad(db:DB,uid:string,secret:unknown,b:any,now:number,invite:(id:string)=>void){
   const key=seatKey(secret);
   // 閒置頁輪詢不佔用全平台配對鎖。需要清掉逾時席位時才重新讀取並鎖定。
   let mine=b.op==="squad"?await current(db,uid):null;
@@ -117,7 +119,7 @@ export async function squad(db:DB,uid:string,secret:unknown,b:any,now:number){
   if(mine&&mine.seatkey!==key)throw new BallError("已在其他分頁組隊，請回原分頁或等待席位釋出",409);
   if(mine?.room)return {code:mine.room};
   const {rows:[club]}=await db.query("select g.code,g.title from tl_baseball_members m join tl_baseball_guilds g on g.code=m.code where m.uid=$1",[uid]);
-  if(["request","accept","remove","invite"].includes(b.op))await contact(db,uid,b,mine,now);
+  if(["request","accept","remove","invite"].includes(b.op))await contact(db,uid,b,mine,now,invite);
   else if(b.op==="decline")await db.query("delete from tl_ball_invites where squad=$1 and recipient=$2",[b.id,uid]);
   else if(b.op==="form"||b.op==="enter"){
     if(mine)throw new BallError("請先退出目前的小隊");
@@ -169,10 +171,10 @@ export async function squad(db:DB,uid:string,secret:unknown,b:any,now:number){
     if(b.op==="squad")mine=await current(db,uid);
     const players=await roster(db,mine.squad);
     party={id:mine.squad,war:!!mine.guild,leader:mine.leader===uid,queued:!!mine.queued,
-      players:players.map(p=>({name:p.nickname,me:p.uid===uid,leader:p.uid===mine.leader,ready:p.ready,online:p.seen>=now-18000}))};
+      players:players.map(p=>({name:p.nickname,badge:badge(p.item),me:p.uid===uid,leader:p.uid===mine.leader,ready:p.ready,online:p.seen>=now-18000}))};
   }
   const peers=club?await db.query("select a.nickname from tl_baseball_members m join tl_accounts a on a.uid=m.uid where m.code=$1 and m.uid<>$2 and a.banned=false order by a.nickname",[club.code,uid]):{rows:[]};
   const invited=party?.leader?(await db.query("select a.nickname from tl_ball_invites i join tl_accounts a on i.recipient=a.uid where i.squad=$1 and i.sent>$2",[party.id,now-180000])).rows:[];
-  return {party,club:club?.title,peers:peers.rows.map(r=>r.nickname),friends:await friends(db,uid,now),sent:invited.map(r=>r.nickname),
+  return {party,unread:await unread(db,uid),club:club?.title,peers:peers.rows.map(r=>r.nickname),friends:await friends(db,uid,now),sent:invited.map(r=>r.nickname),
     invites:party?[]:await invitations(db,uid,now)};
 }

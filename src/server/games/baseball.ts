@@ -10,7 +10,7 @@ type Card = { gear?:Gear; name: string; number: number; level: number; skills: n
 type Seat = Card & Usage & { uid?:string;delta?:number; played?:boolean;walks?:number; key: string; departed?: boolean; previous?: Usage & {played?:boolean;walks?:number;id:string; scores:(number|null)[]}; seat: number; ready: boolean; seen: number; scores: (number | null)[] };
 type Pitch = { kind: number; x: number; y: number; start: number };
 type Match = { duel?:Duel; id: string; pitches: Pitch[]; end: number };
-type Room = { squad?:boolean;war?:string[];clubs?:string[];guild?:string;ranked?:boolean;recorded?:boolean;versus?:boolean; players: Seat[]; match: Match | null };
+type Room = { innings?:boolean;solo?:boolean; squad?:boolean;war?:string[];clubs?:string[];guild?:string;ranked?:boolean;recorded?:boolean;versus?:boolean; players: Seat[]; match: Match | null };
 const expiry = 30 * 60_000;
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -76,8 +76,8 @@ function kickoff(r:Room, now:number) {
       scores:Array.from({length:5},()=>[0,0,0,100,100,100,200,200,500][randomInt(9)])});
   }
   if(r.versus){
-    for(const p of r.players){p.scores=[null,null];p.walks=0;p.played=false}
-    r.match={id:randomUUID(),pitches:[],duel:firstDuel(r.players,now),end:Number.MAX_SAFE_INTEGER};
+    for(const p of r.players){p.scores=r.innings?[]:[null,null];p.walks=0;p.played=false}
+    r.match={id:randomUUID(),pitches:[],duel:firstDuel(r.players,now,r.innings,r.solo),end:Number.MAX_SAFE_INTEGER};
     return;
   }
   const pitches=Array.from({length:5},(_,i)=>({kind:i?randomInt(3):0,x:i?randomInt(-77,78)/100:0,
@@ -91,8 +91,14 @@ function retire(r:Room,p:Seat){
 }
 function view(r:Room, code:string, key:string, rev:number, now:number) {
   const m=r.match;
-  return {code, rev, now, squad:!!r.squad,war:!!r.war,clubs:r.clubs,guild:!!r.guild, ranked:!!r.ranked, versus:!!r.versus,
-    match:m?.duel?{...m,duel:publicDuel(m.duel,r.players,now)}:m, finished:finished(r,now),
+  const duel=m?.duel?publicDuel(m.duel,r.players,now):undefined;
+  if(duel?.field&&!duel.field.settled){
+    const f=duel.field;
+    const seat=r.players.find(q=>q.key===key)!.seat;
+    duel.field=Math.floor(seat/3)===f.side?{...f,base:undefined}:{...f,extra:undefined};
+  }
+  return {code, rev, now, innings:!!r.innings,solo:!!r.solo, squad:!!r.squad,war:!!r.war,clubs:r.clubs,guild:!!r.guild, ranked:!!r.ranked, versus:!!r.versus,
+    match:duel?{...m,duel}:m, finished:finished(r,now),
     players:r.players.map(({key:k,uid,seen,scores,previous,...p},i)=>({
       ...p,me:k===key,host:i===0,bot:!k&&!p.departed,previous:k===key?previous:undefined,online:!k||now-seen<32_000,
       scores:scores.map((v,j)=>!k && m && !m.duel && now<m.pitches[j].start+pitches[m.pitches[j].kind].ms?null:v)
@@ -151,6 +157,10 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
       const ranked=b.ranked===true;
       if(ranked&&!uid)throw new BallError("排位請先登入第三人生",401);
       const r:Room={ranked,versus:ranked||b.versus===true,players:[{...dress(player(key,0,b.card,now)),uid:ranked?uid:undefined}],match:null};
+      if(!ranked&&b.innings===true){
+        r.innings=r.versus=true;
+        if(b.solo===true){r.solo=r.players[0].ready=true;kickoff(r,now)}
+      }
       await db.query("delete from tl_baseball_rooms where touched < $1",[now-expiry]);
       const recent=await db.query("select code from tl_baseball_rooms where creator=$1 and touched>$2 limit 8",[key,now-60000]);
       if(recent.rows.length>=8)throw new BallError("請稍後再開房",429);
@@ -198,7 +208,7 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
       if(r.ranked&&finished(r,now)&&!r.recorded&&(op==="leave"||op==="again"))
         throw new BallError("正在結算排位，請稍後再試");
       if(op==="leave"){
-        if(r.match&&!finished(r,now))throw new BallError("比賽中請留在球場");
+        if(!r.solo&&r.match&&!finished(r,now))throw new BallError("比賽中請留在球場");
         retire(r,p);dirty=true;
       }else if(op==="start"||op==="again"){
         if(r.squad)throw new BallError("請回小隊重新配對");
@@ -215,9 +225,10 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
             delete q.delta;delete q.thrown;delete q.activated;delete q.played;q.walks=0;q.ready=false;q.scores=blank();
           }
           r.match=null;
+          if(r.solo){p.ready=true;kickoff(r,now)}
         }
         dirty=true;
-      }else if(r.match?.duel&&["cheer","throw","bat","strike"].includes(op)){
+      }else if(r.match?.duel&&["cheer","throw","bat","strike","field"].includes(op)){
         dirty=control(r.match,r.players,p,b,now)||dirty;
       }else if(op==="swing"&&r.match&&!r.match.duel){
         dirty=swing(p,r.match,b,now)||dirty;

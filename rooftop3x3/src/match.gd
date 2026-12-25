@@ -4,13 +4,14 @@ const Contest = preload("res://src/contest.gd")
 const Growth=preload("res://src/growth.gd")
 const Finish=preload("res://src/finish.gd")
 var chain=Finish.new()
+var tactics=preload("res://src/tactics.gd").new()
 const Balance=preload("res://src/balance.gd")
 const Feet = preload("res://src/footwork.gd")
 enum Phase { LIVE, PASS, SHOT, BOARD, RESET, FINAL }
 const RIM = Vector2(0,1.45)
 const ARC = 6.55
 const OFFENSE = [Vector2(0,8.9),Vector2(-6.22,5.4),Vector2(4.3,3.75)]
-const DEFENSE = [Vector2(1.6,5.6),Vector2(-3.9,3.1),Vector2(2.0,2.05)]
+const DEFENSE = [Vector2(1.23,7.3),Vector2(-4.72,4.28),Vector2(2.69,2.78)]
 const SPEEDS = [4.9,4.42,4.55,4.22,3.97]
 const GOAL = 11
 var profile
@@ -27,14 +28,14 @@ func direction_of(i):
 	return actors[i].intent if online else aim
 
 func guarding_at(i):
-	return actors[i].guard if online else (i==0 and guarding)
+	return actors[i].guard if online or i!=0 else (i==0 and guarding)
 
 func screening(i):
 	return phase==Phase.LIVE and not defending(i) and i!=owner and guarding_at(i)
 
 func drop_pick(i):
 	actors[i].plant=0
-	if online: actors[i].guard=false
+	if online or i!=0: actors[i].guard=false
 	elif i==0: guarding=false
 
 func boxing_at(i):
@@ -179,6 +180,8 @@ var block_by=-1
 var released_mark=-1
 var personal_boards=0
 var resolved_boards=0
+var loose_tips=0
+var loose_until=0
 var moves={"bait":0,"wrong_foot":0,"beat":0,"brake":0,"cross":0,"fake":0,"contact":0,"box":0,"catch":0}
 var box_target=-1
 var box_credit=0.0
@@ -254,6 +257,8 @@ class Athlete:
 	var block_tick=-1000
 	var enabled=true
 	var rebounding=false
+	var diving=false
+	var putback=false
 	var cut_used=false
 	var last_cut=-1.0
 	var stepback=false
@@ -287,6 +292,7 @@ func _init(career, game_seed = 0):
 
 func setup(t):
 	chain.clear()
+	tactics.reset(self)
 	counter=false
 	shot_kind=Contest.Kind.JUMPER
 	team = t
@@ -314,12 +320,12 @@ func setup(t):
 	age = 0.0
 	passes = 0
 	possession = 18.0
-	ai_wait = 1.85
+	ai_wait = 1.18
 	last_shot_hit = false
 	for i in 6:
 		var p = actors[i]
 		Balance.clear(p)
-		p.read_again=-1
+		if tick==0: p.read_again=-1
 		p.pos = OFFENSE[i%3] if (i < 3) == (team == 0) else DEFENSE[i%3]
 		p.velocity = Vector2.ZERO
 		p.pending=""
@@ -333,6 +339,8 @@ func setup(t):
 		p.stepback=false
 		p.last_cut=-1.0
 		p.rebounding=false
+		p.diving=false
+		p.putback=false
 		p.block_tick=-1000
 		p.lean=0.0
 		p.freeze = 0.0
@@ -375,6 +383,7 @@ func exchange(t):
 # Live changes of possession keep the rebounder or interceptor at the ball.
 func secure(i):
 	chain.clear()
+	tactics.reset(self)
 	team=0 if i<3 else 1
 	owner=i
 	receiver=i
@@ -398,6 +407,7 @@ func secure(i):
 	for a in actors:
 		Balance.clear(a)
 		a.pending=""
+		a.putback=false
 		a.guard=false
 		a.plant=0
 		a.box=-1
@@ -410,6 +420,12 @@ func secure(i):
 	hand_side=1.0 if p.pos.x>=0 else -1.0
 	if p.rebounding:
 		p.jump=minf(p.jump,0.12)
+	for a in actors:
+		a.dash=0.0
+		a.stepback=false
+		if a.diving:
+			a.freeze=maxf(a.freeze,0.09 if a==p else 0.18)
+			a.diving=false
 
 func nearest(pos, side, skip = -1):
 	var chosen = -1
@@ -497,6 +513,13 @@ func ball_position():
 			return origin.lerp(dest,u)+Vector3.UP*0.98*4*u*(1-u)
 		return origin.lerp(dest,t)+Vector3.UP*1.56*4*t*(1-t)
 	if phase == Phase.BOARD:
+		if block_by>=0 and drill<0:
+			if origin.y<0.25: return ball_at(landing,0.18)
+			var loose=origin.lerp(ball_at(landing,0.18),t)
+			loose.y=lerpf(origin.y,0.18,pow(minf(t/0.64,1.0),1.35))+0.26*sin(PI*clampf((t-0.64)/0.36,0,1))
+			return loose
+		if drill<0:
+			return origin.lerp(ball_at(landing,2.28),t)+Vector3.UP*2.5*t*(1-t)
 		return origin.lerp(ball_at(landing,0.4),t)+Vector3.UP*3.1*t*(1-t)
 	if phase == Phase.RESET and last_shot_hit:
 		return ball_at(RIM,maxf(0.23,3.05-7*elapsed*elapsed))
@@ -509,6 +532,7 @@ func ball_position():
 func give(to):
 	if to<0: return
 	assister=owner
+	tactics.after_pass(self,owner)
 	var pass_origin=ball_position() if charge>=0 or fake_time>0 else ball_at(actors[owner].pos,1.2)
 	fake_time=0.0
 	catch_window=0.0
@@ -545,6 +569,7 @@ func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 	box_credit=0.0
 	var perfect = strength>=0.68
 	pts = 3 if d>ARC else 2
+	tactics.remember(self)
 	dunk = not rim_finish and timing<0 and (special==2 or (perfect and d<1.82 and p.role>=3))
 	if rim_finish and power_takeoff and shot_kind==Contest.Kind.LAYUP:
 		dunk=true
@@ -554,6 +579,13 @@ func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 	if (p.role==1 and pts==3) or (p.role==2 and pts==2) or (p.role>=3 and d<2):
 		rate += 0.12
 	rate -= tight*0.35 + maxf(0,d-7.5)*0.11
+	if drill<0 and pts==3:
+		# Range, defensive position and balance apply to both sides.
+		rate-=0.07+0.21*tight+0.052*maxf(0,d-ARC)
+		if p.role>=3: rate-=0.11
+		if p.role==0: rate+=0.04
+	elif drill<0 and d>=2.4:
+		rate-=0.08*tight
 	if pts==3: rate+=0.01*p.stats[3]
 	elif d>=2.4: rate+=0.01*p.stats[2]
 	if team==0:
@@ -579,7 +611,7 @@ func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 			label="接球即投"
 		msg(label,0.61)
 	else:
-		rate -= 0.05
+		rate += 0.04 if drill<0 else -0.05
 	pull_up=false
 	var penalty=0.08 if special==2 and p.talents[0]==2 else 0.16
 	# Switching hands costs touch. Its advantage comes from making a
@@ -639,9 +671,25 @@ func deflect(i):
 	block_frame=tick-release_tick
 	block_hint=""
 	origin = ball_position()
-	landing = actors[owner].pos + Vector2(rng.randf_range(-1.8,1.8),2.1)
+	var away=actors[i].pos.direction_to(release_pos)
+	if away.is_zero_approx(): away=RIM.direction_to(release_pos)
+	if drill<0:
+		var side=Vector2(-away.y,away.x)
+		var spin=1 if hand_side>0 else -1
+		landing=release_pos+away*1.28+side*spin*rng.randf_range(1.68,2.75)
+		loose_until=tick+150
+		for a in actors:
+			a.dash=0.0
+			a.guard=false
+			a.box=-1
+			a.diving=false
+			a.credit=0
+		guarding=false
+		box_target=-1
+	else:
+		landing=actors[owner].pos+Vector2(rng.randf_range(-1.8,1.8),2.1)
 	landing = landing.clamp(Vector2(-7,0.7),Vector2(7,10.4))
-	transition(Phase.BOARD,0.52)
+	transition(Phase.BOARD,0.56 if drill<0 else 0.52)
 	if i<3:
 		stats.blocks += 1
 	msg(roster[i].nick+"  火鍋！" if online else ("火鍋！" if i<3 else "出手被封阻"))
@@ -758,6 +806,7 @@ func control(i,key,down=true):
 		if key=="pass" and not screening(i):
 			if online: p.guard=false
 			else: guarding=false
+		if key=="shot": p.putback=false
 		if key=="shot" and p.pending=="shot": p.tapped=true
 		if key=="shot" and owner==i and at_rim() and (counter or gather_frame()>=TAKEOFF): return
 		if key=="shot" and owner==i and charge>=FAKE and phase==Phase.LIVE:
@@ -769,6 +818,7 @@ func control(i,key,down=true):
 	if phase in [Phase.FINAL,Phase.RESET]:
 		return
 	if drill>=0 and drill!=6 and phase==Phase.LIVE and team==0 and key=="pass": return
+	if phase==Phase.BOARD and block_by>=0 and drill<0 and key!="dash": return
 	if key=="pass" and (defense or phase in [Phase.SHOT,Phase.BOARD]):
 		if online: p.guard=true
 		else: guarding=true
@@ -817,9 +867,13 @@ func control(i,key,down=true):
 	if p.jump>0 or p.freeze>0:
 		return
 	if phase==Phase.BOARD:
-		if key=="shot":
+		if key=="dash" and block_by>=0 and drill<0 and p.rest<=0 and p.dash<=0:
+			dive(p)
+			return
+		if key=="shot" and not (drill<0 and block_by>=0):
 			p.jump=0.64
 			p.rebounding=true
+			p.putback=not defense and drill<0
 			if (p.credit if online else box_credit)>0:
 				moves.box+=1
 				msg("卡位起跳",0.37)
@@ -894,6 +948,9 @@ func think(dt):
 	ai_wait -= dt
 	if ai_wait>0 and possession>1.5:
 		return
+	if drill<0:
+		tactics.decide(self)
+		return
 	if drill==8:
 		var p=actors[owner]
 		var to_rim=p.pos.direction_to(RIM)
@@ -925,6 +982,14 @@ func think(dt):
 		wind = 0.46
 		msg(roster[owner].nick+" 準備投籃" if online else ("準備投籃" if team else "隊友出手"),0.24)
 
+func dive(p):
+	var toward=p.pos.direction_to(landing)
+	if toward.length_squared()>0 and p.pos.distance_to(landing)<=3.55:
+		Feet.start_burst(p,toward,toward,0.175)
+		p.rest=0.75
+		p.hand=0.47
+		p.diving=true
+
 func walk(i,dt):
 	var p = actors[i]
 	var speed = p.speed()
@@ -950,6 +1015,14 @@ func walk(i,dt):
 			if p.plant>=7:
 				if online: p.guard=true
 				else: guarding=true
+			return
+	if phase==Phase.BOARD and block_by>=0 and drill<0:
+		if not human(i) and p.rest<=0 and (elapsed>=0.19 or origin.y<0.25) and p.pos.distance_to(landing)>1.12:
+			dive(p)
+		if p.diving and p.dash>0:
+			p.velocity=(landing-p.pos).limit_length(9.8*dt)/dt
+			p.pos+=p.velocity*dt
+			p.stride+=p.velocity.length()*dt*3.7
 			return
 	if human(i):
 		var intent=direction_of(i)
@@ -995,8 +1068,24 @@ func walk(i,dt):
 			dest=p.pos
 		elif phase==Phase.BOARD:
 			dest = landing
+			if drill<0 and block_by>=0 and origin.y>0.25 and elapsed<0.12: dest=p.pos
+			if drill<0 and block_by<0 and duration-elapsed<=0.29 and p.pos.distance_to(landing)<1.07 and p.jump<=0 and not p.rebounding:
+				p.jump=0.64
+				p.rebounding=true
+				return
 		elif phase==Phase.SHOT:
 			dest = Vector2((i%3-1)*1.75,2.35 if attack else 3.05)
+		elif drill<0:
+			dest=tactics.spots[i]
+			if attack:
+				if owner==i: speed*=0.48 if tactics.pick>=0 else 0.78
+			else:
+				var threat=receiver if phase==Phase.PASS else owner
+				var on_ball=tactics.marks[i]==threat
+				speed*=1.14 if on_ball else 0.92
+				if on_ball and phase==Phase.LIVE:
+					tactics.contest(self,i)
+					if p.jump>0 or not defending(i): return
 		elif attack:
 			if owner==i:
 				if wind<=0 and fake_time<=0 and phase==Phase.LIVE:
@@ -1034,6 +1123,7 @@ func walk(i,dt):
 func move_all(dt):
 	var starting_team=team
 	for p in actors: Balance.sample(p,dt)
+	if drill<0: tactics.plan(self)
 	for i in 6:
 		walk(i,dt)
 		if team!=starting_team or phase==Phase.RESET:
@@ -1059,7 +1149,7 @@ func resolve():
 			actors[owner].lean=0.0
 			hand_side=1.0 if actors[owner].pos.x>=0 else -1.0
 			assist_until=tick+180
-			ai_wait = rng.randf_range(1.0,1.95)
+			ai_wait = rng.randf_range(0.22,0.45) if drill<0 else rng.randf_range(1.0,1.95)
 			phase = Phase.LIVE
 			catch_press=false
 			if human(owner):
@@ -1079,31 +1169,70 @@ func resolve():
 				if not check_end():
 					exchange(1-team)
 			elif not check_end():
+				loose_tips=0
 				origin = ball_position()
 				transition(Phase.BOARD,0.69)
 		Phase.BOARD:
 			var best = INF
+			var winner=-1
+			var best_side=[INF,INF]
+			var best_player=[-1,-1]
 			for j in 6:
 				if not actors[j].enabled: continue
 				var val = Feet.rebound_cost(self,j)
+				var side=0 if j<3 else 1
+				if val<best_side[side]:
+					best_side[side]=val
+					best_player[side]=j
 				if val<best:
 					best = val
-					owner = j
+					winner = j
+			if drill<0 and block_by>=0 and best>0.86:
+				# A ball on the floor remains live. No pickup from across the court.
+				if tick>=loose_until:
+					msg("地板球無人撿回，交換球權")
+					exchange(1-team)
+				else:
+					origin=ball_at(landing,0.18)
+					transition(Phase.BOARD,0.05)
+				return
+			if drill<0 and block_by<0 and loose_tips==0 and absf(best_side[0]-best_side[1])<0.17 and best<0.75:
+				var one=actors[best_player[0]]
+				var two=actors[best_player[1]]
+				if one.rebounding and two.rebounding:
+					loose_tips=1
+					origin=ball_at(landing,2.28)
+					var push=one.pos.direction_to(two.pos).orthogonal()
+					landing=(landing+push*1.48).clamp(Feet.COURT_MIN,Feet.COURT_MAX)
+					transition(Phase.BOARD,0.43)
+					msg("點板！再搶一次",0.42)
+					return
+			owner=winner
 			guarding=false
 			box_target=-1
 			resolved_boards+=1
 			assister=-1
-			actors[owner].rebounds+=1
+			var floor_ball=block_by>=0 and drill<0
+			if not floor_ball: actors[owner].rebounds+=1
 			if online:
 				for p in actors:
 					p.guard=false
 					p.box=-1
 					p.credit=0
-			if owner==0: personal_boards+=1
-			if owner<3:
+			if owner==0 and not floor_ball: personal_boards+=1
+			if owner<3 and not floor_ball:
 				stats.boards += 1
-			msg("海風籃板" if owner<3 else "赤焰籃板")
+			var held=actors[owner].putback and actors[owner].rebounding
+			var second=team==(0 if owner<3 else 1) and block_by<0 and drill<0
+			var label="海風" if owner<3 else "赤焰"
+			msg(label+("撿到地板球" if block_by>=0 and drill<0 else ("進攻籃板" if second else "籃板")))
 			secure(owner)
+			if second and actors[owner].pos.distance_to(RIM)<RIM_RANGE:
+				ai_wait=0.22
+				catch_window=0.42
+				if held and human(owner):
+					control(owner,"shot")
+					msg("進攻籃板・補籃",0.38)
 
 # Exactly one physics step. All animation and input frames share this clock.
 func step(dt,direction):

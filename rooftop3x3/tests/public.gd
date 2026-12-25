@@ -78,9 +78,10 @@ func run():
 	for peer in peers:
 		check(peer.client.game.actors[0].stats==g.actors[0].stats and peer.client.game.actors[0].talents==[2,0],"growth sync")
 	var defender=peers[1].client
+	var initial_x=creator.client.game.actors[3].pos.x
 	defender.move(Vector2.RIGHT)
 	pump(5)
-	check(creator.client.game.actors[3].pos.x>1.6,"movement broadcast")
+	check(creator.client.game.actors[3].pos.x>initial_x+0.12,"movement broadcast")
 	check(defender.last_ack==defender.serial and defender.ack_ticks>0,"server movement watermark")
 	g.setup(0)
 	pump(3)
@@ -194,6 +195,19 @@ func run():
 	pump(2)
 	check(defender.tip_good and defender.tip.contains("封阻成功"),"compensated feedback")
 	check(creator.client.tip=="","only defender sees feedback")
+	g.actors[1].pos=g.landing+Vector2(0,-1.9)
+	pump(3)
+	var diver=peers[2].client
+	check(diver.seat==1,"wing seat")
+	diver.press("dash",true,Vector2.ZERO)
+	diver.press("dash",false,Vector2.ZERO)
+	pump(5)
+	for peer in peers:
+		var view=peer.client.game
+		check(view.phase==g.Phase.BOARD and view.actors[1].dash>0 and view.landing.distance_to(g.landing)<0.01,"six clients see floor dive")
+	pump(28)
+	for peer in peers:
+		check(peer.client.game.phase==g.Phase.LIVE and peer.client.game.owner==1,"shared recovery")
 	g.setup(0)
 	g.actors[3].pos=Vector2(5,4)
 	defender.press("shot",false,Vector2.ZERO)

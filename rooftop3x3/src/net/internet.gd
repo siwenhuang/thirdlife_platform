@@ -387,6 +387,10 @@ func local_position(direction,dt):
 				motion.velocity=Vector2.ZERO
 			motion.pos+=motion.velocity*STEP
 			continue
+		if game.phase==Game.Phase.BOARD and game.block_by>=0 and motion.dash>0:
+			motion.velocity=(game.landing-motion.pos).limit_length(9.8*STEP)/STEP
+			motion.pos+=motion.velocity*STEP
+			continue
 		if motion.dash>0:
 			had_drive=true
 			if not motion.stepback: preview_retreat=Game.Finish.RETREAT_WINDOW

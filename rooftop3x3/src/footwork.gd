@@ -94,7 +94,7 @@ static func ground(prior,stick,speed,pos,stance,target,swipe,dt):
 		var facing=pos.direction_to(target)
 		var inward=stick.dot(facing)
 		var across=stick-facing*inward
-		desired=(across*0.98+facing*inward*(0.90 if inward>0 else 0.82))*speed
+		desired=(across*0.98+facing*inward*(0.94 if inward>0 else 0.91))*speed
 		if inward>0 and pos.distance_to(target)<1.08:
 			desired-=facing*desired.dot(facing)*0.85
 	if swipe>SWIPE-0.14: desired*=0.58
@@ -133,6 +133,9 @@ static func set_screen(g,i=0):
 static func rebound_cost(g,i):
 	var p=g.actors[i]
 	var d=p.pos.distance_to(g.landing)
+	if g.phase==g.Phase.BOARD and g.block_by>=0 and g.drill<0:
+		var reach=0.39 if p.diving and p.hand>0 and d<1.18 else 0.0
+		return d-reach+(2.0 if p.jump>0.08 or p.freeze>0 else 0.0)
 	var bonus=0.0
 	if p.rebounding and p.jump>0:
 		# Reach peaks near the apex. A jump taken at the rim can be too early.

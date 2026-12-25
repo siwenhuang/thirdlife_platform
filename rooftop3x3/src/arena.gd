@@ -482,6 +482,13 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 		if protected:
 			a.body.position.y-=0.075
 			a.body.rotation.x+=0.12
+		var diving=game.phase==game.Phase.BOARD and game.block_by>=0 and game.drill<0 and p.hand>0 and p.rest>0 and p.jump<=0
+		var reach_floor=smoothstep(0.0,0.11,0.48-p.hand)*smoothstep(0.0,0.19,p.hand) if diving else 0.0
+		if diving:
+			a.body.position.y-=0.54*reach_floor
+			a.body.rotation.x+=0.88*reach_floor
+		if p.landing_lock and p.jump<0.13:
+			a.body.position.y-=0.08*sin(PI*p.jump/0.13)
 		var sliding=(checking or game.guarding_at(i)) and not attack and p.jump<=0
 		var tilt=p.recover/game.Balance.RECOVERY
 		var loaded=tilt*p.overrun.dot(Vector2(cos(a.base.rotation.y),-sin(a.base.rotation.y)))
@@ -525,6 +532,11 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 				a.arms[j].rotation.x=Contest.arm_angle(game,i)
 				if Contest.hand_up(game,i): a.arms[j].scale.y=1.17
 				a.arms[j].rotation.z=-side*0.18
+			elif diving:
+				a.arms[j].rotation.x=-1.92*reach_floor
+				a.arms[j].rotation.z=0.24*side
+				a.elbows[j].rotation.x=-0.28
+				a.knees[j].rotation.x+=0.73*reach_floor
 			elif protected:
 				a.arms[j].rotation.x=-0.62
 				a.arms[j].rotation.z=-side*0.42

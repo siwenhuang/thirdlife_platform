@@ -548,7 +548,7 @@ func help():
 		"2 分鐘搶 11 分，平手加賽。抄截、搶板後可直接反攻。",
 		"手把左搖桿移動，A 傳球、B 突破、X 投籃、Y 招牌技。",
 		"WASD 移動，Shift 控速。L 起手接 K 切入，起跳初段可按 J 分球。",
-		"J    傳球或要球。防守按住盯防，出手後按住卡位。",
+		"J    傳球或要球，防守盯防，出手後卡位。火鍋後按 K 撲球。",
 		"K   突破時左右連切，鬆開方向急停。再按 K 後撤，防守時抄截。",
 		"L   外線綠區放開。籃下按住直接攻框，抬球接 K 拉桿或 J 分球。",
 		"I     持球用招牌技，無球按住掩護，防守回追。L 封阻或搶板。"]
@@ -693,10 +693,18 @@ func update_hud():
 			buttons.dash.text="K\n真切"
 		elif game.charge<0 and game.chain.can_retreat(game,who):
 			buttons.dash.text="K\n後撤"
+	if board and game.block_by>=0 and game.drill<0:
+		buttons.dash.text="K\n撲球"
+		buttons.shot.text="L\n籃板"
+		buttons["pass"].disabled=true
+		buttons.shot.disabled=true
+		buttons.dash.disabled=who.rest>0 or who.pos.distance_to(game.landing)>3.55 or who.jump>0 or who.freeze>0
 	if compact:
 		keyboard_line.text=("%s   %s   %s   %s"%[buttons["pass"].text,buttons.dash.text,buttons.shot.text,buttons.skill.text]).replace("\n"," ")
-	if board:
-		badges.hint.text="按住 J 卡位，球落向白圈時按 L 搶板"
+	if board and game.block_by>=0 and game.drill<0:
+		badges.hint.text="地板球　往白圈移動，靠近時按 K 撲球"
+	elif board:
+		badges.hint.text="J 卡位　L 搶板　籃下持續按住 L 補籃" if off and game.drill<0 else "按住 J 卡位，球落向白圈時按 L 搶板"
 	elif game.phase==Game.Phase.RESET:
 		badges.hint.text="我方發球" if game.next_team==own_side else "換邊防守"
 	elif not off:
@@ -718,6 +726,14 @@ func update_hud():
 			badges.hint.text="方向 + J 分球   /   看準綠區放開 L"
 		elif game.chain.retreating(game,who): badges.hint.text="後撤途中即可按住 L　 /　 綠區放開"
 		elif who.dash>0 and not who.stepback: badges.hint.text="換方向切入   /   再按 K 後撤   /   L 急停拔起"
+	if own and game.drill<0 and game.phase==Game.Phase.LIVE and game.charge<0 and game.fake_time<=0 and who.dash<=0:
+		for j in range(own_side*3,own_side*3+3):
+			if game.screening(j):
+				badges.hint.text="隊友在%s側掩護　繞過他，留意順下傳球" % ("左" if game.actors[j].pos.x<who.pos.x else "右")
+				break
+		var teammate=game.target()
+		if teammate>=0 and game.gap(teammate)>2.35 and game.gap(local)<1.85:
+			badges.hint.text="青圈隊友空檔　按 J 傳給 #%d" % game.actors[teammate].number
 	if who.recover>0 and not off:
 		badges.hint.text="失去重心　按住 J 鬆開方向站穩，再回追"
 	if practice: drill_hud()

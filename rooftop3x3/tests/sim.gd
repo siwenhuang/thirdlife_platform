@@ -45,8 +45,10 @@ func _init():
 	g.action("shot")
 	run_for(g,5.0/60)
 	expect(g.phase==Game.Phase.BOARD and g.stats.blocks==1,"block")
-	run_for(g,0.7)
-	expect(g.phase!=Game.Phase.BOARD,"board")
+	for frame in 155:
+		if g.phase!=Game.Phase.BOARD: break
+		g.step(1.0/60,g.actors[0].pos.direction_to(g.landing))
+	expect(g.phase==Game.Phase.LIVE and g.actors[g.owner].pos.distance_to(g.landing)<1.2,"loose ball recovered within reach")
 	g.setup(0)
 	g.possession=0.01
 	run_for(g,0.1)
@@ -77,8 +79,9 @@ func _init():
 	g.actors[3].pos=Vector2(6,0.5)
 	g.action("shot")
 	run_for(g,0.36)
-	g.good=true
 	run_for(g,0.09)
+	# Force the result only once the clock has actually released this shot.
+	g.good=true
 	expect(g.clock<=0 and g.phase==Game.Phase.SHOT,"wait for buzzer shot")
 	run_for(g,1.0)
 	expect(g.phase==Game.Phase.FINAL and g.scores==[10,8],"count buzzer shot")

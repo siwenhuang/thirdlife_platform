@@ -136,6 +136,12 @@ func observe(g):
 	var rush=closing>1.65 or d.dash>0
 	var aggressive=g.drill==1 or rush or gap<1.42 or (gap<1.58 and (a.rest>0 or d.role>=3))
 	var reaction=6 if rush or g.drill==1 else 10
+	if g.drill<0 and (rush or g.tactics.heat[g.owner]>0):
+		# A closing defender can bite, but does not jump on every pump.
+		if age==reaction:
+			if g.rng.randf()>0.39-0.10*g.tactics.heat[g.owner]:
+				reacted=j
+				return
 	if d.read_again>g.tick or g.guarding_at(j): aggressive=false
 	if not aggressive or age<reaction or age>reaction+3: return
 	# A tap completes the same ball lift as the first stage of a real shot.

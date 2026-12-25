@@ -74,8 +74,9 @@ func run():
 	check(g.last_rate==1.0,"long shot")
 	g=Game.new(c,12)
 	g.actors[0].pos=g.RIM+Vector2(0,7)
+	g.actors[3].pos=Vector2(6,1)
 	g.shoot(0.7)
-	check(is_equal_approx(g.last_rate,0.73),"three")
+	check(is_equal_approx(g.last_rate,0.73-0.07-0.052*0.45+0.04),"open three with training and distance")
 	g=Game.new(c,12)
 	g.actors[0].pos=g.RIM+Vector2(4,0)
 	g.actors[5].enabled=false

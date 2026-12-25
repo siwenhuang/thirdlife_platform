@@ -10,13 +10,15 @@ const api=async(path,body)=>{
 };
 const profile=()=>api("/api/basketball/profile");
 await api("/api/me",{nickname:"Hoops"});
-const browser=await chromium.launch({channel:"chrome",args:["--enable-unsafe-swiftshader","--use-angle=swiftshader","--disable-dev-shm-usage"]});
+const launch=()=>chromium.launch({channel:"chrome",args:["--enable-unsafe-swiftshader","--use-angle=swiftshader","--disable-dev-shm-usage"]});
+const browser=await launch();
+let second;
 async function ready(p){
   await p.locator("#status").waitFor({state:"detached",timeout:90000});
   await p.waitForTimeout(4200);
 }
-async function page(){
-  const p=await browser.newPage({viewport:{width:1280,height:720}});
+async function page(instance=browser){
+  const p=await instance.newPage({viewport:{width:1280,height:720}});
   p.on("pageerror",e=>console.log("JS error",e.message.slice(0,170)));
   p.on("console",e=>{if(e.type()==="error")console.log("Chrome error",e.text().slice(0,200))});
   await p.addInitScript(()=>localStorage.setItem("tl-dev","hoops"));
@@ -74,7 +76,10 @@ try{
   // Keep the stale page and its revision alive without rendering it.
   const session=await a.context().newCDPSession(a);
   await session.send("Page.setWebLifecycleState",{state:"frozen"});
-  const b=await page();
+  // A frozen tab can stall another software WebGL context in the same
+  // GPU process. Use separate Chrome processes as on two physical devices.
+  second=await launch();
+  const b=await page(second);
   await open(b);
   await choose(b,"使用雲端球員");
   await status(b,"雲端已同步");
@@ -89,7 +94,8 @@ try{
   assert.deepEqual(changed.profile.kit,[1,0,0,1,0,0]);
   assert.deepEqual(changed.profile.builds[0],[0,0,0,1,0,0]);
   console.log("PASS: second browser restored player and saved a new allocation");
-  await b.close();
+  await second.close();
+  second=null;
   await session.send("Page.setWebLifecycleState",{state:"active"});
   await a.bringToFront();
   await a.waitForTimeout(2300);
@@ -109,4 +115,4 @@ try{
   const text=await a.locator("#court-cloud").innerText();
   assert.ok(text.includes("已分配 3 點")&&text.includes("已分配 1 點"));
   console.log("PASS: conflict protected newer progress, original guest player retained");
-}finally{await browser.close()}
+}finally{await Promise.all([browser.close(),second?.close()])}

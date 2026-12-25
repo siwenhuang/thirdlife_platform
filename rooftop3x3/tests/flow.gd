@@ -37,7 +37,15 @@ func run():
 	m.pointer(6,Vector2(330,490),true,false)
 	m.pointer(6,Vector2(393,490),true,true)
 	verify(m.stick.x>0.98,"floating thumb stick")
-	m.pointer(6,Vector2(393,490),false,false)
+	m.pointer(6,Vector2(342,490),true,true)
+	verify(m.stick.x<0,"reverse with short thumb motion")
+	m.pointer(6,Vector2(342,490),false,false)
+	for row in [[KEY_D,true,Vector2.RIGHT],[KEY_A,true,Vector2.LEFT],[KEY_UP,true,Vector2(-1,-1)],[KEY_A,false,Vector2(1,-1)],[KEY_D,false,Vector2.UP],[KEY_UP,false,Vector2.ZERO]]:
+		var event=InputEventKey.new()
+		event.physical_keycode=row[0]
+		event.pressed=row[1]
+		m._input(event)
+		verify(m.movement().is_equal_approx(row[2].normalized()),"overlapping physical keys")
 	m.route("shot",true,"space")
 	m.route("shot",true,"L")
 	m.route("shot",false,"space")

@@ -50,6 +50,9 @@ var role_help
 var knob
 var joy_id = -99
 var stick = Vector2.ZERO
+const DIRECTIONS={KEY_A:Vector2.LEFT,KEY_LEFT:Vector2.LEFT,KEY_D:Vector2.RIGHT,KEY_RIGHT:Vector2.RIGHT,KEY_W:Vector2.UP,KEY_UP:Vector2.UP,KEY_S:Vector2.DOWN,KEY_DOWN:Vector2.DOWN}
+var direction_order=[]
+const STICK_TRAVEL=44.0
 var fingers = {}
 var test_mode = false
 var net_ui
@@ -284,6 +287,7 @@ func clear_panel():
 	stick_pad.position=JOY-Vector2(81,81)
 	hold_start=-1
 	pressed_by.clear()
+	direction_order.clear()
 	stick=Vector2.ZERO
 	fingers.clear()
 	for b in buttons.values(): b.scale=Vector2.ONE
@@ -411,7 +415,7 @@ func drill_hud():
 		elif game.phase==Game.Phase.LIVE and game.team==0:
 			if game.at_rim() or game.actors[0].pos.distance_to(Game.RIM)<=Game.RIM_RANGE:
 				badges.hint.text="按住 L 攻框   /   抬球時按 K 拉桿"
-			else: badges.hint.text="K 突破   /   再按 K 後撤   /   L 急停跳投"
+			else: badges.hint.text="K 突破後左右連切   /   再按 K 後撤   /   L 跳投"
 		return
 	tally.text="%s    %d / %d 成功"%[Practice.NAMES[i],practice.hits,practice.attempts]
 	badges.report.text=practice.report if not practice.active else ("按 R 重來   ·   P 暫停" if i<2 or i in [5,6] else "黃條是出手窗口，綠條是手臂有效期")
@@ -522,7 +526,7 @@ func help():
 		"手把左搖桿移動，A 傳球、B 突破、X 投籃、Y 招牌技。",
 		"WASD 移動，Shift 控速。L 起手接 K 切入，起跳初段可按 J 分球。",
 		"J    傳球或要球。防守按住盯防，出手後按住卡位。",
-		"K   突破後換方向變向，再按一次後撤。無球切入，防守抄截。",
+		"K   突破時左右連切，鬆開方向急停。再按 K 後撤，防守時抄截。",
 		"L   外線綠區放開。籃下按住直接攻框，抬球接 K 拉桿或 J 分球。",
 		"I     持球用招牌技，無球按住掩護，防守回追。L 封阻或搶板。"]
 	for i in rows.size():
@@ -633,7 +637,8 @@ func update_hud():
 	var d = who.pos.distance_to(Game.RIM)
 	var attack_shot="投籃" if d>Game.RIM_RANGE else ("灌籃" if who.role>=3 and d<1.82 else "上籃")
 	buttons["pass"].text="J\n"+("卡位" if board or shot else (("傳球" if own else "要球") if off else "盯防"))
-	buttons.dash.text="K\n"+(("%.1f"%who.rest) if who.rest>0 else (("突破" if own else "切入") if off else "抄截"))
+	var recovery=who.rest if off else who.hand
+	buttons.dash.text="K\n"+(("%.1f"%recovery) if recovery>Game.BUFFER_TICKS/60.0 else (("突破" if own else "切入") if off else "抄截"))
 	buttons.shot.text="L\n"+("籃板" if board else ((attack_shot if own else "接球即投") if off else "火鍋"))
 	buttons.shot.disabled=not board and off and (shot or (not own and not coming))
 	buttons["pass"].disabled=game.drill>=0 and game.drill!=6 and off and not (board or shot)
@@ -645,7 +650,7 @@ func update_hud():
 	elif own and game.charge>=0 and game.charge<=0.32:
 		buttons["pass"].text="J\n分球"
 		if game.charge<Game.FAKE and who.rest<=0: buttons.dash.text="K\n假投真切"
-	buttons.skill.text="I\n"+((Career.SKILLS[career.skill] if ability_cd<=0 else "%d 秒"%ceili(ability_cd)) if off else "加速")
+	buttons.skill.text="I\n"+((Career.SKILLS[career.skill] if ability_cd<=0 else "%d 秒"%ceili(ability_cd)) if off else ("回追" if who.rest<=Game.BUFFER_TICKS/60.0 else "%.1f"%who.rest))
 	buttons.skill.disabled=game.phase not in [Game.Phase.LIVE,Game.Phase.PASS] or (off and (not (own or coming) or ability_cd>Game.BUFFER_TICKS/60.0)) or (not off and who.rest>Game.BUFFER_TICKS/60.0)
 	if game.phase==Game.Phase.LIVE and off:
 		if not own:
@@ -659,7 +664,7 @@ func update_hud():
 			buttons.dash.disabled=switched
 			buttons["pass"].disabled=buttons["pass"].disabled or switched
 			buttons.skill.disabled=true
-		elif who.dash>0 and not who.cut_used:
+		elif who.dash>0 and not who.stepback:
 			buttons.dash.text="K\n後撤"
 	if compact:
 		keyboard_line.text=("%s   %s   %s   %s"%[buttons["pass"].text,buttons.dash.text,buttons.shot.text,buttons.skill.text]).replace("\n"," ")
@@ -668,7 +673,7 @@ func update_hud():
 	elif game.phase==Game.Phase.RESET:
 		badges.hint.text="我方發球" if game.next_team==own_side else "換邊防守"
 	elif not off:
-		badges.hint.text="按住 J 盯防，抓準出手時機按 L 蓋火鍋"
+		badges.hint.text="按住 J 滑步   /   I 回追   /   K 抄截   /   L 封阻"
 	elif not own:
 		badges.hint.text="按 J 示意要球，接球前按住 L 直接投籃" if game.online else "跑位按 J 要球，接球前按住 L 可直接投籃"
 	else:
@@ -682,7 +687,7 @@ func update_hud():
 			badges.hint.text="按住 L 攻框   /   抬球接 K 拉桿，或按 J 分球"
 		elif game.charge>=0 and game.charge<0.32:
 			badges.hint.text="方向 + J 分球   /   看準綠區放開 L"
-		elif who.dash>0: badges.hint.text="換方向切入   /   再按 K 後撤   /   L 急停拔起"
+		elif who.dash>0 and not who.stepback: badges.hint.text="換方向切入   /   再按 K 後撤   /   L 急停拔起"
 	if practice: drill_hud()
 	if pad_hints:
 		keyboard_line.text=pad_text(keyboard_line.text)
@@ -701,12 +706,22 @@ func on_pad_connection(device,connected):
 func radial(raw,deadzone):
 	return raw.normalized()*clampf((raw.length()-deadzone)/(1.0-deadzone),0,1)
 
-func movement():
+# Last pressed wins independently on each axis. Releasing it restores
+# the previous key, even when arrows and WASD overlap.
+func track_direction(code,down):
+	direction_order.erase(code)
+	if down: direction_order.append(code)
+
+func keyboard_axis():
 	var v=Vector2.ZERO
-	if Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): v.x-=1
-	if Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): v.x+=1
-	if Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): v.y-=1
-	if Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): v.y+=1
+	for code in direction_order:
+		var d=DIRECTIONS[code]
+		if d.x!=0: v.x=d.x
+		else: v.y=d.y
+	return v
+
+func movement():
+	var v=keyboard_axis()
 	var axis=(v+stick).limit_length(1)
 	if pad_id>=0:
 		var pad=radial(Vector2(Input.get_joy_axis(pad_id,JOY_AXIS_LEFT_X),Input.get_joy_axis(pad_id,JOY_AXIS_LEFT_Y)),0.16)
@@ -772,8 +787,8 @@ func pointer(index,pos,down,moving):
 			joy_center=JOY
 			stick=Vector2.ZERO
 		else:
-			joy_center=pos+(joy_center-pos).limit_length(65.0)
-			stick=radial((pos-joy_center)/54.0,0.09)
+			joy_center=pos+(joy_center-pos).limit_length(STICK_TRAVEL)
+			stick=radial((pos-joy_center)/STICK_TRAVEL,0.085)
 	elif not down:
 		if fingers.has(index):
 			route(fingers[index],false,index)
@@ -781,8 +796,8 @@ func pointer(index,pos,down,moving):
 	elif not moving and (not practice or practice.active):
 		if pos.x<520 and pos.y>370 and joy_id==-99:
 			joy_id=index
-			joy_center=JOY if pos.distance_to(JOY)<=102 else pos
-			stick=radial((pos-joy_center)/54.0,0.09)
+			joy_center=pos+(JOY-pos).limit_length(STICK_TRAVEL) if pos.distance_to(JOY)<=102 else pos
+			stick=radial((pos-joy_center)/STICK_TRAVEL,0.085)
 		else:
 			for k in buttons:
 				if not buttons[k].disabled and buttons[k].get_global_rect().has_point(pos):
@@ -819,6 +834,10 @@ func _input(e):
 				return
 	if e is InputEventKey and not e.echo:
 		var key=e.physical_keycode if e.physical_keycode!=0 else e.keycode
+		if mode=="play" and key in DIRECTIONS:
+			track_direction(key,e.pressed)
+			get_viewport().set_input_as_handled()
+			return
 		if e.pressed and key==KEY_ESCAPE and mode=="kit":
 			gear.cancel()
 			return

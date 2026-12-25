@@ -3,30 +3,103 @@ extends RefCounted
 # Seconds and metres. The same rules run in drills and full matches.
 const BRAKE_WINDOW = 0.24
 const COUNTER_WINDOW = 0.36
-const CROSS_OPEN = 0.04
-const CROSS_CLOSE = 0.24
 const BODY_RADIUS = 0.93
+const HANDOFF = 7.0/60.0
+const SWIPE = 0.86
+const REACH_TIME = 0.22
+const DRIVE = 0.265
+const COURT_MIN=Vector2(-7.13,0.45)
+const COURT_MAX=Vector2(7.13,10.54)
 
-# Four ticks from rest, two to plant, five for a committed reversal.
-static func respond(prior,desired,speed,dt):
-	var rate=15.0
-	if desired.length_squared()<0.01: rate=30.0
-	elif prior.dot(desired)<0: rate=38.0
-	elif prior.length()>speed: rate=23.0
+# Shared by the server, local match and unacknowledged input replay.
+static func respond(prior,desired,speed,dt,stance=false):
+	var rate=20.0 if stance else 15.0
+	if desired.length_squared()<0.01: rate=42.0 if stance else 32.0
+	elif prior.dot(desired)<0: rate=48.0 if stance else 39.0
+	elif prior.length_squared()>1.0 and prior.normalized().dot(desired.normalized())<0.65:
+		rate=31.0 if stance else 25.0
+	elif prior.length()>speed: rate=30.0
 	return prior.move_toward(desired,speed*rate*dt)
 
-static func read_cut(g, p, _dt):
-	if p.cut_used or p.cut_time<CROSS_OPEN or p.cut_time>CROSS_CLOSE or g.direction_of(g.owner).length()<0.52:
-		return
-	var steer=g.direction_of(g.owner).normalized()
-	if steer.dot(p.burst)>0.48:
-		return
+static func start_burst(p,stick,fallback,duration):
+	p.cut_time=0.0
+	p.cut_used=false
+	p.stepback=false
+	p.last_cut=-1.0
+	p.directed=stick.length()>0.14
+	p.burst=stick.normalized() if p.directed else fallback.normalized()
+	if p.burst.is_zero_approx(): p.burst=Vector2.UP
+	p.dash=duration
+
+static func retreat(p,rim):
+	p.stepback=true
 	p.cut_used=true
-	p.burst=steer
-	p.dash=maxf(p.dash,0.155)
-	p.lean=0.2
-	g.moves.cross+=1
-	g.msg("變向換手",0.43)
+	p.directed=false
+	p.burst=rim.direction_to(p.pos)
+	if p.burst.is_zero_approx(): p.burst=Vector2.DOWN
+	p.dash=0.155
+	p.rest=maxf(p.rest,0.90)
+
+# Return true only on a planted crossover. Small corrections steer the
+# current drive. Only the first committed change can extend its duration.
+static func steer(p,stick,ball,chasing,target,dt):
+	p.cut_time+=dt
+	if p.stepback: return false
+	var amount=stick.length()
+	if not p.directed and amount>0.26: p.directed=true
+	if p.directed and amount<0.12 and p.cut_time>=0.065:
+		p.dash=0.0
+		return false
+	if chasing and not p.directed:
+		if p.pos.distance_to(target)<1.17:
+			p.dash=0.0
+		else:
+			p.burst=p.pos.direction_to(target)
+		return false
+	if amount<0.18: return false
+	var steer_to=stick.normalized()
+	var dot=p.burst.dot(steer_to)
+	if ball and dot<0.55 and amount>=0.40 and p.cut_time>=0.03 and p.cut_time-p.last_cut>=HANDOFF-0.001:
+		p.burst=steer_to
+		p.last_cut=p.cut_time
+		if not p.cut_used: p.dash=maxf(p.dash,0.166)
+		p.cut_used=true
+		return true
+	# Defer a fresh hard change for one tick so it cannot be mistaken for a
+	# soft steering correction. Never lock the stick after a previous cross.
+	if ball and dot<0.55 and p.cut_time<0.03: return false
+	if dot<0.0:
+		p.burst=steer_to
+	else:
+		p.burst=p.burst.rotated(clampf(p.burst.angle_to(steer_to),-dt*27.0,dt*27.0)).normalized()
+	return false
+
+static func burst_velocity(p,speed,defense):
+	var peak=10.9 if defense else 11.4
+	var power=smoothstep(0.0,0.085,p.dash)
+	var plant=1.0 if p.stepback else lerpf(0.78,1.0,smoothstep(0.0,0.048,p.cut_time-p.last_cut))
+	return p.burst*lerpf(speed,peak,power)*plant
+
+# Lateral slides are faster than backpedalling. No magnetic movement when
+# the stick is released, and the assist cannot oppose a player's direction.
+static func ground(prior,stick,speed,pos,stance,target,swipe,dt):
+	var desired=stick*speed
+	if stance and not stick.is_zero_approx():
+		var facing=pos.direction_to(target)
+		var inward=stick.dot(facing)
+		var across=stick-facing*inward
+		desired=(across*0.98+facing*inward*(0.90 if inward>0 else 0.82))*speed
+		if inward>0 and pos.distance_to(target)<1.08:
+			desired-=facing*desired.dot(facing)*0.85
+	if swipe>SWIPE-0.14: desired*=0.58
+	return respond(prior,desired,speed,dt,stance)
+
+static func lateral_axis(pos,rim):
+	var f=pos.direction_to(rim)
+	return Vector2(-f.y,f.x) if not f.is_zero_approx() else Vector2.RIGHT
+
+static func hand_offset(side,lean):
+	return side*(1.0-2.0*smoothstep(0.0,HANDOFF,lean))
 
 static func set_screen(g,i=0):
 	# Clamp the defender's path only when the player has actually got between
@@ -95,7 +168,7 @@ static func separate(g):
 						var square=driver.burst.dot(normal)>0.93
 						if driver.dash>0 and other.freeze<=0 and other.jump<=0 and square:
 							driver.dash=0.0
-							driver.freeze=0.045
+							driver.freeze=0.0
 							driver.velocity=driver.velocity.slide(normal)
 							share=0.95 if driver==a else 0.05
 							bump=true
@@ -117,7 +190,20 @@ static func separate(g):
 					if runner.velocity.dot(normal)<0:
 						runner.velocity=runner.velocity.slide(normal)
 						if runner.dash>0: runner.dash=0.0
+				# A planted defender holds the line. Preserve tangent velocity so
+				# either player can immediately peel away from contact.
+				if not pick and not box and i<3 and j>=3 and g.phase==g.Phase.LIVE:
+					var mark=j if i==g.owner else (i if j==g.owner else -1)
+					if mark>=0 and g.guarding_at(mark) and g.actors[mark].jump<=0:
+						var attacker=g.actors[g.owner]
+						var normal=line if i==g.owner else -line
+						if attacker.velocity.dot(normal)<0:
+							attacker.velocity=attacker.velocity.slide(normal)
+							share=0.94 if i==g.owner else 0.06
 				var offset=line*(space-dist)
 				a.pos+=offset*share
 				b.pos-=offset*(1.0-share)
-			a.pos=a.pos.clamp(Vector2(-7.13,0.45),Vector2(7.13,10.54))
+			var limited=a.pos.clamp(COURT_MIN,COURT_MAX)
+			if limited.x!=a.pos.x: a.velocity.x=0
+			if limited.y!=a.pos.y: a.velocity.y=0
+			a.pos=limited

@@ -290,9 +290,14 @@ func advance():
 		report_blocks()
 		if final or game.tick%2==0:
 			var acks=[]
-			for row in members:
+			var drives=[]
+			for i in 6:
+				var row=members[i]
 				acks.append([movement_ids.get(row.id,0),clampi(tick-last_input.get(row.id,tick),0,16)])
-			broadcast(["finish" if final else "frame",epoch,Wire.pack(game),game.notice,game.wind,acks,game.shot_kind])
+				var p=game.actors[i]
+				if p.dash>0 and game.human(i):
+					drives.append([i,roundi(p.burst.x*1000),roundi(p.burst.y*1000),roundi(p.cut_time*60),roundi(p.last_cut*60),p.cut_used,p.directed,p.stepback])
+			broadcast(["finish" if final else "frame",epoch,Wire.pack(game),game.notice,game.wind,acks,game.shot_kind,drives])
 		if final:
 			rank_event("win",0 if game.scores[0]>game.scores[1] else 1)
 			state="results"

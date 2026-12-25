@@ -15,7 +15,9 @@ var heard=0
 var rtt=0
 var blocked=false
 const Feet=preload("res://src/footwork.gd")
-const MAX_PREDICTION=9
+# Keep enough input to cross a missed 30 Hz snapshot at high latency.
+# The displacement cap below remains independent of the history length.
+const MAX_PREDICTION=12
 var inputs=[]
 var supports_timing=false
 var shot_started=-1
@@ -25,7 +27,10 @@ var previous_serial=-1
 var held_ticks=0
 var predicted_at=-1
 var predicted_pos=Vector2.ZERO
-var predicted_velocity=Vector2.ZERO
+var motion=Game.Athlete.new(0,0)
+var button_edges=[]
+var predicted_owner=-1
+var visual_hand=1.0
 var visual=[]
 var visual_tick=-1
 var grace={}
@@ -111,6 +116,8 @@ func remaining(id):
 func create_game(opening):
 	super(opening)
 	inputs.clear()
+	button_edges.clear()
+	predicted_owner=-1
 	shot_started=-1
 	last_ack=0
 	previous_serial=-1
@@ -127,6 +134,8 @@ func request(data,_fast=false):
 	if blocked and data[0]!="loaded": return
 	if data[0] in ["move","key"]:
 		var v=data[-1]
+		if data[0]=="key" and data[3] in ["pass","skill","dash"] and button_edges.size()<8:
+			button_edges.append([data[2],data[3],data[4],v])
 		data[-1]=[v.x,v.y]
 		data.append(maxi(0,game.tick))
 		if data[0]=="key" and data[3]=="shot":
@@ -201,6 +210,7 @@ func receive_text(text):
 					supports_timing=true
 					last_ack=ack[0]
 					ack_ticks=clampi(ack[1],0,16)
+			if data.size()>7: read_bursts(data[7])
 			if data[0]=="finish":
 				state="results"
 				revision+=1
@@ -232,12 +242,58 @@ func poll():
 		receive_text(packet.get_string_from_utf8())
 		if not ws: return
 
+func read_bursts(drives):
+	if not drives is Array or drives.size()>6: return
+	for info in drives:
+		if not info is Array or info.size()!=8: continue
+		if not info[0] is int or info[0]<0 or info[0]>=6: continue
+		if not info[1] is int or not info[2] is int or not info[3] is int or not info[4] is int: continue
+		if not info[5] is bool or not info[6] is bool or not info[7] is bool: continue
+		var p=game.actors[info[0]]
+		if p.dash<=0: continue
+		p.burst=Vector2(info[1],info[2]).normalized()
+		p.cut_time=info[3]/60.0
+		p.last_cut=info[4]/60.0
+		p.cut_used=info[5]
+		p.directed=info[6]
+		p.stepback=info[7]
+
+func replay_edge(edge,defense,ball,target):
+	var key=edge[1]
+	if key=="pass" and defense:
+		motion.guard=edge[2]
+		return
+	if not edge[2] or edge[0]<=last_ack: return
+	if key=="dash" and defense:
+		if motion.hand<=0 and game.phase==Game.Phase.LIVE:
+			motion.hand=Feet.SWIPE
+			motion.velocity=motion.velocity.limit_length(game.actors[seat].speed()*0.28)
+			motion.dash=0.0
+		return
+	if key=="dash" and ball and motion.dash>0 and not motion.stepback:
+		Feet.retreat(motion,Game.RIM)
+		return
+	if key=="skill" and not defense:
+		if not ball or game.signature(seat)!=0 or game.actors[seat].cd>0: return
+		Feet.start_burst(motion,edge[3],Game.RIM-motion.pos,0.37)
+		motion.rest=0.45
+	elif motion.rest<=0 and (key=="dash" or defense):
+		Feet.start_burst(motion,edge[3],target-motion.pos,Feet.DRIVE)
+		motion.rest=0.9
+
 # Re-simulate only directions that the server has not processed. This is
 # presentation state. Contact, shot timing and possession use server positions.
 func local_position(direction,dt):
 	var p=game.actors[seat]
-	if blocked or game.screening(seat) or game.phase in [Game.Phase.RESET,Game.Phase.FINAL] or p.dash>0 or p.jump>0 or p.freeze>0 or (game.owner==seat and game.charge>=0):
+	visual_hand=game.dribble_hand()
+	if predicted_owner!=game.owner:
 		inputs.clear()
+		if predicted_owner>=0: button_edges.clear()
+		predicted_owner=game.owner
+		predicted_at=-1
+	if blocked or game.screening(seat) or game.phase in [Game.Phase.RESET,Game.Phase.FINAL] or p.jump>0 or p.freeze>0 or (game.owner==seat and game.charge>=0):
+		inputs.clear()
+		button_edges.clear()
 		predicted_at=-1
 		return p.pos
 	if predicted_at!=game.tick:
@@ -249,27 +305,67 @@ func local_position(direction,dt):
 	# Keep a bounded scrollback even when a tab stalls or loses connectivity.
 	held_ticks=held_ticks+1 if serial==previous_serial else 0
 	previous_serial=serial
-	inputs.append([serial,direction,held_ticks])
+	inputs.append([serial,direction,held_ticks,button_edges])
+	button_edges=[]
 	if inputs.size()>MAX_PREDICTION: inputs.pop_front()
-	var speed=p.speed()*(0.82 if p.guard and game.defending(seat) else 1.0)
-	var target=p.pos
-	var velocity=p.velocity
+	var speed=p.speed()
+	var active=game.phase in [Game.Phase.LIVE,Game.Phase.PASS]
+	var defense=game.defending(seat) and active
+	var ball=game.owner==seat and game.phase==Game.Phase.LIVE
+	var focus=game.defense_target(seat) if defense else Game.RIM
+	motion.pos=p.pos
+	motion.velocity=p.velocity
+	motion.burst=p.burst if not p.burst.is_zero_approx() else p.velocity.normalized()
+	motion.cut_used=p.cut_used
+	motion.cut_time=p.cut_time
+	motion.last_cut=p.last_cut
+	motion.directed=p.directed
+	motion.stepback=p.stepback
+	motion.rest=p.rest
+	motion.hand=p.hand
+	motion.guard=p.guard
+	motion.dash=p.dash
+	motion.lean=p.lean
+	var side=game.hand_side
+	var had_drive=p.dash>0
+	const STEP=1.0/60.0
 	for row in inputs:
-		velocity=Feet.respond(velocity,row[1]*speed,speed,1.0/60.0)
-		target+=velocity/60.0
+		if active:
+			for edge in row[3]: replay_edge(edge,defense,ball,focus)
+		motion.dash=maxf(0,motion.dash-STEP)
+		motion.hand=maxf(0,motion.hand-STEP)
+		motion.lean=maxf(0,motion.lean-STEP)
+		motion.rest=maxf(0,motion.rest-STEP)
+		if motion.dash>0:
+			had_drive=true
+			if Feet.steer(motion,row[1],ball,defense,focus,STEP):
+				side=-side
+				motion.lean=maxf(0.0,Feet.HANDOFF-motion.lean)
+			if motion.dash<=0: motion.velocity=motion.velocity.limit_length(speed)
+		if motion.dash>0:
+			motion.velocity=Feet.burst_velocity(motion,speed,defense)
+		else:
+			motion.velocity=Feet.ground(motion.velocity,row[1],speed,motion.pos,defense and motion.guard,focus,motion.hand,STEP)
+		if ball and motion.lean<0.001 and not (motion.dash>0 and motion.cut_used):
+			var across=row[1].dot(Feet.lateral_axis(motion.pos,Game.RIM))
+			if absf(across)>0.46 and signf(across)!=side:
+				side=-side
+				motion.lean=Feet.HANDOFF
+		motion.pos+=motion.velocity*STEP
+	if ball: visual_hand=Feet.hand_offset(side,motion.lean)
+	var target=motion.pos
 	if predicted_at>=0 and predicted_pos.distance_squared_to(target)<0.64:
-		var next=Feet.respond(predicted_velocity,direction*speed,speed,dt)
-		var path=predicted_pos+next*dt
+		var path=predicted_pos+motion.velocity*dt
 		target=path.lerp(target,clampf(18*dt,0,1))
-		velocity=next
-	var displacement=(target-p.pos).limit_length(0.66)
+	var displacement=(target-p.pos).limit_length(1.55 if had_drive else 0.66)
 	for j in 6:
 		if j==seat or not game.actors[j].enabled: continue
 		var delta=p.pos-game.actors[j].pos
 		if (delta+displacement).length_squared()<Feet.BODY_RADIUS*Feet.BODY_RADIUS and delta.dot(displacement)<0:
-			displacement=displacement.slide(delta.normalized())
+			var normal=delta.normalized()
+			var available=maxf(0.0,delta.length()-Feet.BODY_RADIUS)
+			displacement-=normal*minf(0.0,displacement.dot(normal)+available)
 	predicted_at=game.tick
-	predicted_velocity=velocity
 	predicted_pos=(p.pos+displacement).clamp(Vector2(-7.13,0.45),Vector2(7.13,10.54))
 	return predicted_pos
 
@@ -284,4 +380,4 @@ func render(arena,dt,direction):
 		else: visual[i]=target
 	visual_tick=game.tick
 	visual[seat]=local_position(direction,dt)
-	arena.sync(game,dt,visual)
+	arena.sync(game,dt,visual,visual_hand)

@@ -30,7 +30,12 @@ export function courtProfile(p:any){
     throw new CourtError("位置配點超過上限");
   if(!Array.isArray(paths)||paths.length!==3||!paths.every((t,i)=>list(t,2,2)&&(!t[0]||mastery[i]>=1)&&(!t[1]||mastery[i]>=3)))
     throw new CourtError("天賦尚未解鎖");
-  return {version:1,nick:nick.trim(),number,role,hair,skill,games,wins,learned,mastery,builds,paths};
+  const kit=p.kit===undefined?[0,0,0,0,0,0]:p.kit;
+  const lv=budget-2;
+  if(!list(kit,6,8)||kit.slice(0,3).some(v=>v&&[1,3,7,12][(v-1)>>1]>lv)||
+     kit.slice(3).some((v,i)=>v&&(v>6||[1,4,8][i]>lv||kit.indexOf(v,3)!==i+3)))
+    throw new CourtError("裝備等級或符文配置有誤");
+  return {version:1,nick:nick.trim(),number,role,hair,skill,games,wins,learned,mastery,builds,paths,kit};
 }
 
 export function courtCareer(db:Pick<pg.Pool,"query">){

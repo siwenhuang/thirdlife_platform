@@ -21,11 +21,13 @@ const Growth=preload("res://src/growth.gd")
 var builds=[[],[],[],[],[]]
 var paths=[[],[],[]]
 var summary=""
+const Kit=preload("res://src/kit.gd")
+var kit=Kit.EMPTY.duplicate()
 var connected=false
 var cloud=null
 
 func portable():
-	var data={"version":1,"builds":[],"paths":[]}
+	var data={"kit":kit,"version":1,"builds":[],"paths":[]}
 	for k in ["nick","number","role","hair","skill","games","wins","learned","mastery"]:
 		data[k]=get(k)
 	for stats in builds: data.builds.append(stats if stats.size()==6 else Growth.BASE)
@@ -54,12 +56,20 @@ func import_player(raw):
 	for n in data.learned:
 		if n>2 or data.learned.count(n)>1: return false
 	var lv=1+mini(19,floori((data.games*60+data.wins*25+(40 if data.games else 0))/100.0))
+	var gear=Kit.EMPTY.duplicate()
+	if data.has("kit"):
+		if not data.kit is Array or data.kit.size()!=6: return false
+		for i in 6:
+			if not data.kit[i] is float or data.kit[i]!=floor(data.kit[i]) or data.kit[i]<0 or data.kit[i]>8: return false
+			gear[i]=int(data.kit[i])
+		if not Kit.valid(gear,lv): return false
 	for stats in data.builds:
 		if not Growth.valid([lv,stats,Growth.NONE],0): return false
 	for i in 3:
 		if data.mastery[i]>4 or not Growth.valid([lv,Growth.BASE,data.paths[i]],data.mastery[i]): return false
 	for k in ["nick","number","role","hair","skill","games","wins","learned","mastery","builds","paths"]:
 		set(k,data[k])
+	kit=gear
 	summary=""
 	saved=true
 	return true
@@ -73,7 +83,9 @@ func level():
 func loadout():
 	var stats=builds[role] if not builds[role].is_empty() else Growth.BASE
 	var picks=paths[skill] if not paths[skill].is_empty() else Growth.NONE
-	return [level(),stats.duplicate(),picks.duplicate()]
+	var data=[level(),stats.duplicate(),picks.duplicate()]
+	if kit!=Kit.EMPTY: data.append(kit.duplicate())
+	return data
 
 func available():
 	return level()+2-loadout()[1].reduce(func(a,b): return a+b,0)
@@ -138,6 +150,8 @@ func restore(path = SAVE):
 	if not learned.is_empty() and skill not in learned:
 		skill = learned[0]
 
+	var gear=cfg.get_value("growth","kit",Kit.EMPTY)
+	kit=gear.duplicate() if Kit.valid(gear,level()) else Kit.EMPTY.duplicate()
 	for i in 5:
 		var stats=cfg.get_value("growth","role"+str(i),Growth.BASE)
 		builds[i]=stats if Growth.valid([level(),stats,Growth.NONE],0) else []
@@ -159,6 +173,7 @@ func store_data(path = SAVE):
 		if not builds[i].is_empty(): cfg.set_value("growth","role"+str(i),builds[i])
 	for i in 3:
 		if not paths[i].is_empty(): cfg.set_value("growth","skill"+str(i),paths[i])
+	cfg.set_value("growth","kit",kit)
 	cfg.set_value("player","updated",int(Time.get_unix_time_from_system()*1000000))
 	saved = cfg.save(path) == OK
 	if OS.has_feature("web") and path==SAVE:

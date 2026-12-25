@@ -21,9 +21,10 @@ static func effect(i,n):
 	return ["移速 +%.1f%%"%(1.2*n),"突破冷卻 −%.1f 秒"%(0.1*n),"兩分跳投 +%d%%"%n,"三分命中 +%d%%"%n,"干擾半徑 +%d cm"%(3*n),"爭搶優勢 +%d cm"%(4*n)][i]
 
 static func valid(data,rank):
-	if not data is Array or data.size()!=3: return false
+	if not data is Array or data.size() not in [3,4]: return false
 	if not data[0] is int or data[0]<1 or data[0]>CAP: return false
 	if not data[1] is Array or data[1].size()!=6: return false
+	if data.size()==4 and not preload("res://src/kit.gd").valid(data[3],data[0]): return false
 	var cost=0
 	for n in data[1]:
 		if not n is int or n<0 or n>5: return false

@@ -61,14 +61,16 @@ jobs:
       - name: 六人跨執行個體與斷線重連
         env:
           COURT_TEST_DB: postgres://postgres:court_test@127.0.0.1:5432/postgres
-        run: timeout 90 node rooftop3x3/deploy/platform-test.mjs
+        run: |
+          timeout 90 node rooftop3x3/deploy/platform-test.mjs
+          timeout 90 node --import tsx rooftop3x3/deploy/rank-test.mjs
       - name: 兩個瀏覽器驗證籃球雲端存檔
         if: startsWith(github.event.head_commit.message, '[basketball]')
         timeout-minutes: 6
         run: |
           cp -r rooftop3x3/build/bundle/web dist/public/basketball
           npm install --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
-          PORT=18907 DEV_AUTH=1 node dist/server.js > /tmp/court-server.log 2>&1 &
+          PORT=18907 DEV_AUTH=1 DATABASE_URL=postgres://postgres:court_test@127.0.0.1:5432/postgres node dist/server.js > /tmp/court-server.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; tail -25 /tmp/court-server.log' EXIT
           curl -fsS --retry 8 --retry-connrefused --retry-delay 1 http://127.0.0.1:18907/ -o /dev/null

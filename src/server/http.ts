@@ -300,6 +300,16 @@ export function createHandler(d: Deps) {
       }
       return json(res,200,{email:w.email,owned:await s.playOwned(w.uid,now())});
     }
+    if (path === "/api/basketball/rank") {
+      const a=await member(req);
+      if(m==="GET")return json(res,200,await s.courtRank.summary(a.uid));
+      if(m!=="POST")throw new HttpError(405,"不支援的操作");
+      if(!req.headers["content-type"]?.startsWith("application/json"))throw new HttpError(415,"需要 JSON");
+      const b=await readJson(req,512,true);
+      if(b?.owner!==a.uid)throw new HttpError(403,"登入帳號已變更");
+      try{return json(res,200,await s.courtRank.queue(a.uid,b.action,b.rev,now()))}
+      catch(err){if(err instanceof CourtError)throw new HttpError(err.status,err.message);throw err}
+    }
     if (path === "/api/basketball/config" && m === "GET") return json(res,200,d.site.client);
     if (path === "/api/basketball/profile") {
       if(m!=="GET" && m!=="POST") throw new HttpError(405,"不支援的操作");

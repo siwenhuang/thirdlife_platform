@@ -90,5 +90,5 @@ const handle = createHandler({
 
 const port = Number(env.PORT) || 8080;
 const server = createServer((req, res) => void handle(req, res));
-attachCourt(server);
+attachCourt(server,{rank:store.courtRank});
 server.listen(port, () => console.log(`thirdlife platform on :${port}`));

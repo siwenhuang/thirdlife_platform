@@ -501,7 +501,10 @@ test("籃球雲端球員限會員本人使用，驗證養成上限和存檔版�
     assert.equal(r.data.profile.token,undefined);
     assert.deepEqual(r.data.profile.paths,profile.paths);
     assert.equal((await t.call(url,{as:"bob"})).data.profile,null);
-    for(const changes of [{wins:5},{number:11},{games:0},{learned:[1,1]},{mastery:[0,1,0]},
+    assert.equal((await t.call("/api/basketball/rank")).status,401);
+    assert.equal((await t.call("/api/basketball/rank",{as})).data.points,1000);
+    assert.equal((await t.call("/api/basketball/rank",{as,body:{owner:a.uid,action:"win"}})).status,400);
+    for(const changes of [{kit:[0,0,8,0,0,0]},{kit:[1,1,1,2,2,0]},{kit:[0,0,0,1,2,3]},{wins:5},{number:11},{games:0},{learned:[1,1]},{mastery:[0,1,0]},
       {builds:Array(5).fill([5,5,5,5,5,5])},{paths:[[1,1],[1,1],[1,1]]},{nick:"a\nb"}]){
       assert.equal((await t.call(url,{as,body:{...body,rev:1,profile:{...profile,...changes}}})).status,400);
     }

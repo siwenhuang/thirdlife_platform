@@ -5,6 +5,8 @@ const CACHE="court.v4"
 var ws
 var url=""
 var token=""
+var entry=""
+var ranked=false
 var absent=[]
 var outage=0
 var retry_at=0
@@ -123,6 +125,8 @@ func receive_text(text):
 			cache()
 		"reject": close(str(data[1]))
 		"welcome":
+			ranked=data.size()>4 and data[4]==true
+			entry=""
 			room_code=data[1]
 			local_id=data[2]
 			token=data[3]
@@ -191,7 +195,8 @@ func poll():
 	if ws.get_ready_state()!=WebSocketPeer.STATE_OPEN: return
 	if not hello_sent:
 		hello_sent=true
-		write(["enter",Wire.VERSION,room_code,token if token!="" else local_card()])
+		if entry!="": write(["queue",Wire.VERSION,room_code,entry])
+		else: write(["enter",Wire.VERSION,room_code,token if token!="" else local_card()])
 	if state=="countdown" and not blocked: countdown=maxi(0,countdown-1)
 	for i in mini(ws.get_available_packet_count(),128):
 		var packet=ws.get_packet()

@@ -127,6 +127,7 @@ function panel(heading:string,detail:string){
 }
 export function reset(){local();out=""}
 function closePanel(){
+  if(searching){void cancelRank();return}
   if(booting)local();
   else{++epoch;dialog.close()}
 }
@@ -221,4 +222,75 @@ export function resume(raw:string){
   booting=true;
   void show(id);
   return true;
+}
+
+let searching=false;
+const rankPath="/api/basketball/rank";
+async function ranking(action?:string){
+  const r=await fetch(rankPath,{method:action?"POST":"GET",
+    headers:{authorization:"Bearer "+await token(owner),"content-type":"application/json"},
+    body:action?JSON.stringify({owner,rev,action}):undefined,signal:AbortSignal.timeout(8500)});
+  const data=await r.json();
+  if(!r.ok)throw Error(data.error||"排位連線失敗");
+  return data;
+}
+function joinCourt(data:any){
+  searching=false;
+  out="rank:"+data.room+":"+data.ticket;
+  ++epoch;
+}
+function rankError(err:unknown){
+  searching=false;
+  panel("排位賽",err instanceof Error?err.message:"連線中斷，請稍後再試");
+  button("返回",closePanel);
+}
+async function cancelRank(){
+  if(!searching)return;
+  searching=false;
+  ++epoch;
+  panel("確認配對狀態","若已成局，會直接帶你進場。");
+  try{
+    const d=await ranking("cancel");
+    if(d.state==="ready")joinCourt(d);
+    else if(d.state==="forming")void search("poll");
+    else dialog.close();
+  }catch(e){rankError(e)}
+}
+async function search(action:string){
+  const ticket=++epoch;
+  searching=true;
+  const start=Date.now();
+  panel("正在配對","優先尋找積分接近的對手，六人到齊後自動開賽。");
+  const live=line("section","正在尋找球員…");
+  button("取消配對",()=>void cancelRank());
+  try{
+    while(searching&&ticket===epoch){
+      const data=await ranking(action);
+      if(ticket!==epoch)return;
+      if(data.state==="ready")return joinCourt(data);
+      if(data.state==="idle"||data.state==="active")throw Error(data.state==="active"?"已有進行中的對局，請回原分頁重連。":"配對已失效，請重新排隊。");
+      live.textContent=data.state==="forming"?"6 / 6   正在建立球場":data.count+" / 6   ·   已等待 "+Math.floor((Date.now()-start)/1000)+" 秒";
+      action="poll";
+      await new Promise(r=>setTimeout(r,1700));
+    }
+  }catch(e){if(ticket===epoch)rankError(e)}
+}
+export async function rank(){
+  if(!owner||busy||pending||blocked){
+    panel("六人排位賽",!owner?"請先建立球員，在「雲端存檔」登入第三人生並匯入或載入球員。":"請先完成雲端同步，再加入排位賽。");
+    button("返回",closePanel,true);
+    return;
+  }
+  const ticket=++epoch;
+  panel("排位賽","讀取積分中…");
+  try{
+    const d=await ranking();
+    if(ticket!==epoch)return;
+    const tier=d.points>=1600?"巔峰":d.points>=1400?"鑽石":d.points>=1200?"黃金":d.points>=1000?"白銀":"青銅";
+    panel("3 × 3   /   排位賽","六人真人對戰。自動分隊，開賽後不能換位或用電腦補位。");
+    line("section",tier+"    "+d.points+" 分     /     "+d.wins+" 勝   "+d.losses+" 敗"+(d.delta?"    ·    上場 "+(d.delta>0?"+":"")+d.delta:""));
+    line("p","勝 +20，敗 −20。開賽後主動離場或斷線超過 45 秒，僅離場者扣 25 分並記一敗。");
+    button("開始配對",()=>void search("join"),true);
+    button("返回",closePanel);
+  }catch(e){if(ticket===epoch)rankError(e)}
 }

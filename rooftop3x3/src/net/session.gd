@@ -147,9 +147,10 @@ func on_lost(id):
 	elif id==1:
 		ending=true
 
-func register(id,card):
+func register(id,card,fixed=-1):
 	if not valid_card(card) or find_seat(id)>=0 or count()>=6: return
 	for i in ORDER:
+		if fixed>=0 and i!=fixed: continue
 		if members[i]!=null: continue
 		members[i]={"id":id,"nick":card[0].strip_edges(),"number":card[1],"role":card[2],"hair":card[3],"skill":card[4],"rank":card[5],"growth":card[6].duplicate(true) if card.size()==7 else [1,Growth.BASE,Growth.NONE],"ready":false,"swap":-1}
 		break

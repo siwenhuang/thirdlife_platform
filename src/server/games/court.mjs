@@ -1,5 +1,6 @@
 // The platform is the only HTTP listener exposed to Cloud Run. Godot stays on loopback.
 // Same-instance players go directly to Godot. Only remote peers use the room bus.
+import {createInterface} from "node:readline";
 import { spawn } from "node:child_process";
 import { randomBytes, createHmac, createCipheriv, createDecipheriv } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -15,10 +16,24 @@ const replyChannel = worker => "tl_basketball_reply_"+worker;
 const ttl = 52000;
 const open = ws => ws.readyState===WebSocket.OPEN;
 
-function launch(directory, port, die) {
+function launch(directory, port, die, rank) {
   const child=spawn(join(directory,"godot"),["--headless","--path",join(directory,"game"),"--script","res://server/run.gd"],{
     stdio:["ignore","pipe","inherit"], env:{HOME:"/tmp",PATH:process.env.PATH,COURT_PORT:String(port),LANG:"C.UTF-8"}
   });
+  if(rank){
+    let order=Promise.resolve();
+    createInterface({input:child.stdout}).on("line",line=>{
+      const m=/^COURT_RANK ([a-f0-9]{48}) (play|win|quit|cancel) ([0-5])$/.exec(line);
+      if(!m)return;
+      order=order.then(async()=>{
+        for(let i=0;i<4;i++){
+          try{await rank.event(m[1],m[2],Number(m[3]));return}
+          catch{await new Promise(r=>setTimeout(r,250*(i+1)))}
+        }
+        console.error("Basketball settlement unavailable",m[1],m[2]);
+      });
+    });
+  }
   const ready=new Promise((resolve,reject)=>{
     let log="";
     const timer=setTimeout(()=>{child.kill();reject(Error("court startup timeout"));},9500);
@@ -103,7 +118,7 @@ class RoomBus {
   }
 }
 
-export function attachCourt(server,{directory=join(process.cwd(),"court"),port=9024,url=process.env.DATABASE_URL}={}) {
+export function attachCourt(server,{directory=join(process.cwd(),"court"),port=9024,url=process.env.DATABASE_URL,rank}={}) {
   if(!existsSync(join(directory,"godot")))return;
   const worker=id(), clients=new Map(), pipes=new Map(), owned=new Map();
   const wss=new WebSocketServer({noServer:true,perMessageDeflate:false,maxPayload:1024});
@@ -158,7 +173,7 @@ export function attachCourt(server,{directory=join(process.cwd(),"court"),port=9
   }
   async function connectGame(from,route,code,first){
     if(pipes.size>=84){reply(from,route,"close","");return;}
-    engine??=launch(directory,port,stopEngine);
+    engine??=launch(directory,port,stopEngine,rank);
     await engine.ready;
     if(from===worker&&!clients.has(route))return;
     const socket=new WebSocket("ws://127.0.0.1:"+port+"/court",{handshakeTimeout:3500,perMessageDeflate:false,maxPayload:8192});
@@ -177,6 +192,8 @@ export function attachCourt(server,{directory=join(process.cwd(),"court"),port=9
           setup=(async()=>{
             if(owned.has(number) || (bus && !await bus.reserve(number)))throw Error("duplicate code");
             owned.set(number,Date.now());
+            const hello=JSON.parse(first);
+            if(hello[0]==="rank")await rank.publish(hello[3][0],number);
           })();
         }
       }
@@ -193,8 +210,15 @@ export function attachCourt(server,{directory=join(process.cwd(),"court"),port=9
   async function enter(c,text){
     let first;
     try{first=JSON.parse(text);}catch{return c.socket.close(1008);}
-    if(!Array.isArray(first)||first.length!==4||first[0]!=="enter"||(first[2]!==""&&!validCode(first[2])))return c.socket.close(1008);
+    if(!Array.isArray(first)||first.length!==4||!["enter","queue"].includes(first[0])||(first[2]!==""&&!validCode(first[2])))return c.socket.close(1008);
     c.code=first[2];
+    if(first[0]==="queue"){
+      const data=rank&&first[1]===4&&typeof first[3]==="string"&&await rank.claim(first[3],c.code);
+      if(!data){c.socket.send(JSON.stringify(["reject","配對已過期，請重新排隊"]));c.socket.close();return}
+      text=JSON.stringify(["rank",4,c.code,data]);
+    }else if(first[1]!==4||!(Array.isArray(first[3])||typeof first[3]==="string")){
+      c.socket.close(1008);return;
+    }
     if(url){
       bus??=new RoomBus(url,worker,routePacket,stopBus);
       await bus.ready;
@@ -222,6 +246,11 @@ export function attachCourt(server,{directory=join(process.cwd(),"court"),port=9
       if(binary||++c.packets>150)return socket.close(1008);
       const text=data.toString();
       if(c.code===null){enter(c,text).catch(()=>socket.close(1012));return;}
+      // Only the authenticated gateway can introduce an internal ranked entry.
+      if(!text.startsWith("~")){
+        try{if(!["key","move","leave","loaded","ready","fill","start","again","seat"].includes(JSON.parse(text)?.[0]))return}
+        catch{return}
+      }
       if(c.remote)bus?.post(roomChannel(c.code),["data",worker,route,text]);
       else {
         const p=pipes.get(route);

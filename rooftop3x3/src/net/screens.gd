@@ -43,9 +43,10 @@ func launch():
 		connect_cloud(previous[1],previous[2])
 	else: menu()
 
-func connect_cloud(code="",token=""):
+func connect_cloud(code="",token="",entry=""):
 	cleanup()
 	room=Internet.new(m.career)
+	room.entry=entry
 	room.open_public(code,token)
 	wait_page()
 
@@ -101,7 +102,8 @@ func menu(message="",success=false):
 	status=m.words(p,message if message!="" else hint,130,509,1020,52,19,m.CYAN if success else (m.RED if message!="" else "d2e3f7"))
 	m.button(p,"返回主場",130,581,185,56,leave)
 	m.button(p,"球員培養  ·  %d 點"%c.available(),328,581,203,56,m.gym.open.bind(true),"21605f",18)
-	if public_mode: m.words(p,"WASD 移動     J 傳球     K 突破     L 投籃     I 技能",539,581,611,56,18,m.CYAN)
+	m.button(p,"裝備與潛能",545,581,189,56,m.gear.open.bind(true),"29496b",19)
+	if public_mode: m.button(p,"排位賽    /    自動配對",754,581,396,56,m.open_rank,m.GOLD,21)
 	else: m.button(p,"本機六席連線自測",874,581,276,56,self_test)
 
 func after_editor():
@@ -175,11 +177,12 @@ func lobby():
 	revision=room.revision
 	var p=m.panel
 	var mine=room.members[room.seat]
+	var ranked=room is Internet and room.ranked
 	m.plate(p,68,43,1144,634,"0b1831fa",22)
-	m.words(p,"房號   "+room.room_code,111,69,325,56,32,m.GOLD,true)
+	m.words(p,"3 × 3    排位" if ranked else "房號   "+room.room_code,111,69,325,56,32,m.GOLD,true)
 	var ip=ips[ip_index] if room.hosting and not ips.is_empty() else room.address
 	if room is Internet:
-		m.button(p,"複製邀請連結",440,75,270,45,share,"25446c",19)
+		if not ranked: m.button(p,"複製邀請連結",440,75,270,45,share,"25446c",19)
 		latency_label=m.words(p,"測量中",718,75,130,45,17,m.CYAN)
 	elif room.hosting and ips.size()>1:
 		m.button(p,"房主 IP   "+ip+"    ›",442,75,397,45,cycle_ip,"20375a",19)
@@ -195,16 +198,17 @@ func lobby():
 			var row=room.members[i]
 			var y=200+j*94
 			if row==null:
+				if ranked: continue
 				m.button(p,"＋    移到這個空位",x,y,520,82,room.switch_to.bind(i),"142542",19)
 				continue
 			var me=i==room.seat
 			var away=room is Internet and row.id in room.absent
-			var title=("#%02d   "%row.number)+row.nick+("  ·  你" if me else "")+("  ·  房主" if row.id==1 else "")
+			var title=("#%02d   "%row.number)+row.nick+("  ·  你" if me else "")+("  ·  房主" if row.id==1 and not ranked else "")
 			m.plate(p,x,y,520,82,"213955" if me else "192c49",11,tint if me else "354f72",2 if me else 1)
 			m.words(p,title,x+16,y+6,391,39,20,tint,true)
 			m.words(p,Career.POSITIONS[row.role]+"    /    "+Career.SKILLS[row.skill]+" Lv."+str(row.rank+1),x+16,y+42,320,33,16,"c4d4ed",true)
 			m.words(p,"斷線" if away else ("已準備" if row.ready else "未準備"),x+323,y+19,86,44,17,m.CYAN if row.ready else "9eafcb")
-			if not me:
+			if not me and not ranked:
 				var invite=row.swap==room.seat
 				var label="同意" if invite else ("取消" if mine.swap==i else "換位")
 				m.button(p,label,x+417,y+17,89,48,room.switch_to.bind(i),m.GOLD if invite else "304c72",18)
@@ -216,6 +220,10 @@ func lobby():
 	if mine.swap!=-1: hint="等待對方同意。取消邀請或按準備可撤回。"
 	if room is Internet and room.blocked: hint="等待玩家重新連線，原席位保留 45 秒。"
 	copied=m.words(p,hint,109,486,1062,59,20,"dce7f8")
+	if ranked:
+		m.words(p,"球員到齊後自動開賽",492,578,449,61,22,m.GOLD)
+		m.button(p,"退出配對",109,578,181,61,menu)
+		return
 	m.button(p,"解散房間" if room.hosting else "離開房間",109,578,181,61,menu)
 	m.button(p,"取消準備" if mine.ready else "我準備好了",665,578,234,61,room.ready_up,"31476b" if mine.ready else m.CYAN,22)
 	if room.hosting and room is Internet and room.count()<6:
@@ -236,7 +244,7 @@ func confirm_exit():
 	var p=m.panel
 	m.plate(p,309,203,662,304,m.INK,18)
 	m.words(p,"比賽仍在進行",340,231,600,59,31,m.GOLD)
-	m.words(p,"你是房主，離場將解散房間，本場不計戰績。" if room.hosting else "離開後其餘玩家會回到房間，本場不計戰績。",320,304,640,57,20)
+	m.words(p,"排位中途離場會扣 25 分，並記一敗。" if room is Internet and room.ranked else "你是房主，離場將解散房間，本場不計戰績。" if room.hosting else "離開後其餘玩家會回到房間，本場不計戰績。",320,304,640,57,20)
 	m.button(p,"確定離場",364,393,241,63,menu)
 	m.button(p,"繼續比賽",651,393,262,63,back_to_match,m.CYAN,22)
 
@@ -276,6 +284,11 @@ func results():
 		m.words(p,"#%02d   "%row.number+row.nick+("    ·    你" if me else ""),190,y,330,50,20,color,true)
 		for j in 5:
 			m.words(p,str([a.points,a.assists,a.rebounds,a.blocks,a.steals][j]),522+j*116,y,116,50,21)
+	if room is Internet and room.ranked:
+		m.words(p,"排位勝利   +20" if won else "排位落敗   −20（最低 0 分）",174,587,425,58,23,m.GOLD)
+		m.words(p,m.career.summary,194,539,893,40,19,m.CYAN)
+		m.button(p,"返回大廳查詢積分",768,589,342,59,menu,m.CYAN,20)
+		return
 	m.button(p,"解散房間" if room.hosting else "離開房間",171,589,195,59,menu)
 	m.words(p,m.career.summary if m.career.saved else "本機存檔失敗",194,539,893,40,19,m.CYAN)
 	m.words(p,"離房後可調整培養配置",383,589,350,59,18,"cedff8")

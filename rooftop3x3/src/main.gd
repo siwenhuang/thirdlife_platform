@@ -51,6 +51,14 @@ var net_ui
 var pause_button
 var online_edit=false
 var gym
+var gear
+var timing_meter
+var meter_line
+var hold_start=-1
+var compact=false
+var stick_pad
+var stick_label
+var keyboard_line
 var cloud_button
 var cloud_poll=0.0
 
@@ -74,6 +82,7 @@ func _ready():
 	layer.add_child(ui)
 	net_ui=preload("res://src/net/screens.gd").new(self)
 	gym=preload("res://src/training_room.gd").new(self)
+	gear=preload("res://src/locker_kit.gd").new(self)
 	create_hud()
 	rebuild()
 	home()
@@ -88,6 +97,9 @@ func cloud_control(parent,x,y,w,h):
 	if not career.cloud: return
 	cloud_button=button(parent,str(career.cloud.label()),x,y,w,h,open_cloud,"29496b",18)
 
+func open_rank():
+	if career.cloud: career.cloud.rank()
+
 func open_cloud():
 	if career.cloud and mode in ["home","net_menu"]:
 		career.cloud.open(career.portable())
@@ -100,6 +112,10 @@ func sync_account(dt):
 	if is_instance_valid(cloud_button): cloud_button.text=str(career.cloud.label())
 	var raw=career.cloud.take()
 	if not raw is String or raw.is_empty(): return
+	if raw.begins_with("rank:"):
+		var invitation=raw.split(":")
+		if invitation.size()==3: net_ui.connect_cloud(invitation[1],"",invitation[2])
+		return
 	var loading=mode=="cloud_loading"
 	var network=mode=="net_menu"
 	if raw=="guest":
@@ -207,20 +223,28 @@ func create_hud():
 	badges.block_tip.add_theme_constant_override("outline_size",10)
 	badges.block_tip.add_theme_color_override("font_outline_color",Color(INK))
 	pause_button=button(screen,"暫停  P",1140,22,116,48,pause_game,INK)
-	plate(screen,31,512,162,162,"10203d77",81,"ffffff9f",3)
+	stick_pad=plate(screen,31,512,162,162,"10203d77",81,"ffffff9f",3)
 	knob=plate(screen,77,558,70,70,"e1efffc3",35,"ffffff",3)
-	words(screen,"WASD",38,679,148,30,16)
+	stick_label=words(screen,"WASD",38,679,148,30,16)
 	for row in [["pass",980,562,100],["dash",1070,454,95],["shot",1101,559,126],["skill",850,602,109]]:
 		var id=row[0]
 		var b=button(screen,"",row[1],row[2],row[3],row[3] if id!="skill" else 76,Callable(),GOLD if id=="shot" else (CYAN if id=="skill" else "162644ee"),21 if id=="shot" else 18,16 if id=="skill" else 68)
 		b.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		buttons[id]=b
+	keyboard_line=words(screen,"",859,654,407,52,17,"eef6ff")
+	keyboard_line.add_theme_constant_override("outline_size",7)
+	keyboard_line.add_theme_color_override("font_outline_color",Color(INK))
 	plate(screen,282,658,550,46,"0b162ef0",23)
 	badges.hint=words(screen,"",282,658,550,46,17)
 	badges.flash=words(screen,"",767,142,485,47,26,GOLD)
 	badges.flash.add_theme_constant_override("outline_size",10)
 	badges.flash.add_theme_color_override("font_outline_color",Color(INK))
 
+	timing_meter=plate(screen,473,543,334,44,"091529ed",9,"456482",1)
+	plate(timing_meter,16,18,302,9,"485972",4)
+	plate(timing_meter,16+302*(Game.PURE-Game.GREEN)/Game.RELEASE,13,302*2*Game.GREEN/Game.RELEASE,19,CYAN,3)
+	meter_line=plate(timing_meter,16,8,4,28,"ffffff",2)
+	timing_meter.visible=false
 	contest_bg=plate(screen,23,81,190,45,"0a1832ee",9)
 	badges.pressure=words(contest_bg,"",0,0,190,45,18,CYAN)
 	training=Control.new()
@@ -276,6 +300,7 @@ func home():
 	button(panel,"六人連線    3 對 3",978,34,263,63,net_ui.menu,CYAN,23)
 	button(panel,"球員培養    ·    %d 點"%career.available(),978,110,263,56,gym.open,"215875",20)
 	cloud_control(panel,978,179,263,52)
+	button(panel,"裝備與潛能",978,245,263,52,gear.open,"274566",20)
 	plate(panel,36,586,1208,104,"0c172ff7",16)
 	words(panel,"Lv.%d   /   #"%career.level()+str(career.number)+"   "+career.nick,61,596,395,47,26,CYAN,true)
 	words(panel,Career.POSITIONS[career.role]+"    ·    "+Career.SKILLS[career.skill]+"  Lv."+str(1+career.mastery[career.skill]),62,641,460,35,19,"e0eaf8",true)
@@ -469,10 +494,10 @@ func help():
 	var rows=[
 		"每場 2 分鐘，先拿 11 分勝出。平手時下一球決勝。",
 		"青綠圈為空檔，橘圈為輕微干擾，紅圈為嚴重干擾。",
-		"移動    WASD  /  方向鍵  /  左側搖桿",
+		"WASD 移動，Shift 控速，鬆開方向急停再投。",
 		"J    傳球或要球。防守按住盯防，出手後按住卡位。",
 		"K   持球突破可反向換手，無球切入，防守時抄截。",
-		"L    輕點假投，按住跳投。防守蓋火鍋，落球時跳搶籃板。",
+		"L   輕點假投，綠區放開跳投。防守封阻，落球時搶板。",
 		"I     持球用招牌技，防守加速回追。P 單機暫停／連線離場。"]
 	for i in rows.size():
 		words(panel,rows[i],282,157+53*i,730,49,20,CYAN if i==2 else "ffffff",true)
@@ -564,6 +589,11 @@ func update_hud():
 		badges.pressure.add_theme_color_override("font_color",Color(Contest.COLORS[grade]))
 	var off=game.team==own_side
 	var own = game.owner==local
+	var held=(Time.get_ticks_msec()-hold_start)/1000.0 if hold_start>=0 else -1.0
+	if not own or game.phase!=Game.Phase.LIVE or held>0.7: hold_start=-1
+	var meter=held if hold_start>=0 and game.online else game.charge
+	timing_meter.visible=own and game.phase==Game.Phase.LIVE and meter>=0
+	meter_line.position.x=14+302*clampf(meter/Game.RELEASE,0,1)
 	var board = game.phase==Game.Phase.BOARD
 	var shot=game.phase==Game.Phase.SHOT
 	var coming=game.phase==Game.Phase.PASS and game.receiver==local
@@ -578,6 +608,8 @@ func update_hud():
 	if coming: buttons.shot.text="L\n接球即投"
 	buttons.skill.text="I\n"+((Career.SKILLS[career.skill] if ability_cd<=0 else "%d 秒"%ceili(ability_cd)) if off else "加速")
 	buttons.skill.disabled=game.phase!=Game.Phase.LIVE or (off and (not own or ability_cd>0)) or (not off and who.rest>0)
+	if compact:
+		keyboard_line.text=("%s   %s   %s   %s"%[buttons["pass"].text,buttons.dash.text,buttons.shot.text,buttons.skill.text]).replace("\n"," ")
 	if board:
 		badges.hint.text="按住 J 卡位，球落向白圈時按 L 搶板"
 	elif game.phase==Game.Phase.RESET:
@@ -587,7 +619,7 @@ func update_hud():
 	elif not own:
 		badges.hint.text="按 J 示意要球，接球前按住 L 直接投籃" if game.online else "跑位按 J 要球，接球前按住 L 可直接投籃"
 	else:
-		badges.hint.text="輕點 L 假投，按住跳投，方向加 J 傳球"
+		badges.hint.text="綠區放開 L   /   輕點假投   /   方向 + J 傳球"
 
 	if practice: drill_hud()
 
@@ -597,7 +629,8 @@ func movement():
 	if Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): v.x+=1
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): v.y-=1
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): v.y+=1
-	return (v+stick).limit_length(1)
+	var axis=(v+stick).limit_length(1)
+	return axis*0.48 if Input.is_physical_key_pressed(KEY_SHIFT) else axis
 
 func _physics_process(dt):
 	sync_account(dt)
@@ -629,6 +662,8 @@ func _notification(what):
 		else: pause_game()
 
 func command(k,down):
+	if k=="shot":
+		hold_start=Time.get_ticks_msec() if down and game.owner==game.active else -1
 	if game.online:
 		if not net_ui.room: return
 		net_ui.room.press(k,down,movement())
@@ -659,9 +694,24 @@ func pointer(index,pos,down,moving):
 					break
 	knob.position=JOY-Vector2(35,35)+stick*50
 
+func set_compact(value):
+	if compact==value: return
+	compact=value
+	for b in buttons.values(): b.visible=not value
+	stick_pad.visible=not value
+	stick_label.visible=not value
+	knob.visible=not value
+	keyboard_line.visible=value
+
 func _input(e):
+	if mode=="play":
+		if e is InputEventKey and e.pressed: set_compact(true)
+		elif e is InputEventScreenTouch or e is InputEventMouseButton: set_compact(false)
 	if e is InputEventKey and not e.echo:
 		var key=e.physical_keycode if e.physical_keycode!=0 else e.keycode
+		if e.pressed and key==KEY_ESCAPE and mode=="kit":
+			gear.cancel()
+			return
 		if e.pressed and key==KEY_ESCAPE and mode=="growth":
 			gym.cancel()
 			return

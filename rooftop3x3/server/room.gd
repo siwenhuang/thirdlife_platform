@@ -11,7 +11,27 @@ var next_id=1
 var history=[]
 var hints={}
 var hint_release=-1
+var duel=""
 var destroyed=false
+
+func rank_event(action,value=0):
+	if duel!="": print("COURT_RANK ",duel," ",action," ",value)
+
+func admit_rank(link,data):
+	var slot=data[1]
+	if data[0]!=duel or state!="lobby" or members[slot]!=null or not valid_card(data[2]): return "配對資料無效"
+	var id=slot+1
+	register(id,data[2],slot)
+	members[slot].ready=true
+	tokens[id]=Crypto.new().generate_random_bytes(24).hex_encode()
+	note="排位賽  /  等待其餘球員，自動開賽"
+	attach_client(link,id)
+	return ""
+
+func stop_rank(reason):
+	destroyed=true
+	for link in links.values(): link.reject(reason)
+	links.clear()
 var idle=0
 
 func _init(c):
@@ -61,7 +81,7 @@ func attach_client(link,id):
 	deadlines.erase(id)
 	idle=0
 	reset_input(id)
-	link.write(JSON.stringify(["welcome",room_code,id,tokens[id]]))
+	link.write(JSON.stringify(["welcome",room_code,id,tokens[id],duel!=""]))
 	if state!="lobby":
 		link.write(JSON.stringify(["restore",epoch,members,state,countdown,Wire.pack(game),game.notice,game.opening,game.wind]))
 	roster()
@@ -94,6 +114,17 @@ func lost(link,voluntary=false):
 func expire(id):
 	deadlines.erase(id)
 	tokens.erase(id)
+	if duel!="":
+		if state=="results":
+			if links.is_empty(): destroyed=true
+			return
+		if state=="play":
+			rank_event("quit",id-1)
+			stop_rank("有球員離場，僅離場者扣 25 分")
+		else:
+			rank_event("cancel")
+			stop_rank("開賽前有人離開，本場不計分")
+		return
 	if id==1:
 		destroyed=true
 		for link in links.values(): link.reject("房主離開或未於 45 秒內重連，房間已關閉")
@@ -176,6 +207,7 @@ func report_blocks():
 func input_from(link,data):
 	var id=link.id
 	if destroyed or links.get(id)!=link or data.size()<2 or not data[1] is int or data[1]!=epoch: return
+	if duel!="" and data[0] not in ["loaded","key","move"]: return
 	idle=0
 	match data[0]:
 		"start","fill":
@@ -211,6 +243,12 @@ func advance():
 	if idle>=60*900 and state in ["lobby","results"]:
 		expire(1)
 		return
+	if duel!="" and state in ["lobby","loading","countdown"] and tick>4200:
+		rank_event("cancel")
+		stop_rank("球員未到齊，請重新配對")
+		return
+	if duel!="" and state=="lobby" and count()==6 and deadlines.is_empty():
+		begin_round(false)
 	if dirty: roster()
 	if not deadlines.is_empty(): return
 	if state=="loading":
@@ -220,6 +258,10 @@ func advance():
 			countdown=180
 			broadcast(["count",epoch,countdown])
 		elif wait_ticks>1800:
+			if duel!="":
+				rank_event("cancel")
+				stop_rank("載入逾時，本場不計分")
+				return
 			state="lobby"
 			epoch+=1
 			for row in members: row.ready=false
@@ -229,6 +271,7 @@ func advance():
 		countdown-=1
 		if countdown==0:
 			state="play"
+			rank_event("play")
 			broadcast(["go",epoch])
 		elif countdown%60==0: broadcast(["count",epoch,countdown])
 	elif state=="play":
@@ -241,5 +284,6 @@ func advance():
 		if final or game.tick%2==0:
 			broadcast(["finish" if final else "frame",epoch,Wire.pack(game),game.notice,game.wind])
 		if final:
+			rank_event("win",0 if game.scores[0]>game.scores[1] else 1)
 			state="results"
 			idle=0

@@ -286,6 +286,12 @@ func build_hoop():
 func player(i,career):
 	var root = group(self,Vector3.ZERO)
 	var torso = group(root,Vector3.ZERO)
+	var style=preload("res://src/kit.gd")
+	var build=custom[i].get("growth",[]) if not custom.is_empty() else (career.loadout() if i==0 else [])
+	var outfit=build[3] if build.size()==4 else style.EMPTY
+	var colors=["f9f7ed",CHALK,""]
+	for n in 3:
+		if outfit[n]: colors[n]=style.COLORS[(outfit[n]-1)>>1]
 	var jersey = "1374dc" if i<3 else "ef3b48"
 	var shorts = "133365" if i<3 else "791d38"
 	var trim = "61ffff" if i<3 else "ffbb57"
@@ -303,18 +309,21 @@ func player(i,career):
 		tube(leg,Vector3(0,-0.32,0),0.181,0.181,0.044,trim)
 		tube(leg,Vector3(0,-0.44,0),0.10,0.121,0.25,skin)
 		tube(leg,Vector3(0,-0.555,0),0.109,0.115,0.13,CHALK)
-		oval(leg,Vector3(0,-0.63,0.05),Vector3(0.285,0.23,0.44),"f9f7ed")
+		oval(leg,Vector3(0,-0.63,0.05),Vector3(0.285,0.23,0.44),colors[0])
 		box(leg,Vector3(0,-0.69,0.07),Vector3(0.275,0.065,0.37),shorts)
 		box(leg,Vector3(0,-0.57,0.155),Vector3(0.24,0.066,0.065),jersey)
 		var arm = group(torso,Vector3(s*0.348,1.20,0))
 		arms.append(arm)
 		oval(arm,Vector3(0,-0.225,0),Vector3(0.23,0.64,0.23),skin)
-		tube(arm,Vector3(0,-0.396,0),0.111,0.111,0.09,CHALK)
+		tube(arm,Vector3(0,-0.396,0),0.118,0.118,0.12,colors[1])
 		oval(arm,Vector3(0,-0.528,0),Vector3.ONE*0.252,skin)
 		var tag = text3(torso,Vector3(0,1.006,s*0.354),str(custom[i].number if not custom.is_empty() else [career.number,11,35,4,23,15][i]),0.29,"ffffff")
 		if s<0:
 			tag.rotation.y=PI
 	var head = group(torso,Vector3(0,1.715,0))
+	head.scale=Vector3.ONE*0.75
+	head.position.y=1.665
+	if outfit[2]: tube(head,Vector3(0,0.108,-0.05),0.514,0.514,0.116,colors[2])
 	oval(head,Vector3.ZERO,Vector3(0.91,0.885,0.844),skin)
 	oval(head,Vector3(0,0.195,-0.052),Vector3(1.0,0.79,0.914),hair)
 	oval(head,Vector3(0,-0.014,-0.17),Vector3(0.92,0.696,0.655),hair)
@@ -357,7 +366,7 @@ func sync(game,dt,display_positions=[]):
 			var travel=maxf(0,game.release_pos.distance_to(game.RIM)-0.44)
 			loc=game.release_pos+approach*travel*glide*clampf((game.tick-game.release_tick)/18.0,0,1)
 		var dir = target_pos - p.pos
-		if p.velocity.length()>1.5 and not owns:
+		if p.velocity.length()>1.5 and not owns and not game.guarding_at(i):
 			dir = p.velocity
 		if game.boxing_at(i)>=0:
 			dir=game.landing-p.pos
@@ -382,9 +391,15 @@ func sync(game,dt,display_positions=[]):
 		if game.guarding_at(i):
 			a.body.position.y-=0.075
 			a.body.rotation.x+=0.12
+		var sliding=game.guarding_at(i) and not attack and p.jump<=0
+		var lateral=clampf(p.velocity.dot(Vector2(cos(angle),-sin(angle)))/4.0,-1,1)
+		if sliding:
+			a.body.rotation.z-=0.12*lateral
+			a.body.position.y-=0.06
 		for j in 2:
 			var side = 2*j-1
-			a.legs[j].rotation.x = side*swing*0.57+jump*0.36
+			a.legs[j].rotation.z=(0.22*side+0.24*swing*lateral) if sliding else 0.0
+			a.legs[j].rotation.x = side*swing*(0.20 if sliding else 0.57)+jump*0.36
 			if finishing and game.shot_kind!=Contest.Kind.JUMPER:
 				a.legs[j].rotation.x = jump*(0.86 if j==0 else -0.83)
 			a.arms[j].scale.y=1.0
@@ -401,12 +416,12 @@ func sync(game,dt,display_positions=[]):
 				a.arms[j].rotation.x=0.47
 				a.arms[j].rotation.z=side*1.24
 			elif p.jump>0 or (owns and (game.charge>=0 or game.wind>0 or game.fake_time>0)):
-				a.arms[j].rotation.x = -2.84
+				a.arms[j].rotation.x = -1.5-1.34*clampf(game.charge/0.24,0,1) if owns and game.charge>=0 else -2.84
 				a.arms[j].rotation.z = -side*0.23
 			elif p.hand>0:
 				a.arms[j].rotation.x=-1.55
 			elif owns and j==(0 if not game.human(i) or game.hand_side>0 else 1):
-				a.arms[j].rotation.x=-0.55-absf(sin(t*7.5))*0.76
+				a.arms[j].rotation.x=-0.55-absf(sin(game.dribble_phase()))*0.76
 	var pos = avatars[game.active].base.position
 	indicator.position = pos+Vector3.UP*0.083
 	hero_tag.position = pos+Vector3.UP*(avatars[game.active].body.position.y+2.78)
@@ -437,4 +452,3 @@ func sync(game,dt,display_positions=[]):
 	if target_ring.visible:
 		target_ring.position = avatars[game.target()].base.position + Vector3.UP*0.069
 	net.scale.y = 1.0+0.38*sin(minf(1.0,game.elapsed*2.6)*PI) if game.last_shot_hit else 1.0
-

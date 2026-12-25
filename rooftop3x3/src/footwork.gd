@@ -3,7 +3,8 @@ extends RefCounted
 # Seconds and metres. The same rules run in drills and full matches.
 const BRAKE_WINDOW = 0.24
 const COUNTER_WINDOW = 0.36
-const BODY_RADIUS = 0.93
+const Balance=preload("res://src/balance.gd")
+const BODY_RADIUS = Balance.WIDTH
 const HANDOFF = 7.0/60.0
 const SWIPE = 0.86
 const REACH_TIME = 0.22
@@ -159,23 +160,14 @@ static func separate(g):
 				if box: share=0.06 if box_a else 0.94
 				elif a.jump>0 and not a.rebounding: share=0.03
 				elif b.jump>0 and not b.rebounding: share=0.97
-				var bump=false
-				if i<3 and j>=3 and g.phase==g.Phase.LIVE:
-					var driver=a if i==g.owner else (b if j==g.owner else null)
-					if driver:
-						var other=b if driver==a else a
-						var normal=-line if driver==a else line
-						var square=driver.burst.dot(normal)>0.93
-						if driver.dash>0 and other.freeze<=0 and other.jump<=0 and square:
-							driver.dash=0.0
-							driver.freeze=0.0
-							driver.velocity=driver.velocity.slide(normal)
-							share=0.95 if driver==a else 0.05
-							bump=true
-							if not g.online and i==0:
-								g.moves.contact+=1
-								g.msg("防守擋下突破" if driver==a else "正面擋下！",0.5)
-				if not bump and not box:
+				var mark=j if i==g.owner else (i if j==g.owner else -1)
+				var matchup=not box and not pick and mark>=0 and i<3 and j>=3 and g.phase==g.Phase.LIVE and a.jump<=0 and b.jump<=0 and a.freeze<=0 and b.freeze<=0
+				if matchup:
+					if i==g.owner:
+						share=Balance.collide(g,a,j,-line,share)
+					else:
+						share=1.0-Balance.collide(g,b,i,line,1.0-share)
+				elif not box:
 					if a.dash>0 or b.dash>0:
 						var runner=a if a.dash>0 else b
 						var tangent=runner.burst.slide(line)
@@ -190,16 +182,6 @@ static func separate(g):
 					if runner.velocity.dot(normal)<0:
 						runner.velocity=runner.velocity.slide(normal)
 						if runner.dash>0: runner.dash=0.0
-				# A planted defender holds the line. Preserve tangent velocity so
-				# either player can immediately peel away from contact.
-				if not pick and not box and i<3 and j>=3 and g.phase==g.Phase.LIVE:
-					var mark=j if i==g.owner else (i if j==g.owner else -1)
-					if mark>=0 and g.guarding_at(mark) and g.actors[mark].jump<=0:
-						var attacker=g.actors[g.owner]
-						var normal=line if i==g.owner else -line
-						if attacker.velocity.dot(normal)<0:
-							attacker.velocity=attacker.velocity.slide(normal)
-							share=0.94 if i==g.owner else 0.06
 				var offset=line*(space-dist)
 				a.pos+=offset*share
 				b.pos-=offset*(1.0-share)

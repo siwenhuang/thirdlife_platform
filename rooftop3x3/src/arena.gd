@@ -405,7 +405,8 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 			var travel=maxf(0,game.release_pos.distance_to(game.RIM)-0.44)
 			loc=game.release_pos+approach*travel*glide*clampf((game.tick-game.release_tick)/18.0,0,1)
 		var dir = target_pos - p.pos
-		if motion.length()>1.5 and not game.guarding_at(i) and p.jump<=0:
+		var checking=not attack and p.jump<=0 and game.phase==game.Phase.LIVE and (p.recover>0 or (not game.human(i) and dir.length()<2.35))
+		if motion.length()>1.5 and not game.guarding_at(i) and not checking and p.jump<=0:
 			if owns and bouncing:
 				# Keep the ball and the torso on the same side on a retreat.
 				var forward=dir.normalized()
@@ -457,7 +458,17 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 		if protected:
 			a.body.position.y-=0.075
 			a.body.rotation.x+=0.12
-		var sliding=game.guarding_at(i) and not attack and p.jump<=0
+		var sliding=(checking or game.guarding_at(i)) and not attack and p.jump<=0
+		var tilt=p.recover/game.Balance.RECOVERY
+		var loaded=tilt*p.overrun.dot(Vector2(cos(a.base.rotation.y),-sin(a.base.rotation.y)))
+		if tilt>0:
+			a.body.rotation.z-=0.37*loaded
+			a.body.position.y-=0.12*tilt
+			a.body.rotation.y=lerpf(a.body.rotation.y,0.35*loaded,minf(1,dt*17))
+		if p.contact_load>0:
+			var impact=sin(PI*clampf(p.contact_load/0.14,0,1))
+			a.body.rotation.x-=0.24*impact
+			a.body.position.y-=0.07*impact
 		var lateral=clampf(motion.dot(Vector2(cos(angle),-sin(angle)))/4.0,-1,1)
 		a.stance=move_toward(a.stance,1.0 if sliding else 0.0,dt*15)
 		if a.stance>0:
@@ -468,7 +479,7 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 			var side = 2*j-1
 			a.legs[j].rotation.z=a.stance*(0.32*side+0.17*swing*lateral)+a.load*(0.14*side+0.16*swing*a.weight)
 			var plant=0.16+0.51*a.stance+0.30*a.load
-			var flex=plant+maxf(0,side*cos(a.step))*running*(0.42 if sliding else 0.89)+jump*0.31
+			var flex=plant+0.48*maxf(0.0,side*loaded)+maxf(0,side*cos(a.step))*running*(0.42 if sliding else 0.89)+jump*0.31
 			a.knees[j].rotation.x=flex
 			var travel=1.0
 			if handling or sliding:
@@ -480,6 +491,9 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 			a.arms[j].scale.y=1.0
 			a.arms[j].rotation.z = side*(0.24 if attack else (1.37 if game.guarding_at(i) else 1.0))
 			a.arms[j].rotation.x = -side*swing*0.43
+			if checking:
+				a.arms[j].rotation.z=side*(1.24-0.38*tilt)+0.31*loaded
+				a.legs[j].rotation.z+=0.19*loaded
 			if p.jump>0 and game.tick-p.block_tick<38:
 				a.elbows[j].rotation.x=0.0
 				a.arms[j].rotation.x=Contest.arm_angle(game,i)

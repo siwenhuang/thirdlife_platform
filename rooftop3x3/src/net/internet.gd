@@ -191,6 +191,7 @@ func receive_text(text):
 			if not Wire.apply(game,data[5],data[6],data[9] if data.size()>9 else null):
 				close("同步失敗，請重新連線。")
 				return
+			Game.Balance.apply(game,data[10] if data.size()>10 else [])
 			state=data[3]
 			countdown=data[4]
 			game.wind=data[8] if data.size()>8 else 0.0
@@ -211,6 +212,7 @@ func receive_text(text):
 					last_ack=ack[0]
 					ack_ticks=clampi(ack[1],0,16)
 			if data.size()>7: read_bursts(data[7])
+			Game.Balance.apply(game,data[8] if data.size()>8 else [])
 			if data[0]=="finish":
 				state="results"
 				revision+=1
@@ -313,6 +315,10 @@ func local_position(direction,dt):
 	var defense=game.defending(seat) and active
 	var ball=game.owner==seat and game.phase==Game.Phase.LIVE
 	var focus=game.defense_target(seat) if defense else Game.RIM
+	motion.recover=p.recover
+	motion.role=p.role
+	motion.stats=p.stats
+	motion.overrun=p.overrun
 	motion.pos=p.pos
 	motion.velocity=p.velocity
 	motion.burst=p.burst if not p.burst.is_zero_approx() else p.velocity.normalized()
@@ -332,6 +338,7 @@ func local_position(direction,dt):
 	for row in inputs:
 		if active:
 			for edge in row[3]: replay_edge(edge,defense,ball,focus)
+		motion.entry_velocity=motion.velocity
 		motion.dash=maxf(0,motion.dash-STEP)
 		motion.hand=maxf(0,motion.hand-STEP)
 		motion.lean=maxf(0,motion.lean-STEP)
@@ -351,6 +358,8 @@ func local_position(direction,dt):
 			if absf(across)>0.46 and signf(across)!=side:
 				side=-side
 				motion.lean=Feet.HANDOFF
+		if motion.recover>0:
+			motion.velocity=Game.Balance.recover_step(motion,motion.velocity,motion.guard,STEP)
 		motion.pos+=motion.velocity*STEP
 	if ball: visual_hand=Feet.hand_offset(side,motion.lean)
 	var target=motion.pos

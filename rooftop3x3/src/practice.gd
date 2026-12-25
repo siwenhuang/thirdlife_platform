@@ -1,7 +1,7 @@
 extends RefCounted
 const Game = preload("res://src/match.gd")
 const Contest = preload("res://src/contest.gd")
-const NAMES = ["急停與變向","假投真切","跳投封阻","上籃封阻","灌籃封阻","卡位搶板","籃下三選一","兩拍封阻","單挑搶五"]
+const NAMES = ["急停與變向","假投真切","跳投封阻","上籃封阻","灌籃封阻","卡位搶板","籃下三選一","兩拍封阻","單挑搶五","變向過人"]
 const GUIDE = [
 	"橫移後放開方向，立即按住 L。也可按 K 突破再反向。",
 	"點一下 L 騙起防守者，接著按 K，切入後按住 L。",
@@ -11,7 +11,8 @@ const GUIDE = [
 	"按住 J 卡住身後對手，白圈出現後稍等再按 L。",
 	"按住 L 上籃，抬球時接 K 拉桿，或按 J 分球。",
 	"看球決定起跳。直接上籃抓第一拍，收球換手等第二拍。",
-	"先得 5 分獲勝，搶下籃板或抄截就能反攻。"
+	"先得 5 分獲勝，搶下籃板或抄截就能反攻。",
+	"先橫移引防守跟上，反向按 K，再斜切過肩。"
 ]
 var index
 var game
@@ -38,7 +39,7 @@ func reset_rep():
 	result=""
 	report=""
 	game=Game.new(profile,1700+index*10+attempts)
-	game.setup(0 if index<2 or index in [6,8] else 1)
+	game.setup(0 if index<2 or index in [6,8,9] else 1)
 	game.drill=mini(index,2)
 	for i in 6:
 		game.actors[i].enabled=i==0 or (i==3 and index!=0)
@@ -54,6 +55,10 @@ func reset_rep():
 		rival.pos=game.RIM+lane*distance
 		me.pos=rival.pos-lane*1.16
 		game.ai_wait=1.38
+	if index==9:
+		game.drill=9
+		me.pos=Vector2(0,7.6)
+		rival.pos=Vector2(0,6.31)
 	if index==8:
 		game.drill=8
 		game.clock=60.0
@@ -99,6 +104,18 @@ func step(dt,direction):
 		passed_in_air=game.origin.y>1.53 and game.actors[0].jump>0
 	game.step(dt,direction)
 	var g=game
+	if index==9:
+		var me=g.actors[0]
+		var d=g.actors[3]
+		var lead=d.pos.distance_to(g.RIM)-me.pos.distance_to(g.RIM)
+		if g.moves.beat>0 and lead>0.24:
+			record(true,"甩開防守！","已超前 %.2f 公尺，取得攻框路線"%lead)
+		elif g.phase!=Game.Phase.LIVE or g.age>7:
+			var tip="等防守者往一側移動，再反向切入"
+			if g.moves.beat>0: tip="已晃開，再往籃框加速切入"
+			elif g.moves.contact>0: tip="撞上正面，試著從外側肩膀切過"
+			record(false,"再試一次",tip)
+		return
 	if index==8:
 		if g.phase==Game.Phase.FINAL:
 			var win=g.scores[0]>g.scores[1]

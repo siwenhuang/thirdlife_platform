@@ -356,7 +356,8 @@ func drill_menu():
 		var y=204+floori(i/3.0)*153
 		var tip=["煞停拔起，或突破後換手","騙起防守者，往空檔切入","球離手前起跳","追上舉球動作","等對手往籃框移動","擋住身後對手再跳"][i]
 		button(panel,Practice.NAMES[i]+"\n"+tip,x,y,310,134,begin_drill.bind(i),"213d5d" if i<2 or i in [5,6] else "214d53",20,13)
-	words(panel,"T 切換原速、半速、逐格。逐格時按 F 前進一格。R 重來，P 暫停。",157,510,981,47,19,"dce9fa",true)
+	words(panel,"T 切換速度　 F 逐格前進　 R 重來　 P 暫停",157,510,620,47,19,"dce9fa",true)
+	button(panel,"變向過人",854,507,270,55,begin_drill.bind(9),CYAN,22)
 	button(panel,"返回主場",156,581,206,56,abandon)
 	button(panel,"籃下三選一",382,581,218,56,begin_drill.bind(6),"225976",20)
 	button(panel,"兩拍封阻",618,581,218,56,begin_drill.bind(7),"225976",20)
@@ -419,6 +420,11 @@ func drill_hud():
 		return
 	tally.text="%s    %d / %d 成功"%[Practice.NAMES[i],practice.hits,practice.attempts]
 	badges.report.text=practice.report if not practice.active else ("按 R 重來   ·   P 暫停" if i<2 or i in [5,6] else "黃條是出手窗口，綠條是手臂有效期")
+	if i==9 and practice.active:
+		var mark=game.actors[3]
+		var late=mark.recover>0
+		var tip="往籃框切入" if game.moves.beat>0 else ("反向切過肩" if late or absf(mark.load_velocity.x)>2.2 else "橫移引開防守")
+		badges.report.text=tip+"   ·   橫向距離 %.2f 公尺"%absf(mark.pos.x-game.actors[0].pos.x)
 	if not practice.active:
 		badges.flash.text=practice.result
 		
@@ -688,6 +694,8 @@ func update_hud():
 		elif game.charge>=0 and game.charge<0.32:
 			badges.hint.text="方向 + J 分球   /   看準綠區放開 L"
 		elif who.dash>0 and not who.stepback: badges.hint.text="換方向切入   /   再按 K 後撤   /   L 急停拔起"
+	if who.recover>0 and not off:
+		badges.hint.text="失去重心　按住 J 鬆開方向站穩，再回追"
 	if practice: drill_hud()
 	if pad_hints:
 		keyboard_line.text=pad_text(keyboard_line.text)

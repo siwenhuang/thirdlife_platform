@@ -2,6 +2,7 @@ extends RefCounted
 # Pure court model. Positions use metres on X/Z. Rendering does not decide possession.
 const Contest = preload("res://src/contest.gd")
 const Growth=preload("res://src/growth.gd")
+const Balance=preload("res://src/balance.gd")
 const Feet = preload("res://src/footwork.gd")
 enum Phase { LIVE, PASS, SHOT, BOARD, RESET, FINAL }
 const RIM = Vector2(0,1.45)
@@ -170,7 +171,7 @@ var block_by=-1
 var released_mark=-1
 var personal_boards=0
 var resolved_boards=0
-var moves={"brake":0,"cross":0,"fake":0,"contact":0,"box":0,"catch":0}
+var moves={"wrong_foot":0,"beat":0,"brake":0,"cross":0,"fake":0,"contact":0,"box":0,"catch":0}
 var box_target=-1
 var box_credit=0.0
 var stop_window=0.0
@@ -205,6 +206,14 @@ var next_team = 0
 var last_shot_hit = false
 
 class Athlete:
+	var start_pos=Vector2.ZERO
+	var entry_velocity=Vector2.ZERO
+	var load_velocity=Vector2.ZERO
+	var overrun=Vector2.ZERO
+	var recover=0.0
+	var protect=0.0
+	var beaten=false
+	var contact_load=0.0
 	var stats=Growth.BASE
 	var talents=Growth.NONE
 	func train(data):
@@ -299,6 +308,7 @@ func setup(t):
 	last_shot_hit = false
 	for i in 6:
 		var p = actors[i]
+		Balance.clear(p)
 		p.pos = OFFENSE[i%3] if (i < 3) == (team == 0) else DEFENSE[i%3]
 		p.velocity = Vector2.ZERO
 		p.pending=""
@@ -326,6 +336,7 @@ func msg(s, seconds = 0.88):
 
 func transition(new_phase, seconds):
 	if phase==Phase.LIVE:
+		for a in actors: Balance.clear(a)
 		for i in 6:
 			if not defending(i) and (screening(i) or actors[i].plant>0): drop_pick(i)
 	phase = new_phase
@@ -373,6 +384,7 @@ func secure(i):
 	box_credit=0.0
 	box_target=-1
 	for a in actors:
+		Balance.clear(a)
 		a.pending=""
 		a.guard=false
 		a.plant=0
@@ -428,7 +440,7 @@ func dribble_phase():
 	return age*5.65+actors[owner].stride*0.16
 
 func dribble_hand():
-	return Feet.hand_offset(hand_side,actors[owner].lean) if human(owner) else 1.0
+	return Feet.hand_offset(hand_side,actors[owner].lean) if human(owner) or drill==8 else 1.0
 
 func change_hand(side,committed=false):
 	var p=actors[owner]
@@ -653,7 +665,7 @@ func steal_chance(i):
 	var gap_to_ball=Vector2(ball.x,ball.z).distance_to(defender.pos)
 	var exposed=clampf((1.63-gap_to_ball)/0.98,0.0,1.0)
 	if exposed<=0: return 0.0
-	var rate=0.10+0.61*exposed
+	var rate=(0.10+0.61*exposed)*(1.0-0.65*defender.recover/Balance.RECOVERY)
 	if fake_time>0 or charge>=0: rate*=0.48
 	return rate if human(i) else rate*0.42
 
@@ -877,7 +889,8 @@ func think(dt):
 		elif p.rest<=0 and possession>2.5 and (gap(owner)<1.85 or rng.randf()<0.43):
 			var side=Vector2(-to_rim.y,to_rim.x)
 			if side.dot(defender.pos-p.pos)>0: side=-side
-			sprint(owner,to_rim+side*0.92)
+			sprint(owner,side+to_rim*0.32)
+			handle_ball(p,p.burst)
 			ai_wait=0.60
 		elif gap(owner)<1.68 and defender.jump<=0 and possession>2.2 and rng.randf()<0.36:
 			fake_time=Feet.COUNTER_WINDOW
@@ -909,6 +922,7 @@ func walk(i,dt):
 		p.landing_lock=false
 		p.freeze=maxf(p.freeze,0.085)
 	if not p.enabled or p.jump>0.08 or p.freeze>0:
+		p.recover=0.0
 		return
 	if i==owner and at_rim(): return
 	if p.plant>0:
@@ -942,7 +956,21 @@ func walk(i,dt):
 			if i==owner and charge>=0: intent*=0.1
 			p.velocity=Feet.ground(prior,intent,speed,p.pos,stance,target_pos,p.hand,dt)
 	elif p.dash>0:
-		p.velocity=p.burst*10.7
+		if drill==8 and i==owner and phase==Phase.LIVE:
+			# Read a real step, never the defender's input. Attack the far
+			# shoulder only if the marker followed the first move.
+			var intent=p.burst
+			if not p.cut_used and p.cut_time>=0.078:
+				var forward=p.pos.direction_to(RIM)
+				var side=Feet.lateral_axis(p.pos,RIM)
+				if side.dot(p.burst)<0: side=-side
+				var chasing=actors[0].load_velocity.dot(side)>1.6
+				intent=(forward+side*(-1.12 if chasing else 0.86)).normalized()
+			if Feet.steer(p,intent,true,false,RIM,dt):
+				change_hand(-hand_side,true)
+			p.velocity=Feet.burst_velocity(p,speed,false)
+		else:
+			p.velocity=p.burst*10.7
 	else:
 		var dest = p.pos
 		var attack = (i<3)==(team==0)
@@ -965,8 +993,11 @@ func walk(i,dt):
 					dest = Vector2(-actors[owner].pos.x,5.8)
 		else:
 			var mark = team*3+i%3
-			var opponent = actors[mark].pos
+			var opponent = actors[mark].start_pos
 			dest = opponent.move_toward(RIM,1.29 if mark==owner else 2.25)
+			if mark==owner and phase==Phase.LIVE and charge<0 and drill not in [2,7]:
+				var side=Feet.lateral_axis(opponent,RIM)
+				dest+=side*clampf(actors[mark].load_velocity.dot(side)*0.078,-0.59,0.59)
 			speed *= 0.92 if mark==owner else 0.66
 			if phase==Phase.LIVE and mark==owner and p.pos.distance_to(opponent)<1.47 and p.rest<=0:
 				if at_rim():
@@ -976,11 +1007,16 @@ func walk(i,dt):
 				elif (drill<0 or drill==8) and charge<0 and wind<=0 and rng.randf()<dt*0.41:
 					steal(i)
 		p.velocity = ((dest-p.pos)/dt).limit_length(speed*0.86)
+		if not attack and phase==Phase.LIVE and drill not in [2,7]:
+			p.velocity=prior.move_toward(p.velocity,dt*speed*18)
+	if p.recover>0:
+		p.velocity=Balance.recover_step(p,p.velocity,guarding_at(i),dt)
 	p.pos += p.velocity*dt
 	p.stride += p.velocity.length()*dt*3.7
 
 func move_all(dt):
 	var starting_team=team
+	for p in actors: Balance.sample(p,dt)
 	for i in 6:
 		walk(i,dt)
 		if team!=starting_team or phase==Phase.RESET:
@@ -994,7 +1030,9 @@ func move_all(dt):
 		Feet.set_screen(self)
 	else:
 		box_target=-1
+	if phase==Phase.LIVE: Balance.read_cut(self)
 	Feet.separate(self)
+	if phase==Phase.LIVE: Balance.check_lane(self)
 
 func resolve():
 	match phase:

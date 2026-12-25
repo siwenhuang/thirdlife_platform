@@ -17,6 +17,30 @@ var wins = 0
 var learned = []
 var mastery = [0,0,0]
 var saved = true
+const Growth=preload("res://src/growth.gd")
+var builds=[[],[],[],[],[]]
+var paths=[[],[],[]]
+var summary=""
+
+func xp():
+	return mini(1900,games*60+wins*25+(40 if games>0 else 0))
+
+func level():
+	return 1+floori(xp()/100.0)
+
+func loadout():
+	var stats=builds[role] if not builds[role].is_empty() else Growth.BASE
+	var picks=paths[skill] if not paths[skill].is_empty() else Growth.NONE
+	return [level(),stats.duplicate(),picks.duplicate()]
+
+func available():
+	return level()+2-loadout()[1].reduce(func(a,b): return a+b,0)
+
+func equip(stats,picks):
+	if not Growth.valid([level(),stats,picks],mastery[skill]): return false
+	builds[role]=stats.duplicate()
+	paths[skill]=picks.duplicate()
+	return true
 
 func restore(path = SAVE):
 	var cfg = ConfigFile.new()
@@ -37,6 +61,13 @@ func restore(path = SAVE):
 	if not learned.is_empty() and skill not in learned:
 		skill = learned[0]
 
+	for i in 5:
+		var stats=cfg.get_value("growth","role"+str(i),Growth.BASE)
+		builds[i]=stats if Growth.valid([level(),stats,Growth.NONE],0) else []
+	for i in 3:
+		var picks=cfg.get_value("growth","skill"+str(i),Growth.NONE)
+		paths[i]=picks if Growth.valid([level(),Growth.BASE,picks],mastery[i]) else []
+
 func store_data(path = SAVE):
 	var cfg = ConfigFile.new()
 	for k in ["nick","number","role","hair","skill","games","wins"]:
@@ -44,6 +75,10 @@ func store_data(path = SAVE):
 	for i in 3:
 		cfg.set_value("player","learned"+str(i),i in learned)
 		cfg.set_value("player","xp"+str(i),mastery[i])
+	for i in 5:
+		if not builds[i].is_empty(): cfg.set_value("growth","role"+str(i),builds[i])
+	for i in 3:
+		if not paths[i].is_empty(): cfg.set_value("growth","skill"+str(i),paths[i])
 	saved = cfg.save(path) == OK
 
 func can_learn(i):
@@ -62,9 +97,17 @@ func enroll(who, jersey, position_id, look, choice):
 	return true
 
 func reward(won, used):
+	var before=xp()
+	var old_level=level()
+	var rank=mastery[skill]
 	games += 1
 	if won:
 		wins += 1
 	if used:
 		mastery[skill] = mini(4,mastery[skill]+1)
-
+	summary="球員 Lv.%d"%level()
+	if xp()>before: summary+="  +%d XP"%(xp()-before)
+	else: summary+="  已滿級"
+	if level()>old_level: summary+="   能力點 +%d"%(level()-old_level)
+	if mastery[skill]>rank:
+		summary+="   "+("天賦解鎖" if mastery[skill]+1 in Growth.TIERS else "招式升級")

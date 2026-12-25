@@ -203,7 +203,7 @@ func render(arena,dt,direction):
 	var p=game.actors[seat]
 	var offset=Vector2.ZERO
 	if not blocked and game.phase==Game.Phase.LIVE and p.dash<=0 and p.jump<=0 and p.freeze<=0 and not p.guard and (game.owner!=seat or game.charge<0):
-		offset=direction*game.SPEEDS[p.role]*minf(0.105,rtt*0.001)
+		offset=direction*p.speed()*minf(0.105,rtt*0.001)
 	predict=predict.lerp(offset,clampf(dt*24,0,1))
 	# Split each two-tick network update over two draws. Never change physics coordinates.
 	var fresh=visual_tick!=game.tick

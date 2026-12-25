@@ -53,7 +53,8 @@ static func rebound_cost(g,i):
 		bonus=1.08*sin(PI*clampf(p.jump/0.64,0,1))
 	if (p.credit>0 if g.online else (i==0 and g.box_credit>0)) and d<2.15:
 		bonus+=0.40
-	return d-p.role*0.078-bonus
+		if g.signature(i)==2 and p.talents[1]==2: bonus+=0.15
+	return d-p.role*0.078-bonus-0.04*p.stats[5]
 
 static func separate(g):
 	# Two passes stop chains of three players from pushing each other through.
@@ -100,4 +101,3 @@ static func separate(g):
 				a.pos+=offset*share
 				b.pos-=offset*(1.0-share)
 			a.pos=a.pos.clamp(Vector2(-7.13,0.45),Vector2(7.13,10.54))
-

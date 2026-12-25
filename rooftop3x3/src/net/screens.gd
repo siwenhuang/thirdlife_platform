@@ -62,7 +62,7 @@ func share():
 	DisplayServer.clipboard_set(url)
 	copied.text="邀請網址   "+url
 
-func menu(message=""):
+func menu(message="",success=false):
 	pending_action=""
 	cleanup()
 	if m.game.online: m.rebuild()
@@ -76,7 +76,7 @@ func menu(message=""):
 	var c=m.career
 	var fresh=c.learned.is_empty()
 	m.plate(p,130,157,1020,86,"1c3052")
-	var profile="第一次上場？選擇開房或加入，接著設定你的球員。" if fresh and public_mode else "請先建立你的球員，選擇位置與招式。" if fresh else "#%d    %s      /      %s      /      %s"%[c.number,c.nick,Career.POSITIONS[c.role],Career.SKILLS[c.skill]]
+	var profile="第一次上場？選擇開房或加入，接著設定你的球員。" if fresh and public_mode else "請先建立你的球員，選擇位置與招式。" if fresh else "Lv.%d   #%d   %s    /    %s    /    %s"%[c.level(),c.number,c.nick,Career.POSITIONS[c.role],Career.SKILLS[c.skill]]
 	m.words(p,profile,157,173,760,54,22,m.GOLD,true)
 	m.button(p,"建立球員" if fresh else "編輯球員",938,173,188,54,editor,m.GOLD if fresh else "375074")
 	m.plate(p,130,269,380,228,"152843")
@@ -97,9 +97,10 @@ func menu(message=""):
 	var hint="每人操作自己的球員。六位真人全數準備後才會開賽。"
 	if public_mode: hint="人還沒到齊？房主可以讓電腦補上空位，下一場再邀朋友。"
 	if public_mode and invited!="": hint="已填入邀請房號，點「加入房間」即可。"
-	status=m.words(p,message if message!="" else hint,130,509,1020,52,19,m.RED if message!="" else "d2e3f7")
+	status=m.words(p,message if message!="" else hint,130,509,1020,52,19,m.CYAN if success else (m.RED if message!="" else "d2e3f7"))
 	m.button(p,"返回主場",130,581,185,56,leave)
-	if public_mode: m.words(p,"WASD 移動     J 傳球     K 突破     L 投籃     I 技能",520,581,630,56,18,m.CYAN)
+	m.button(p,"球員培養  ·  %d 點"%c.available(),328,581,203,56,m.gym.open.bind(true),"21605f",18)
+	if public_mode: m.words(p,"WASD 移動     J 傳球     K 突破     L 投籃     I 技能",539,581,611,56,18,m.CYAN)
 	else: m.button(p,"本機六席連線自測",874,581,276,56,self_test)
 
 func after_editor():
@@ -275,7 +276,8 @@ func results():
 		for j in 5:
 			m.words(p,str([a.points,a.assists,a.rebounds,a.blocks,a.steals][j]),522+j*116,y,116,50,21)
 	m.button(p,"解散房間" if room.hosting else "離開房間",171,589,195,59,menu)
-	m.words(p,"戰績已儲存" if m.career.saved else "本機存檔失敗",383,589,327,59,18,"cedff8")
+	m.words(p,m.career.summary if m.career.saved else "本機存檔失敗",194,539,893,40,19,m.CYAN)
+	m.words(p,"離房後可調整培養配置",383,589,350,59,18,"cedff8")
 	if room.hosting: m.button(p,"全員返回房間",768,589,342,59,room.return_lobby,m.GOLD,22)
 	else: m.words(p,"等候房主帶隊返回房間",768,589,342,59,20,m.GOLD)
 

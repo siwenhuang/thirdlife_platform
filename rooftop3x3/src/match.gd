@@ -1,6 +1,7 @@
 extends RefCounted
 # Pure court model. Positions use metres on X/Z. Rendering does not decide possession.
 const Contest = preload("res://src/contest.gd")
+const Growth=preload("res://src/growth.gd")
 const Feet = preload("res://src/footwork.gd")
 enum Phase { LIVE, PASS, SHOT, BOARD, RESET, FINAL }
 const RIM = Vector2(0,1.45)
@@ -40,6 +41,7 @@ func configure(players,local_seat,first=0):
 	for i in 6:
 		actors[i].number=roster[i].number
 		actors[i].role=roster[i].role
+		actors[i].train(roster[i].get("growth",[1,Growth.BASE,Growth.NONE]))
 	setup(first)
 var rng = RandomNumberGenerator.new()
 var actors = []
@@ -104,6 +106,13 @@ var next_team = 0
 var last_shot_hit = false
 
 class Athlete:
+	var stats=Growth.BASE
+	var talents=Growth.NONE
+	func train(data):
+		stats=data[1].duplicate()
+		talents=data[2].duplicate()
+	func speed():
+		return SPEEDS[role]*(1.0+0.012*stats[0])
 	var intent=Vector2.ZERO
 	var guard=false
 	var box=-1
@@ -146,6 +155,7 @@ func _init(career, game_seed = 0):
 		rng.randomize()
 	for i in 6:
 		actors.append(Athlete.new([profile.role,1,4,0,1,4][i],[profile.number,11,35,4,23,15][i]))
+	actors[0].train(profile.loadout())
 	setup(0)
 
 func setup(t):
@@ -301,6 +311,9 @@ func give(to):
 	passes += 1
 	transition(Phase.PASS,clampf(actors[to].pos.distance_to(actors[owner].pos)/17,0.18,0.57))
 
+func signature(i):
+	return roster[i].skill if online else profile.skill
+
 func shoot(strength, special = -1):
 	var p = actors[owner]
 	var d = p.pos.distance_to(RIM)
@@ -325,26 +338,31 @@ func shoot(strength, special = -1):
 	if (p.role==1 and pts==3) or (p.role==2 and pts==2) or (p.role>=3 and d<2):
 		rate += 0.12
 	rate -= tight*0.35 + maxf(0,d-7.5)*0.11
+	if pts==3: rate+=0.01*p.stats[3]
+	elif d>=2.4: rate+=0.01*p.stats[2]
 	if team==0:
 		stats.shots += 1
 	if human(owner):
 		rate += 0.09 if perfect else -0.08
-		if special==1 and tight<=0.0 and d<8.4:
-			rate = 1.0
+		if special==1:
+			if p.talents[0]==2: rate+=tight*0.10
+			if tight<=0.0 and d<(9.0 if p.talents[0]==1 else 8.4): rate=1.0
 		var label=Contest.DESCRIPTIONS[Contest.band(tight)]
 		if pull_up and special<0 and d>=2:
 			rate+=0.09*(1.0-tight)
 			moves.brake+=1
 			label="急停跳投・"+label
 		if catch_window>0 and special<0:
-			rate+=0.065*(1.0-tight)
+			var quick=signature(owner)==1 and p.talents[1]==2
+			rate+=(0.105 if quick else 0.065)*(1.0-tight)
 			moves["catch"]+=1
 			label="接球即投"
 		msg(label,0.61)
 	else:
 		rate -= 0.05
 	pull_up=false
-	last_rate=1.0-tight*0.16 if dunk else clampf(rate,0.035,1.0)
+	var penalty=0.08 if special==2 and p.talents[0]==2 else 0.16
+	last_rate=1.0-tight*penalty if dunk else clampf(rate,0.035,1.0)
 	good = rng.randf()<last_rate
 	p.jump = 0.48 if charge>0 or not human(owner) else 0.64
 	p.dash = 0.0
@@ -408,7 +426,12 @@ func sprint(i, direction, fast = false):
 	p.cut_used=false
 	p.dash = 0.37 if fast else 0.265
 	p.burst = direction.normalized() if direction.length()>0.1 else p.pos.direction_to(RIM)
-	p.rest = 0.45 if fast else 2.4
+	p.rest = 0.45 if fast else 2.4-0.1*p.stats[1]
+	if fast and owner==i and signature(i)==0:
+		if p.talents[0]==1: p.dash+=0.05
+		if p.talents[0]==2: p.rest-=0.2
+	elif not fast and signature(i)==0 and p.talents[1]==2:
+		p.rest-=0.2
 	if human(i) and owner==i:
 		hand_side=signf(p.burst.x) if absf(p.burst.x)>0.2 else hand_side
 		if fake_time>0:
@@ -525,7 +548,7 @@ func control(i,key,down=true):
 			if s==1 and d<=ARC:
 				if not online: msg("退到三分線外")
 				return
-			if s==2 and d>2.6:
+			if s==2 and d>(2.9 if p.talents[0]==1 else 2.6):
 				if not online: msg("再靠近籃框")
 				return
 			if s==0:
@@ -533,10 +556,10 @@ func control(i,key,down=true):
 			else:
 				shoot(0.72,s)
 			if online:
-				p.cd=16.0-2*roster[i].rank
+				p.cd=Growth.cooldown(roster[i].rank,p.talents)
 				p.used_skill=true
 			else:
-				cooldown = 16.0-2*profile.mastery[s]
+				cooldown = Growth.cooldown(profile.mastery[s],p.talents)
 				used = true
 			msg(profile.SKILLS[s],0.65)
 
@@ -561,7 +584,7 @@ func think(dt):
 
 func walk(i,dt):
 	var p = actors[i]
-	var speed = SPEEDS[p.role]
+	var speed = p.speed()
 	var prior=p.velocity
 	p.velocity = Vector2.ZERO
 	for k in ["dash","freeze","rest","jump","hand","lean","cd","credit","called"]:

@@ -29,6 +29,9 @@ func enter(idx,code="",token=""):
 	var link=Link.new()
 	var profile=Career.new()
 	profile.enroll("球員"+str(idx),20+idx,idx%5,idx%4,idx%3)
+	if idx==0 and token=="":
+		profile.reward(false,true)
+		profile.equip([1,1,0,0,1,1],[2,0])
 	link.client=Player.new(profile)
 	var c=link.client
 	c.state="connecting"
@@ -65,6 +68,9 @@ func run():
 	pump(190)
 	for p in peers: check(p.client.state=="play" and p.client.game.tick>0,"live")
 	var g=r.game
+	check(g.actors[0].stats==[1,1,0,0,1,1] and g.actors[0].talents==[2,0],"server growth")
+	for peer in peers:
+		check(peer.client.game.actors[0].stats==g.actors[0].stats and peer.client.game.actors[0].talents==[2,0],"growth sync")
 	var defender=peers[1].client
 	defender.move(Vector2.RIGHT)
 	pump(5)
@@ -121,6 +127,7 @@ func run():
 	check(enter(0,code,"x".repeat(48)).error!="","token denied")
 	var restored=enter(0,code,creator.client.token)
 	check(restored.id==1 and restored.client.game.tick==frozen,"resumed")
+	check(restored.client.game.actors[0].stats==[1,1,0,0,1,1] and restored.client.game.actors[0].talents==[2,0],"restore original growth")
 	peers[0]=restored
 	hub.receive(creator,JSON.stringify(["move",r.epoch,77,[-1,0],g.tick]))
 	check(g.actors[0].intent==Vector2.ZERO,"stale socket")

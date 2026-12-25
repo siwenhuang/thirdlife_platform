@@ -21,6 +21,7 @@ jobs:
           import {chromium} from 'playwright-core';
           const browser=await chromium.launch({channel:"chrome",args:["--enable-unsafe-swiftshader","--use-angle=swiftshader","--disable-dev-shm-usage"]});
           const p=await browser.newPage({viewport:{width:1280,height:720}});
+          let trainingSaved=false, trainingRestored=false;
           let welcomes=0, prior="", mismatch=false, ready=false, mixed=false, live=false, restored=false;
           p.on("pageerror",e=>console.log("JS error",e.message.slice(0,220)));
           p.on("console",m=>{if(m.type()==="error")console.log("browser",m.text().slice(0,200))});
@@ -34,6 +35,9 @@ jobs:
             s.on("framereceived",({payload})=>{
             const [k,room,id]=JSON.parse(payload.toString());
             if(k==="room" && id[0]?.ready)ready=true;
+            const trained=()=>JSON.stringify(id[0]?.growth)==="[1,[2,1,0,0,0,0],[0,0]]";
+            if(k==="room" && socket===1 && trained())trainingSaved=true;
+            if(k==="restore" && trained())trainingRestored=true;
             if(k==="start")mixed=id.filter(m=>m?.bot).length===5;
             if(["welcome","restore","go","reject","start"].includes(k))console.log("Socket",socket,k);
             if(k==="frame"){
@@ -51,13 +55,19 @@ jobs:
             await p.goto(process.env.COURT,{timeout:60000});
             await p.locator("#status").waitFor({state:"detached",timeout:90000});
             await wait(4500);
-            for(const [x,y] of [[1025,198],[945,617],[319,450]]){
+            for(const [x,y] of [[1025,198],[945,617],[428,608],[542,163],[1080,647]]){
               await p.mouse.click(x,y,{delay:180});
               await wait(1800);
             }
+            await wait(2500);
+            await p.reload();
+            await p.locator("#status").waitFor({state:"detached",timeout:90000});
+            await wait(4500);
+            await p.mouse.click(319,450,{delay:180});
             for(let i=0;i<20&&!welcomes;i++)await wait(500);
             if(!welcomes)throw Error("No room welcome after enrollment");
-            console.log("PASS: Chrome created a room from a fresh profile");
+            if(!trainingSaved)throw Error("Position preset not persisted across reload");
+            console.log("PASS: Chrome created a room with saved point allocation after reload");
             await wait(1400);
             await p.mouse.click(780,610,{delay:180});
             for(let i=0;i<30&&!ready;i++)await wait(400);
@@ -71,7 +81,7 @@ jobs:
             await p.reload();
             for(let i=0;i<80&&(!restored||freshFrames<4||!input||welcomes<2);i++)await wait(500);
             console.log({welcomes,serial,mismatch,restored,freshFrames,input,oldTick,newTick});
-            if(welcomes<2||mismatch||!restored||freshFrames<4||newTick<=oldTick||!input)throw Error("Tab did not return to its seat");
-            console.log("PASS: same room and seat after Chrome reload");
+            if(!trainingRestored||welcomes<2||mismatch||!restored||freshFrames<4||newTick<=oldTick||!input)throw Error("Tab did not return to its seat");
+            console.log("PASS: same room, growth and seat after Chrome reload");
           }finally{await browser.close()}
           JS

@@ -17,7 +17,7 @@ static func band(value):
 
 static func radius(g,i):
 	var p=g.actors[i]
-	return RADII[p.role]+(0.18 if g.guarding_at(i) else 0.0)
+	return RADII[p.role]+0.03*p.stats[4]+(0.18 if g.guarding_at(i) else 0.0)
 
 static func lane(pos,mark,rim):
 	var v=pos.direction_to(rim)
@@ -90,4 +90,3 @@ static func arm_angle(g,i):
 	if frame<HAND.x: return lerpf(-0.35,-2.96,float(frame)/HAND.x)
 	if frame<=HAND.y: return -2.96
 	return lerpf(-2.96,-0.42,clampf(float(frame-HAND.y)/14,0,1))
-

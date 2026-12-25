@@ -11,7 +11,7 @@ async function connect(code,index,token){
   ws.onerror=e=>console.error("WebSocket error",index,e.message);
   const c={ws,index,send:(...data)=>ws.send(JSON.stringify(data))};
   clients.push(c);
-  ws.onopen=()=>c.send("enter",4,code,token||["Player"+index,20+index,index%5,index%4,index%3,0]);
+  ws.onopen=()=>c.send("enter",4,code,token||["Player"+index,20+index,index%5,index%4,index%3,1,[2,[1,1,0,0,1,1],[2,0]]]);
   ws.onmessage=e=>{
     const [kind,...v]=JSON.parse(e.data);
     if(kind==="ping") ws.send("~"+v[0]);
@@ -30,7 +30,10 @@ async function connect(code,index,token){
       const f=Buffer.from(v[kind==="frame"?1:4],"base64");
       c.tick=f.readFloatLE(0);
       c.x=Array.from({length:6},(_,i)=>f.readFloatLE(4*(34+25*i)));
-      if(kind==="restore") c.restored=true;
+      if(kind==="restore"){
+        assert.deepEqual(v[1][0].growth,[2,[1,1,0,0,1,1],[2,0]]);
+        c.restored=true;
+      }
     }
   };
   await until(()=>c.token,"welcome "+index);
@@ -41,6 +44,7 @@ try{
   assert.match(host.code,/^[1-9][0-9]{5}$/);
   for(let i=1;i<6;i++)await connect(host.code,i);
   await until(()=>clients.every(c=>c.members?.filter(Boolean).length===6),"six seats");
+  for(const c of clients)for(const m of c.members)assert.deepEqual(m.growth,[2,[1,1,0,0,1,1],[2,0]]);
   for(const c of clients)c.send("ready",c.epoch,true);
   await until(()=>host.members.every(m=>m.ready),"ready");
   host.send("start",host.epoch);
@@ -58,6 +62,7 @@ try{
   const back=await connect(host.code,0,host.token);
   await until(()=>back.restored&&back.tick>frozen&&other.tick>frozen,"resume");
   assert.equal(back.id,host.id);
+  console.log("PASS: all six builds synchronized and restored");
   for(const c of clients)c.leaving=true;
   back.send("leave");
   await until(()=>clients.slice(1,6).every(c=>c.closedByHost),"host closed the room");

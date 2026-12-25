@@ -1,6 +1,7 @@
 extends RefCounted
 # One peer owns one seat, including the host. Clients never submit player indices
 # with gameplay commands. Only the host runs Game.step or changes the roster.
+const Growth=preload("res://src/growth.gd")
 const Game=preload("res://src/match.gd")
 const Snapshot=preload("res://src/net/snapshot.gd")
 const PORT=28731
@@ -45,14 +46,14 @@ func _init(c):
 	profile=c
 
 func local_card():
-	return [profile.nick,profile.number,profile.role,profile.hair,profile.skill,profile.mastery[profile.skill]]
+	return [profile.nick,profile.number,profile.role,profile.hair,profile.skill,profile.mastery[profile.skill],profile.loadout()]
 
 func valid_card(c):
-	if not c is Array or c.size()!=6 or not c[0] is String: return false
+	if not c is Array or c.size() not in [6,7] or not c[0] is String: return false
 	if c[0].strip_edges().is_empty() or c[0].length()>8 or c[0]!=c[0].strip_escapes(): return false
 	for n in range(1,6):
 		if not c[n] is int or c[n]<0 or c[n]>[0,99,4,3,2,4][n]: return false
-	return c[1]>0
+	return c[1]>0 and (c.size()==6 or Growth.valid(c[6],c[5]))
 
 func find_seat(id):
 	for i in 6:
@@ -69,6 +70,7 @@ func valid_members(rows):
 		if seen.has(row.id) or row.id<1: return false
 		seen[row.id]=true
 		if not valid_card([row.get("nick"),row.get("number"),row.get("role"),row.get("hair"),row.get("skill"),row.get("rank")]): return false
+		if row.has("growth") and not Growth.valid(row.growth,row.rank): return false
 	return seen.has(1) and seen.has(local_id)
 
 func count():
@@ -149,7 +151,7 @@ func register(id,card):
 	if not valid_card(card) or find_seat(id)>=0 or count()>=6: return
 	for i in ORDER:
 		if members[i]!=null: continue
-		members[i]={"id":id,"nick":card[0].strip_edges(),"number":card[1],"role":card[2],"hair":card[3],"skill":card[4],"rank":card[5],"ready":false,"swap":-1}
+		members[i]={"id":id,"nick":card[0].strip_edges(),"number":card[1],"role":card[2],"hair":card[3],"skill":card[4],"rank":card[5],"growth":card[6].duplicate(true) if card.size()==7 else [1,Growth.BASE,Growth.NONE],"ready":false,"swap":-1}
 		break
 	# Identical starting jerseys are common. Reserve a free number for this room only.
 	renumber()
@@ -443,4 +445,3 @@ func poll():
 		if final:
 			state="results"
 			revision+=1
-

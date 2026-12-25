@@ -50,6 +50,7 @@ var test_mode = false
 var net_ui
 var pause_button
 var online_edit=false
+var gym
 
 func _ready():
 	if not test_mode:
@@ -70,6 +71,7 @@ func _ready():
 	ui.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	layer.add_child(ui)
 	net_ui=preload("res://src/net/screens.gd").new(self)
+	gym=preload("res://src/training_room.gd").new(self)
 	create_hud()
 	rebuild()
 	home()
@@ -230,8 +232,9 @@ func home():
 	words(panel,"天台鬥牛",57,32,280,66,44,"ffffff",true)
 	words(panel,"ROOFTOP    /    3 × 3",60,89,270,31,19,GOLD,true)
 	button(panel,"六人連線    3 對 3",978,34,263,63,net_ui.menu,CYAN,23)
+	button(panel,"球員培養    ·    %d 點"%career.available(),978,110,263,56,gym.open,"215875",20)
 	plate(panel,36,586,1208,104,"0c172ff7",16)
-	words(panel,"海風  /  #"+str(career.number)+"   "+career.nick,61,596,395,47,26,CYAN,true)
+	words(panel,"Lv.%d   /   #"%career.level()+str(career.number)+"   "+career.nick,61,596,395,47,26,CYAN,true)
 	words(panel,Career.POSITIONS[career.role]+"    ·    "+Career.SKILLS[career.skill]+"  Lv."+str(1+career.mastery[career.skill]),62,641,460,35,19,"e0eaf8",true)
 	button(panel,"練習場",490,608,158,60,drill_menu,CYAN,22)
 	button(panel,"玩法",664,608,115,60,help)
@@ -386,21 +389,29 @@ func locker(for_network=false):
 	error_label=words(panel,"",190,538,915,40,19,RED,true)
 	button(panel,"返回",190,589,172,59,net_ui.menu if online_edit else home)
 	button(panel,"儲存並返回連線" if online_edit else "裝備上場",812,585,276,65,submit,GOLD,24)
+	if not online_edit or net_ui.pending_action=="":
+		button(panel,"儲存並培養",387,589,212,59,submit.bind(true),"235a73",20)
 	choose(career.skill)
 
 func choose(i):
 	selected=i
 	for j in 3:
 		style_button(menu_cards[j],GOLD if i==j else "263c61")
-	guide.text=Career.HINTS[i]+"    /    冷卻 %d 秒"%(16-2*career.mastery[i])
+	var picks=career.paths[i] if not career.paths[i].is_empty() else Career.Growth.NONE
+	var info=Career.HINTS[i]
+	if i==2 and picks[0]==1: info=info.replace("2.6","2.9")
+	guide.text=info+"    /    冷卻 %d 秒"%Career.Growth.cooldown(career.mastery[i],picks)
 
-func submit():
+func submit(train=false):
 	if not number_field.text.is_valid_int() or not career.enroll(name_field.text,number_field.text.to_int(),role_field.selected,look_field.selected,selected):
 		error_label.text="請填寫暱稱與 1–99 的整數背號，11、35 號已由隊友使用。"
 		return
 	if not test_mode:
 		career.store_data()
 	rebuild()
+	if train:
+		gym.open(online_edit)
+		return
 	if online_edit:
 		net_ui.after_editor()
 		return
@@ -482,9 +493,11 @@ func finish():
 	words(panel,Career.SKILLS[career.skill]+"  Lv."+str(career.mastery[career.skill]+1)+"     /     生涯 %d 場   %d 勝"%[career.games,career.wins],319,330,642,55,22)
 	var hint="可以再拜一位師父了！" if career.learned.size()<3 else "已集滿三招，可到球員頁換招。"
 	words(panel,hint if career.saved else "本次存檔失敗，進度僅保留至關閉遊戲。",319,402,642,48,20,GOLD)
-	button(panel,"主場",341,524,130,64,abandon)
-	button(panel,"拜師換招",485,524,178,64,locker)
-	button(panel,"再戰一場",679,524,257,64,start,GOLD,23)
+	words(panel,career.summary,326,453,628,47,20,CYAN)
+	button(panel,"主場",327,524,105,64,abandon)
+	button(panel,"拜師換招",444,524,148,64,locker)
+	button(panel,"球員培養",604,524,152,64,gym.open,CYAN)
+	button(panel,"再戰一場",768,524,179,64,start,GOLD,23)
 
 func update_hud():
 	var local=game.active
@@ -605,6 +618,9 @@ func pointer(index,pos,down,moving):
 func _input(e):
 	if e is InputEventKey and not e.echo:
 		var key=e.physical_keycode if e.physical_keycode!=0 else e.keycode
+		if e.pressed and key==KEY_ESCAPE and mode=="growth":
+			gym.cancel()
+			return
 		if e.pressed and key in [KEY_P,KEY_ESCAPE] and mode=="leaving":
 			net_ui.back_to_match()
 			return
@@ -635,4 +651,3 @@ func _input(e):
 		pointer(-1,e.position,e.pressed,false)
 	elif e is InputEventMouseMotion and joy_id==-1:
 		pointer(-1,e.position,true,true)
-

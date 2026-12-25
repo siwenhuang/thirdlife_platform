@@ -55,6 +55,11 @@ jobs:
             await p.goto(process.env.COURT,{timeout:60000});
             await p.locator("#status").waitFor({state:"detached",timeout:90000});
             await wait(4500);
+            await p.mouse.click(1030,106,{delay:180});
+            await p.getByRole("button",{name:"登入第三人生",exact:true}).waitFor({timeout:18000});
+            await p.getByRole("button",{name:"關閉",exact:true}).click();
+            console.log("PASS: platform sign-in available to guest on live basketball page");
+            await wait(1000);
             for(const [x,y] of [[1025,198],[945,617],[428,608],[542,163],[1080,647]]){
               await p.mouse.click(x,y,{delay:180});
               await wait(x===1080?650:3000);

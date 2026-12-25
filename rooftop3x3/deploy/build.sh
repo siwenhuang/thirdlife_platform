@@ -22,7 +22,7 @@ font=https://raw.githubusercontent.com/google/fonts/main/ofl/notosanstc
 curl -fsSL --retry 3 "$font/NotoSansTC%5Bwght%5D.ttf" -o assets/court.ttf
 curl -fsSL --retry 3 "$font/OFL.txt" -o assets/OFL.txt
 "$G" --headless --path . --import
-for suite in network net_flow public growth timing flow drills; do
+for suite in network net_flow public growth cloud timing flow drills; do
   timeout 60 "$G" --headless --path . --script "tests/$suite.gd" >"build/$suite.log" 2>&1 || { tail -50 "build/$suite.log"; exit 1; }
   tail -8 "build/$suite.log"
   if grep -q 'SCRIPT ERROR' "build/$suite.log"; then exit 1; fi
@@ -35,7 +35,7 @@ cp assets/taipei.jpg "$B/web/dusk.jpg"
 cp deploy/loading.css "$B/web/"
 sed -i -e 's/<html lang="en">/<html lang="zh-Hant">/' \
        -e 's|<head>|<head><base href="/games/basketball/">|' \
-       -e 's|</head>|<link rel="stylesheet" href="loading.css"></head>|' \
+       -e 's|</head>|<link rel="stylesheet" href="loading.css"><script src="/js/court-account.js?v=7"></script></head>|' \
        -e 's|<progress id="status-progress"|<span class="status-label">正在載入球場，首次開啟請稍候…</span><progress id="status-progress"|' "$B/web/index.html"
 cp -r src server project.godot "$B/game/"
 cp "$G" "$B/godot"

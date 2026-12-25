@@ -1,3 +1,4 @@
+import {CourtError} from "./games/court-career.ts";
 import { BallError } from "./games/baseball.ts";
 import { checkPlay, digest, nonce, playKey, ticket, tokenOK } from "./play.ts";
 // 路由：頁面、靜態檔、API。
@@ -298,6 +299,16 @@ export function createHandler(d: Deps) {
           throw new HttpError(409,"連結已使用、過期或授權已綁定其他帳號。請回 Android 版重新驗證。");
       }
       return json(res,200,{email:w.email,owned:await s.playOwned(w.uid,now())});
+    }
+    if (path === "/api/basketball/config" && m === "GET") return json(res,200,d.site.client);
+    if (path === "/api/basketball/profile") {
+      if(m!=="GET" && m!=="POST") throw new HttpError(405,"不支援的操作");
+      const a=await member(req);
+      if(m==="GET") return json(res,200,await s.courtCareer.load(a.uid,a.nickname));
+      if(!req.headers["content-type"]?.startsWith("application/json")) throw new HttpError(415,"需要 JSON");
+      const b=await readJson(req,4096,true);
+      try { return json(res,200,await s.courtCareer.save(a.uid,b,now())); }
+      catch(err){ if(err instanceof CourtError)throw new HttpError(err.status,err.message); throw err; }
     }
     if (path === "/api/baseball/config" && m === "GET")return json(res,200,d.site.client);
     if (path === "/api/baseball/board" && m === "GET"){

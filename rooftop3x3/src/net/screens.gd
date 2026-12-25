@@ -72,7 +72,8 @@ func menu(message="",success=false):
 	m.plate(p,130,86,7,44,m.GOLD,3)
 	m.words(p,"天台鬥牛",157,73,208,66,39,"ffffff",true)
 	m.words(p,"3 × 3    /    好友房",377,87,312,45,22,m.GOLD,true)
-	m.words(p,"公網連線    •    1–6 人" if public_mode else "區域網路   •   UDP 28731",771,87,385,45,20,m.CYAN)
+	m.words(p,"1–6 人連線" if public_mode else "區域網路   •   UDP 28731",670,87,267,45,20,m.CYAN)
+	if public_mode: m.cloud_control(p,938,81,188,54)
 	var c=m.career
 	var fresh=c.learned.is_empty()
 	m.plate(p,130,157,1020,86,"1c3052")

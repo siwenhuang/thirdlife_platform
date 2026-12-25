@@ -51,6 +51,8 @@ var net_ui
 var pause_button
 var online_edit=false
 var gym
+var cloud_button
+var cloud_poll=0.0
 
 func _ready():
 	if not test_mode:
@@ -75,7 +77,47 @@ func _ready():
 	create_hud()
 	rebuild()
 	home()
-	if OS.has_feature("web"): net_ui.launch()
+	if OS.has_feature("web"):
+		career.cloud=JavaScriptBridge.get_interface("CourtCloud")
+		if career.cloud and career.cloud.resume(career.portable()):
+			overlay("cloud_loading")
+			words(panel,"正在讀取雲端球員…",300,303,680,80,28,CYAN)
+		else: net_ui.launch()
+
+func cloud_control(parent,x,y,w,h):
+	if not career.cloud: return
+	cloud_button=button(parent,str(career.cloud.label()),x,y,w,h,open_cloud,"29496b",18)
+
+func open_cloud():
+	if career.cloud and mode in ["home","net_menu"]:
+		career.cloud.open(career.portable())
+
+func sync_account(dt):
+	if not career.cloud or mode not in ["home","net_menu","cloud_loading"]: return
+	cloud_poll-=dt
+	if cloud_poll>0: return
+	cloud_poll=0.15
+	if is_instance_valid(cloud_button): cloud_button.text=str(career.cloud.label())
+	var raw=career.cloud.take()
+	if not raw is String or raw.is_empty(): return
+	var loading=mode=="cloud_loading"
+	var network=mode=="net_menu"
+	if raw=="guest":
+		var guest=Career.new()
+		guest.cloud=career.cloud
+		guest.restore()
+		career=guest
+		gym=preload("res://src/training_room.gd").new(self)
+	elif career.import_player(raw):
+		career.connected=true
+	else:
+		career.cloud.reset()
+		net_ui.menu("無法讀取雲端球員，本機存檔未變更。")
+		return
+	rebuild()
+	if loading: net_ui.launch()
+	elif network: net_ui.menu()
+	else: home()
 
 func rebuild(match_state=null):
 	if arena:
@@ -233,6 +275,7 @@ func home():
 	words(panel,"ROOFTOP    /    3 × 3",60,89,270,31,19,GOLD,true)
 	button(panel,"六人連線    3 對 3",978,34,263,63,net_ui.menu,CYAN,23)
 	button(panel,"球員培養    ·    %d 點"%career.available(),978,110,263,56,gym.open,"215875",20)
+	cloud_control(panel,978,179,263,52)
 	plate(panel,36,586,1208,104,"0c172ff7",16)
 	words(panel,"Lv.%d   /   #"%career.level()+str(career.number)+"   "+career.nick,61,596,395,47,26,CYAN,true)
 	words(panel,Career.POSITIONS[career.role]+"    ·    "+Career.SKILLS[career.skill]+"  Lv."+str(1+career.mastery[career.skill]),62,641,460,35,19,"e0eaf8",true)
@@ -385,7 +428,7 @@ func locker(for_network=false):
 		card.disabled=not career.can_learn(i)
 		menu_cards.append(card)
 	guide=words(panel,"",190,448,896,47,20,CYAN,true)
-	words(panel,"使用招式並完賽後升 1 級，最高 5 級。進度儲存在這台裝置。",190,497,906,36,18,"c7d3e9",true)
+	words(panel,"使用招式並完賽後升 1 級，最高 5 級。"+("已啟用雲端同步。" if career.connected else "進度儲存在這台裝置。"),190,497,906,36,18,"c7d3e9",true)
 	error_label=words(panel,"",190,538,915,40,19,RED,true)
 	button(panel,"返回",190,589,172,59,net_ui.menu if online_edit else home)
 	button(panel,"儲存並返回連線" if online_edit else "裝備上場",812,585,276,65,submit,GOLD,24)
@@ -492,7 +535,7 @@ func finish():
 	words(panel,"海風數據     投籃 %d / %d     籃板 %d     抄截 %d     火鍋 %d"%[s.hits,s.shots,s.boards,s.steals,s.blocks],315,264,650,55,20,CYAN)
 	words(panel,Career.SKILLS[career.skill]+"  Lv."+str(career.mastery[career.skill]+1)+"     /     生涯 %d 場   %d 勝"%[career.games,career.wins],319,330,642,55,22)
 	var hint="可以再拜一位師父了！" if career.learned.size()<3 else "已集滿三招，可到球員頁換招。"
-	words(panel,hint if career.saved else "本次存檔失敗，進度僅保留至關閉遊戲。",319,402,642,48,20,GOLD)
+	words(panel,hint if career.saved else "暫時無法儲存，請回主場查看同步狀態。",319,402,642,48,20,GOLD)
 	words(panel,career.summary,326,453,628,47,20,CYAN)
 	button(panel,"主場",327,524,105,64,abandon)
 	button(panel,"拜師換招",444,524,148,64,locker)
@@ -557,6 +600,7 @@ func movement():
 	return (v+stick).limit_length(1)
 
 func _physics_process(dt):
+	sync_account(dt)
 	if net_ui and net_ui.update(dt): return
 	if mode=="play":
 		if practice:

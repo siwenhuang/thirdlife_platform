@@ -21,6 +21,48 @@ const Growth=preload("res://src/growth.gd")
 var builds=[[],[],[],[],[]]
 var paths=[[],[],[]]
 var summary=""
+var connected=false
+var cloud=null
+
+func portable():
+	var data={"version":1,"builds":[],"paths":[]}
+	for k in ["nick","number","role","hair","skill","games","wins","learned","mastery"]:
+		data[k]=get(k)
+	for stats in builds: data.builds.append(stats if stats.size()==6 else Growth.BASE)
+	for picks in paths: data.paths.append(picks if picks.size()==2 else Growth.NONE)
+	return JSON.stringify(data)
+
+func import_player(raw):
+	# Godot decodes JSON numbers as floats. Convert each field before applying
+	# the same allocation limits used when entering a public match.
+	var data=JSON.parse_string(raw)
+	if not data is Dictionary or data.get("version")!=1: return false
+	if not data.get("nick") is String or data.nick.strip_edges().is_empty() or data.nick.length()>8: return false
+	for k in ["number","role","hair","skill","games","wins"]:
+		if not data.get(k) is float or data[k]!=floor(data[k]) or data[k]<0 or data[k]>10000000: return false
+		data[k]=int(data[k])
+	if data.number<1 or data.number in [11,35] or data.number>99 or data.role>4 or data.hair>3 or data.skill>2 or data.wins>data.games: return false
+	for k in ["builds","paths","mastery","learned"]:
+		if not data.get(k) is Array: return false
+	if data.builds.size()!=5 or data.paths.size()!=3 or data.mastery.size()!=3 or data.learned.size()>3: return false
+	for row in data.builds+data.paths+[data.mastery,data.learned]:
+		if not row is Array: return false
+		for i in row.size():
+			if not row[i] is float or row[i]!=floor(row[i]) or row[i]<0 or row[i]>5: return false
+			row[i]=int(row[i])
+	if data.skill not in data.learned or data.learned.size()>data.games+1: return false
+	for n in data.learned:
+		if n>2 or data.learned.count(n)>1: return false
+	var lv=1+mini(19,floori((data.games*60+data.wins*25+(40 if data.games else 0))/100.0))
+	for stats in data.builds:
+		if not Growth.valid([lv,stats,Growth.NONE],0): return false
+	for i in 3:
+		if data.mastery[i]>4 or not Growth.valid([lv,Growth.BASE,data.paths[i]],data.mastery[i]): return false
+	for k in ["nick","number","role","hair","skill","games","wins","learned","mastery","builds","paths"]:
+		set(k,data[k])
+	summary=""
+	saved=true
+	return true
 
 func xp():
 	return mini(1900,games*60+wins*25+(40 if games>0 else 0))
@@ -104,6 +146,9 @@ func restore(path = SAVE):
 		paths[i]=picks if Growth.valid([level(),Growth.BASE,picks],mastery[i]) else []
 
 func store_data(path = SAVE):
+	if path==SAVE and connected:
+		saved=cloud!=null and cloud.save(portable())
+		return
 	var cfg = ConfigFile.new()
 	for k in ["nick","number","role","hair","skill","games","wins"]:
 		cfg.set_value("player",k,get(k))

@@ -479,3 +479,34 @@ test("棒球聯盟訪客可預覽，會員領取獎章、升階和公會資料�
     assert.equal((await t.call(path,{as,body:{op:"queue"}})).status,401);
   }finally{t.close()}
 });
+
+test("籃球雲端球員限會員本人使用，驗證養成上限和存檔版本",async()=>{
+  const t=await boot(), url="/api/basketball/profile";
+  try{
+    assert.equal((await t.call("/api/basketball/config")).data.dev,true);
+    assert.equal((await t.call(url)).status,401);
+    assert.equal((await t.call(url,{as:"guest"})).status,403);
+    for(const as of ["amy","bob"])await t.call("/api/me",{as,body:{nickname:as}});
+    const as="amy";
+    const a=(await t.call(url,{as})).data;
+    assert.equal(a.rev,0);
+    const profile={version:1,nick:"小許",number:7,role:0,hair:0,skill:1,games:4,wins:2,learned:[0,1],mastery:[0,3,0],
+      builds:[[2,2,1,1,0,0],...Array(4).fill([0,0,0,0,0,0])],paths:[[0,0],[1,2],[0,0]],token:"not-saved"};
+    const body={owner:a.uid,rev:0,profile};
+    assert.equal((await t.call(url,{as:"bob",body})).status,403);
+    assert.equal((await t.call(url,{as,body})).data.rev,1);
+    assert.equal((await t.call(url,{as,body})).status,409);
+    const r=await t.call(url,{as});
+    assert.equal(r.headers.get("cache-control"),"no-store");
+    assert.equal(r.data.profile.token,undefined);
+    assert.deepEqual(r.data.profile.paths,profile.paths);
+    assert.equal((await t.call(url,{as:"bob"})).data.profile,null);
+    for(const changes of [{wins:5},{number:11},{games:0},{learned:[1,1]},{mastery:[0,1,0]},
+      {builds:Array(5).fill([5,5,5,5,5,5])},{paths:[[1,1],[1,1],[1,1]]},{nick:"a\nb"}]){
+      assert.equal((await t.call(url,{as,body:{...body,rev:1,profile:{...profile,...changes}}})).status,400);
+    }
+    const writes=await Promise.all([8,9].map(number=>t.call(url,{as,body:{...body,rev:1,profile:{...profile,number}}})));
+    assert.deepEqual(writes.map(x=>x.status).sort(),[200,409]);
+    assert.equal((await t.call(url,{as})).data.rev,2);
+  }finally{t.close()}
+});

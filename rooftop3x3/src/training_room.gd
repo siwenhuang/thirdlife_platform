@@ -121,7 +121,7 @@ func draw():
 	m.words(p,"完賽 +60 XP，勝利再加 25。首場額外 +40，每升一級獲得 1 點。",81,574,740,36,17,DIM,true)
 	m.words(p,"使用招牌技並完賽可提升招式等級。",852,574,342,36,17,DIM,true)
 	m.button(p,"取消",75,620,151,54,cancel)
-	var tip="各位置分開配點，招式天賦可跨位置沿用。進度儲存在本機。"
+	var tip="各位置分開配點，招式天賦可跨位置沿用。"+("已啟用雲端同步。" if c.connected else "進度儲存在本機。")
 	if c.learned.is_empty(): tip="可先配點，建立球員時選擇相同位置即可套用。"
 	m.words(p,message if message!="" else tip,239,619,718,55,18,m.CYAN if c.saved else m.RED)
 	m.button(p,"儲存並套用",963,617,239,59,apply,m.GOLD,22)

@@ -1,3 +1,4 @@
+import {courtCareer,courtSchema} from "./games/court-career.ts";
 import {ballLeague,leagueSchema} from "./games/ball-league.ts";
 import { ballCareer, careerSchema } from "./games/ball-career.ts";
 import { baseballRooms } from "./games/baseball.ts";
@@ -149,6 +150,7 @@ const toChapter = (r: any): Chapter => ({ id: n(r.id), workId: n(r.work_id), no:
 
 export function createStore(db: Q) {
   return {
+    courtCareer: courtCareer(db),
     baseball: baseballRooms(db),
     ballLeague:ballLeague(db),
     ballCareer: ballCareer(db),
@@ -160,6 +162,7 @@ export function createStore(db: Q) {
         `create table if not exists tl_rpg_challenges (id text primary key, nonce integer unique not null, expires bigint not null)`,
         `create table if not exists tl_rpg_play (owner text primary key, uid text unique, issued bigint not null, active boolean not null, claim text unique, expires bigint)`,
         `create table if not exists tl_accounts (uid text primary key, email text not null default '', nickname text not null, avatar text not null default '', titles text not null default '[]', created_at timestamptz not null, last_at timestamptz not null, banned boolean not null default false, ban_reason text not null default '')`,
+        courtSchema,
         ...careerSchema,
         ...leagueSchema,
         `create unique index if not exists tl_accounts_nick on tl_accounts (lower(nickname))`,

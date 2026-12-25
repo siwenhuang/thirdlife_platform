@@ -40,4 +40,8 @@ await build({
   entryPoints:["src/client/ball-account.ts"], bundle:true, platform:"browser",
   target:"es2020", format:"iife", globalName:"BallAccount", outfile:"dist/public/js/ball-account.js"
 });
+await build({
+  entryPoints:["src/client/court-account.ts"], bundle:true, platform:"browser",
+  target:"es2020", format:"iife", globalName:"CourtCloud", outfile:"dist/public/js/court-account.js"
+});
 console.log("build ok");

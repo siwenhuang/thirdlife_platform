@@ -93,5 +93,5 @@ const DiamondView=(()=>{
   }
   c.restore()
  }
- return {draw,defense}
+ return {draw,defense,player,park}
 })();

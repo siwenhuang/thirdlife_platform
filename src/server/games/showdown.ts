@@ -3,6 +3,7 @@ import {equipped,grade, pitchStats, activate, type Gear, type Usage} from "./bal
 import {randomInt} from "node:crypto";
 
 import {newGame,atPlate,nextHalf,resolveField,type Field,type Diamond} from "./diamond.ts";
+import {duration as fieldDuration,input,simulate,startLive} from './in-play.ts';
 export class BallError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
@@ -53,10 +54,18 @@ function pitch(d:Duel,now:number,kind:number,x:number,y:number,hbp:boolean,gear?
   const boost=d.support.reduce((n,i)=>n+(side(i)===side(d.batter)?5:-5),0);
   d.ball={kind,x,y,hbp,boost,start:now+1900,...pitchStats(kind,hbp?undefined:gear)};
 }
-function score(d:Duel,batter:Member,play:Play){
+function score(players:Member[],d:Duel,batter:Member,play:Play){
   d.play=play;
   if(d.diamond){
     d.field=atPlate(d.diamond,play,d.ball!,batter);
+    const f=d.field;
+    if(f&&f.kind!=='homer'){
+      const g=d.diamond;
+      f.live=startLive(f.kind,f.dir,f.side,d.batter,g.bases,g.owners??[],g.outs,
+        players.filter(p=>p.key).map(p=>p.seat).sort((a,b)=>a-b));
+      f.live.assist=g.solo&&!f.live.cpu;
+      f.deadline=f.start+fieldDuration;
+    }
     if(!d.field)d.next=play.at+(d.diamond.outs===3?2350:1200);
     return;
   }
@@ -140,7 +149,9 @@ export function advance(m:Game,players:Member[],now:number){
     else m.duel=lineup(d.turn+1,players,now,d.used,d.special);
     return true;
   }
-  if(d.field&&!d.field.settled&&d.diamond&&now>=d.field.deadline){
+  if(d.field&&!d.field.settled&&d.diamond){
+    const f=d.field;
+    if(f.live?!simulate(f.live,now-f.start).done:now<f.deadline)return false;
     resolveField(d.diamond,d.field,d.play!,atSeat(players,d.batter),
       !players.some(p=>side(p.seat)===side(d.pitcher)&&p.key));
     d.next=now+(d.field.relay?2450:1850);return true;
@@ -155,22 +166,22 @@ export function advance(m:Game,players:Member[],now:number){
   if(!d.play&&now>=impact){
     if(ball.hbp){
       if(!d.diamond)batter.walks=(batter.walks??0)+1;
-      score(d,batter,{points:100,name:"觸身球",level:0,err:null,at:impact});
+      score(players,d,batter,{points:100,name:"觸身球",level:0,err:null,at:impact});
       d.fight={start:impact+2100,actions:[],seed:randomInt(1,1000000)};
       d.next=d.fight.start+duration+2100;
       return true;
     }
     if(!batter.key){
       if(d.diamond&&randomInt(100)<(Math.abs(ball.x)>.78||Math.abs(ball.y)>.78?76:22)){
-        score(d,batter,{points:0,name:"未出棒",level:0,err:null,at:impact});return true;
+        score(players,d,batter,{points:0,name:"未出棒",level:0,err:null,at:impact});return true;
       }
       const a={x:ball.x+randomInt(-34,35)/100,y:ball.y+randomInt(-34,35)/100,
         t:ms+randomInt(-123,124),strong:false};
-      score(d,batter,{...grade(batter.skills,ball,a,ball.boost),at:impact});
+      score(players,d,batter,{...grade(batter.skills,ball,a,ball.boost),at:impact});
       return true;
     }
     if(now>=impact+1250){
-      score(d,batter,{points:0,name:"未出棒",level:0,err:null,at:now});return true;
+      score(players,d,batter,{points:0,name:"未出棒",level:0,err:null,at:now});return true;
     }
   }
   if(d.fight&&now<d.fight.start+duration){
@@ -187,6 +198,14 @@ export function control(m:Game,players:Member[],p:Member,b:any,now:number){
   switch(b.op){
     case "field":{
       const f=d.field;
+      if(f?.live){
+        if(f.settled||now>=f.deadline||!input(f.live,p.seat,b))return false;
+        if(f.live.done){
+          resolveField(d.diamond!,f,d.play!,atSeat(players,d.batter),false);
+          d.next=now+1850
+        }
+        p.played=true;return true
+      }
       if(!f||f.settled||now>=f.deadline||!["ground","hit"].includes(f.kind))throw new BallError("這次守備已結束");
       if(side(p.seat)===f.side){
         if(f.kind!=="hit"||typeof b.extra!=="boolean"||f.extra!==undefined)return false;
@@ -214,7 +233,7 @@ export function control(m:Game,players:Member[],p:Member,b:any,now:number){
         typeof b.strong!=="boolean"||b.t<0||b.t>1300||now<q.start||
         now-q.start-b.t < -160||now-q.start-b.t>1150)throw new BallError("出棒逾時或落點有誤");
       const skill=useSkill(p,b.skill);
-      p.played=true;score(d,p,{...grade(equipped(p.skills,p.gear),q,b,q.boost,skill),skill:skill?.bat,at:now});return true;
+      p.played=true;score(players,d,p,{...grade(equipped(p.skills,p.gear),q,b,q.boost,skill),skill:skill?.bat,at:now});return true;
     }
     case "strike":{
       const f=d.fight;

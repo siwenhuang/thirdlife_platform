@@ -1,0 +1,34 @@
+#fieldUI{position:absolute;inset:0;z-index:15;color:white;pointer-events:none;font-weight:800;user-select:none}
+#fieldUI[hidden],main:has(#fieldUI:not([hidden])) :is(#vPrompt,#vControls){display:none}
+#fieldUI button{pointer-events:auto;border:1px solid #accdeb66;background:#081e39ed;box-shadow:0 3px 6px #00142d44;color:white;border-radius:9px;font-size:clamp(13px,1.65vw,17px);padding:0 clamp(9px,2vw,23px);height:clamp(40px,7vh,54px);font-weight:850;touch-action:manipulation;white-space:nowrap}
+#fieldUI button:active{transform:translateY(2px)}
+#fieldUI button.hot{background:#ffdd56;color:#102241;border-color:#fff0b3}
+#fieldUI button:disabled{opacity:.6}
+#fieldModes,#fieldClock{position:absolute;top:max(12px,env(safe-area-inset-top));display:flex;gap:5px}
+#fieldModes{left:2%}
+#fieldClock{right:2%;background:#061630df;border-left:4px solid #54ffe0;border-radius:6px;align-items:center;padding:8px 13px;font-size:clamp(13px,1.5vw,17px);font-variant-numeric:tabular-nums}
+#fieldModes button{font-size:14px;height:36px;padding:0 12px}
+#fieldPanel{position:absolute;bottom:max(9px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:100%;text-align:center;display:grid;justify-items:center;gap:7px}
+#fieldTip{background:#071830ed;color:white;border-bottom:2px solid #61efd4;box-shadow:0 4px 14px #0003;padding:6px 14px;border-radius:7px;max-width:96%;font-size:clamp(13px,1.55vw,18px)}
+#fieldButtons{display:flex;gap:5px;justify-content:center}
+#fieldButtons:empty{display:none}
+main:has(#fieldUI:not([hidden])) #exitSolo{left:2%;right:auto;top:auto;bottom:21%}
+#club .opening button.drillLink:before{content:"▶";font-size:10px}
+@media(max-width:650px){
+ #fieldModes{width:96%;justify-content:center}
+ #fieldClock{top:calc(58px + env(safe-area-inset-top))}
+ main:has(#fieldUI:not([hidden])) #vHead{transform:translateX(-50%) scale(.83);transform-origin:top center}
+ main:has(#fieldUI:not([hidden])) #fieldModes:empty+#fieldClock{top:calc(90px + env(safe-area-inset-top))}
+ #fieldModes button{padding:0 7px;font-size:13px}
+ #fieldButtons button{padding:0 7px;min-width:52px}
+ #fieldTip{padding:7px 9px}
+ #fieldPanel{bottom:max(4%,env(safe-area-inset-bottom))}
+ #club .opening button.drillLink:before{content:none}
+}
+@media(max-height:500px){
+ #fieldUI button{height:33px;font-size:13px;padding:0 10px}
+ #fieldTip{font-size:12px;padding:4px 8px}
+ #fieldPanel{bottom:4px;gap:3px}
+ #fieldModes,#fieldClock{top:5px}
+ #fieldClock{padding:5px 8px}
+}

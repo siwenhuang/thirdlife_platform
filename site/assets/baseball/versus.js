@@ -15,6 +15,7 @@ const Versus=(()=>{
   head.innerHTML=prompt.innerHTML=controls.innerHTML='';lastHead=lastTools=lastTip=lastTurn='';
  }
  function close(){
+  if(typeof FieldControl!=='undefined')FieldControl.clear();
   if(root.hidden)return;
   root.hidden=true;el('hud').hidden=false;d=null;turn=-1;kind=0;inside=false;
  }
@@ -261,6 +262,10 @@ const Versus=(()=>{
   el('exitSolo').hidden=!group.solo;
   const cls=battle?'melee':pitching()&&!d.ball?'throwing':'batting';
   if(root.className!==cls)root.className=cls;
+  if(d.field?.live&&time>=d.field.start+220){
+   p=null;fieldHUD(error);FieldControl.frame(d,time,mine,players,id,error);return true
+  }
+  if(typeof FieldControl!=='undefined')FieldControl.clear();
   if(battle){p=null;melee();fightHUD(error);return true}
   if(d.field&&time>=d.field.start+220){p=null;fieldHUD(error);DiamondView.draw(d,time);return true}
   if(d.ball&&!d.play&&!p)p={...d.ball,person:players[d.pitcher],start:d.ball.start-skew,id};

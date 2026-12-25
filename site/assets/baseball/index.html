@@ -88,7 +88,11 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 #legend span{padding:5px 11px;background:#081b34c9;border-radius:9px}
 @media(max-height:550px),(max-width:600px){#brush{top:max(69px,calc(env(safe-area-inset-top) + 54px));font-size:14px}#label:not([hidden])~#brush{display:none}#fightHead{margin-top:3dvh}#callout{top:25%}.moveset button{font-size:15px}#legend{top:calc(3dvh + 60px)}}
 @media(max-height:450px){#legend{display:none}#callout{top:20%}.moveset button{height:38px}#moves{bottom:3dvh}}
-</style><link rel="stylesheet" href="/assets/baseball/club.css?v=12"><link rel="stylesheet" href="/assets/baseball/gamepad.css?v=1"></head><body><main>
+</style><link rel="stylesheet" href="/assets/baseball/club.css?v=12"><link rel="stylesheet" href="/assets/baseball/gamepad.css?v=1"><link rel="stylesheet" href="/assets/baseball/field.css?v=1"></head><body><main>
+<section id="fieldUI" hidden aria-label="守備與跑壘">
+ <div id="fieldModes"></div><div id="fieldClock"></div>
+ <div id="fieldPanel"><div id="fieldTip"></div><div id="fieldButtons"></div></div>
+</section>
 <canvas id="field" aria-label="投打球場"></canvas><div id="vignette"></div>
 <div id="hud"><header><a class="logo" href="/games" aria-label="回小遊戲清單" style="color:inherit;text-decoration:none"><svg viewBox="0 0 66 55"><path fill="#ffdc33" stroke="none" d="M2 18L44 6 34 18 0 26 26 26 22 32 4 38 41 38 37 9Z"/><circle cx="40" cy="26" r="22" fill="white" stroke="#103866" stroke-width="3"/><path stroke="#ee4d3e" d="M30 7Q44 24 28 44M51 8Q36 25 52 44M31 15l7 -2M33 22l7 -1M33 29l7 1M31 35l7 3M43 13l7 3M41 22l7 1M41 30l7 -1M43 37l7 -3"/></svg><div>三人上場<small>DIAMOND DUEL</small></div></a>
 <nav><button id="tryBack" hidden>返回技能樹</button><button id="clubEntry">回首頁</button><button id="friend"></button><button id="help" class="square" aria-label="玩法說明">?</button><button id="expand" class="square" aria-label="全螢幕"></button></nav></header>
@@ -112,13 +116,14 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
  <dl><dt>瞄準</dt><dd>左搖桿　按住 LT / L2 微調</dd>
  <dt>投球</dt><dd>LB、RB 換球種　X 標記觸身球　A 投出</dd>
  <dt>打擊</dt><dd>A 揮棒　X 切換強打　Y 預備技能</dd>
- <dt>跑壘</dt><dd>A 搶壘　B 留壘</dd>
+ <dt>守備</dt><dd>左搖桿移動　A 或 RT 接球、撿球</dd>
+ <dt>跑壘</dt><dd>A 進壘　B 停　X 折返　Y 衝刺　RB 切換跑者</dd>
  <dt>傳球</dt><dd>方向鍵或右側四鍵　右一壘、上二壘、左三壘、下本壘</dd>
  <dt>亂鬥</dt><dd>A 快拳　X 重拳　B 防禦　Y 閃避<br>LB、RB 切換對手</dd>
  <dt>選單</dt><dd>方向鍵移動　A 確認　B 返回</dd></dl>
  <p>PlayStation 對應　A＝✕　B＝○　X＝□　Y＝△<br>LB＝L1　RB＝R1　同機對戰投打輪流使用一支手把。</p>
 </dialog>
-<script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/diamond.js?v=1"></script><script src="/assets/baseball/versus.js?v=13"></script><script src="/assets/baseball/club.js?v=13"></script><script src="/assets/baseball/mound.js?v=2"></script><script src="/assets/baseball/gamepad.js?v=1"></script>
+<script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/diamond.js?v=2"></script><script src="/js/ball-field.js?v=1"></script><script src="/assets/baseball/field.js?v=1"></script><script src="/assets/baseball/versus.js?v=14"></script><script src="/assets/baseball/club.js?v=14"></script><script src="/assets/baseball/mound.js?v=2"></script><script src="/assets/baseball/gamepad.js?v=14"></script>
 <script>
 const makeFight=function makeFight(id,bat,impact,ai=false){
  const f={id,bat,start:impact+2650,actions:[],ai};
@@ -649,6 +654,7 @@ function skillBanner(player,title,detail,color,progress,bat){
  c.restore()
 }
 function draw(){
+ if(typeof FieldControl!=='undefined'&&FieldControl.training()){FieldControl.tick();BallPad.poll();requestAnimationFrame(draw);return}
  if(Club.visible()){BallPad.poll();requestAnimationFrame(draw);return}
  const live=Club.live(),drawn=live&&Club.field();
  if(!live&&Club.playing())Club.tick();

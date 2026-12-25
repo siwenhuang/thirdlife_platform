@@ -444,7 +444,7 @@ const Club=(()=>{
    '<div class="opMain"><div class="opTag">TAIPEI　 /　 3 V 3</div><h1>三人<span>上場</span></h1>'+
    '<p>三局決勝　·　攻守輪替　·　觸身球大亂鬥</p><div class="opActs">'+
    '<button data-do="singleGame">單人開打 <small>VS CPU</small><i>▶</i></button><button data-do="inningRoom">好友開房 <small>3 VS 3</small></button></div>'+
-   '<button data-do="lobby" class="opJoin">輸入房號加入比賽　↗</button><button class="padLink" data-do="padGuide"><span id="padStatus">手把操作</span></button></div>'+
+   '<button data-do="lobby" class="opJoin">輸入房號　↗</button><button class="padLink drillLink" data-do="fieldPractice">守備跑壘練習</button><button class="padLink" data-do="padGuide"><span id="padStatus">手把操作</span></button></div>'+
    '<div class="opDock">'+nav.map(([act,label,path,i])=>'<button data-do="'+act+'" data-i="'+(i||0)+'"><svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>'+label+(act==='squad'?'<span id="mailDot">'+(mailCount?' · '+mailCount:'')+'</span>':'')+'</button>').join('')+'</div></section>'
  }
  async function quit(){
@@ -456,7 +456,8 @@ const Club=(()=>{
  function entry(){
   root.hidden=true;tab='';if(cloud)void pulse();
   const q=new URLSearchParams(location.search);
-  if(q.has('room')||q.has('lobby')){
+  if(q.has('drill'))act('fieldPractice');
+  else if(q.has('room')||q.has('lobby')){
    open('lobby');if(q.has('room'))act('join')
   }else if(q.has('queue')&&cloud){queuePage();queueTick('check')}
   else if(q.has('squad'))showSquad();
@@ -800,10 +801,14 @@ const Club=(()=>{
    latestError='連線中斷，正在重試…';
    if(el('signal'))el('signal').textContent=latestError
   }
-  if(seq===epoch&&group){clearTimeout(pollTimer);pollTimer=setTimeout(poll,group.versus&&active?(latestError?900:group.match.duel.fight?100:235):document.hidden?6500:active?1150:2200)}
+  if(seq===epoch&&group){clearTimeout(pollTimer);pollTimer=setTimeout(poll,group.versus&&active?(latestError?900:(group.match.duel.fight||group.match.duel.field?.live)?100:235):document.hidden?6500:active?1150:2200)}
  }
  async function act(action,i){
   if(locked||active)return;
+  if(action==='fieldPractice'){
+   root.hidden=true;tab='';el('hud').hidden=true;
+   FieldControl.practice(()=>{history.replaceState(null,'',location.pathname);el('hud').hidden=false;home()});return
+  }
   if(action==='padGuide'){BallPad.help();return}
   if(action==='home'&&!group){history.replaceState(null,'',location.pathname);home();return}
   if(['singleGame','inningRoom'].includes(action)&&!group){

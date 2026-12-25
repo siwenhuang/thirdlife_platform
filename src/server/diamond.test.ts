@@ -18,6 +18,7 @@ test("兩好球後界外、滿壘保送、觸身球及滿貫砲",()=>{
  atPlate(g,play(),{...zone,hbp:true},b);
  assert.equal(g.runs[0],2);
  const p=play(4,3),f=atPlate(g,p,zone,b)!;
+ assert.ok(Number.isFinite(f.target));
  resolveField(g,f,p,b,true);
  assert.deepEqual(g.bases,[false,false,false]);assert.equal(g.runs[0],6);
  assert.equal(g.hits[0],1);assert.equal(g.lines[0],6);assert.equal(b.walks,2);
@@ -77,10 +78,16 @@ test("安打後兩隊獨立下達指令，搶壘被觸殺，單人可中途退�
  set(q.start+q.ms-78);
  const b=await rpc(1,"bat",{...cmd,x:0,y:0,t:q.ms-78,strong:false});
  const f=b.match.duel.field;assert.equal(f.kind,"hit");
- await rpc(1,"field",{...cmd,extra:true});
- const def=await rpc(4,"field",{...cmd,base:f.target});
- assert.equal(def.match.duel.field.extra,undefined);
- assert.equal((await rpc(1,"poll")).match.duel.field.base,undefined);
+ const field=(id:number,action:string,opts={})=>rpc(id,"field",{...cmd,action,...opts});
+ const def=r.players.findIndex((u:any)=>u.seat===f.live.fielders[0].seat)+1;
+ await field(1,"advance",{runner:0});
+ await field(def,"move",f.live.stop);
+ set(f.start+1750);await field(def,"catch");
+ set(f.start+3100);
+ const got=(await rpc(1,"poll")).match.duel.field.live;
+ assert.equal(got.holder,0);assert.equal(got.runners[0].goal,2);
+ const pass=await field(def,"throw",{base:2});
+ assert.equal(pass.match.duel.field.live.pass.base,2);
  set(f.deadline+1);const g=(await rpc(1,"poll")).match.duel.diamond;
  assert.equal(g.outs,1);assert.equal(g.hits[0],1);
  const solo=await room(true);

@@ -161,6 +161,7 @@ const BallPad=(()=>{
   }
   if(!device){show('');return}
   if(pressed||stick)active=true;
+  if(typeof FieldControl!=='undefined'&&FieldControl.active()){show('');FieldControl.pad(pressed,stick);return}
   const which=mode();
   if(which!==lastMode){clearSelection();lastMode=which}
   if(which==='menu'){

@@ -99,7 +99,7 @@ const Club=(()=>{
   if(leaguePage===1)body=(cloud?'<div class="tiny">本季積分 '+d.rating+' · '+BallSkills.division(d.rating)+'　實戰 '+d.games+' 場 · '+d.wins+' 勝</div>':'')+
     taskRows(d.rewards)+'<p class="helptext">每月一季，里程碑於月底前領取。參加過排位，下個月可依結算段位再領 40 到 160 枚獎章。賽季積分從 1,000 開始，總排行榜持續累積。</p>';
   if(leaguePage===2)body=forge(d);
-  if(leaguePage===3)body=guildPanel(d.guild);
+  if(leaguePage===3)body=guildPanel(d.guild)+warPanel(d.wars);
   el('leagueBody').innerHTML='<div class="seasonTop">'+emblem+'<div><small>'+d.month+'　棒球聯盟</small><h2>'+leagueTabs[leaguePage]+'</h2></div><div class="coin">'+(cloud?d.medals+' 獎章':'訪客預覽')+'</div></div>'+
    '<div class="sorters">'+leagueTabs.map((label,i)=>'<button data-do="league" data-i="'+i+'" aria-pressed="'+(leaguePage===i)+'">'+label+'</button>').join('')+'</div>'+body+
    '<div class="buttons">'+(!cloud?'<a class="leagueJoin" href="'+clean(leagueLogin())+'">登入第三人生參加聯盟</a>':group?'<button data-do="lobby">回到球房</button>':'<button data-do="lobby">組隊大廳</button><button class="gold" data-do="auto">自動配對排位</button>')+'</div>'
@@ -135,6 +135,107 @@ const Club=(()=>{
   if(action==='guildLeave'&&confirm('確定離開球隊？隊長會交給最早加入的隊員，最後一人離開將解散球隊。'))body={op:'leave',code:leagueData.guild.code};
   if(body){locked=true;try{await league(leaguePage,body)}finally{locked=false}}
  }
+ // 好友和固定三排共用待機頁。只更新有變動的區塊，保留正在輸入的暱稱與邀請碼。
+ let squadState={},squadBusy=false,squadTimer,squadRev=0;
+ const scButton=(op,label,i=0,gold=false,disabled=false)=>'<button data-do="sc-'+op+'" data-i="'+i+'" '+(gold?'class="gold" ':'')+(disabled?'disabled':'')+'>'+label+'</button>';
+ function warPanel(rows){
+  return '<div class="warPanel"><div class="between"><h2>公會戰</h2><span class="badge">本月前 20 名</span></div>'+
+   '<p class="tiny">同公會三人出戰，對上其他公會。勝 3 分、和 1 分、敗 0 分，另計個人排位。</p>'+
+   (group?'':'<div class="buttons"><button data-do="squad" class="gold">前往三人組隊</button></div>')+
+   (rows.length?rows.map((row,i)=>'<div class="teamMember"><b>'+(i+1)+'　'+clean(row.title)+'</b><span>'+row.games+' 場 · '+row.wins+' 勝　<strong>'+row.points+' 分</strong></span></div>').join(''):'<p class="helptext">本月還沒有公會出戰，等你們拿下首勝。</p>')+'</div>'
+ }
+ function lineupHTML(p){
+  return '<div class="scSeats">'+[0,1,2].map((_,i)=>{
+   const u=p?.players[i];
+   return '<div class="scSeat '+(u?.ready?'ready':u?'occupied':'')+'"><span>'+(u?.leader?'★ 隊長':String(i+1).padStart(2,'0'))+'</span><b>'+clean(u?u.name+(u.me?'（你）':''):'等待球員')+'</b><small>'+(u?u.ready?'已準備':u.online?'待準備':'離線':'空席')+'</small></div>'
+  }).join('')+'</div>'
+ }
+ function paintSquad(d){
+  const p=d.party,me=p?.players.find(x=>x.me),friends=d.friends||[];
+  const btn=scButton;
+  const draw=(id,h)=>{const dom=el(id);if(dom._last!==h){dom.innerHTML=h;dom._last=h}};
+  el('scJoin').hidden=!!p;
+  el('scNav').hidden=!!p;
+  const full=p?.players.length===3;
+  const main=p?
+    '<div class="between"><h2>'+clean(p.war?d.club+' · 公會戰':'三人排位')+'</h2><span class="badge">'+p.players.length+' / 3</span></div>'+
+    '<div class="between teamCode"><b>小隊碼　'+p.id+'</b>'+btn('copy','複製')+'</div>'+lineupHTML(p)+
+    '<div role="status" class="scSignal">'+(p.queued?'正在尋找'+(p.war?'其他公會':'另一支三人隊')+'，配對成功自動開賽…':!full?'邀請'+(p.war?'同公會隊員':'好友')+'或分享小隊碼，還差 '+(3-p.players.length)+' 人。':p.players.every(x=>x.ready)?'全員準備完成，等待隊長開始配對。':'三人到齊！請各自按下準備。')+'</div>'+
+    '<div class="buttons">'+(p.queued?btn('stop','取消配對',0,true):
+      (full?btn('prepare',me.ready?'取消準備':'我準備好了',0,!me.ready):'')+
+      (p.leader?btn('search','開始配對',0,true,!full||!p.players.every(x=>x.ready&&x.online)):'')+
+      btn('exit',p.leader?'解散小隊':'離開小隊'))+'</div>'+
+    '<p class="helptext">請留在本頁。斷線 18 秒會取消全隊準備，3 分鐘後釋出席位，隊長逾時將解散小隊。</p>':
+    '<div class="between"><h2>三人排位</h2><span class="badge">3 vs 3</span></div>'+lineupHTML(null)+
+    '<p>和兩位隊友一起排位，整隊迎戰另一支三人隊。三人準備後，由隊長開始配對。戰績以平台暱稱公開。</p>'+
+    '<div class="buttons">'+btn('form','建立三人小隊',0,true,!cloud)+btn('war','建立公會戰小隊',0,false,!cloud||!d.club)+'</div>'+
+    '<p class="helptext">公會戰限同公會三人出戰。'+(d.club?'目前公會　'+clean(d.club):'請先到球隊公會創隊或加入。')+'</p>';
+  draw('scMain',main);
+  const row=(name,buttons)=>'<div class="teamMember"><b>'+clean(name)+'</b><div>'+buttons+'</div></div>';
+  const invite=(name,i,op)=>!p?.leader||full||p.players.some(x=>x.name===name)?'':d.sent.includes(name)?'<small>已邀請</small>':btn(op,'邀組隊',i,true);
+  draw('scInvites',!p&&d.invites?.length?'<h3>組隊邀請</h3>'+d.invites.map((x,i)=>row(x.name+' · '+(x.war?'公會戰':'三排'),btn('take','加入',i,true)+btn('decline','婉拒',i))).join(''):'');
+  draw('scPeers',p?.war&&p.leader&&!full?'<h3>公會隊員</h3>'+(d.peers.map((x,i)=>row(x,invite(x,i,'peer'))).join('')||'<p class="tiny">還沒有其他隊員。</p>'):'');
+  draw('scFriends',friends.map((x,i)=>row(x.name,x.status==='received'?btn('accept','接受',i,true)+btn('remove','拒絕',i):
+    x.status==='sent'?btn('remove','撤回申請',i):(!p?.war?invite(x.name,i,'invite'):'')+btn('remove','移除',i))).join('')||
+    '<p class="helptext">輸入朋友的第三人生平台暱稱，對方在這一頁接受後，就能直接邀請組隊。</p>');
+ }
+ async function squadUpdate(body={op:'squad'}){
+  if(!cloud||tab!=='squad'||squadBusy)return;
+  clearTimeout(squadTimer);squadBusy=true;
+  const rev=squadRev;
+  try{
+   const d=await leagueAPI(body);
+   if(rev!==squadRev||tab!=='squad')return;
+   if(d.code){
+    el('scLive').textContent='配對完成，進入球場…';
+    await rpc('join',{code:d.code,card:payload()});return
+   }
+   if(squadState.party?.queued&&d.party&&!d.party.queued&&body.op==='squad')notify('已停止配對，請確認隊員在線後重新準備');
+   if(squadState.party&&!d.party&&body.op!=='exit')notify('小隊已解散或逾時');
+   squadState=d;paintSquad(d);
+   if(body.op==='request')el('scName').value='';
+   if(body.op==='enter')el('scCode').value='';
+   el('scLive').textContent='已連線 · 自動更新'
+  }catch(err){
+   if(tab==='squad'&&rev===squadRev){el('scLive').textContent=err.message;if(body.op!=='squad')notify(err.message)}
+  }finally{
+   squadBusy=false;
+   if(tab==='squad')squadTimer=setTimeout(()=>squadUpdate(),squadState.party?2400:5000)
+  }
+ }
+ async function showSquad(){
+  if(group){notify('請先離開房間');return}
+  tab='squad';squadRev++;squadState={};root.scrollTop=0;
+  history.replaceState(null,'','?squad=1');
+  frame('好友與三人組隊','<div class="scGrid"><section class="panel"><div id="scMain"></div>'+
+   '<div class="teamForm" id="scJoin"><label>加入小隊<input id="scCode" maxlength="8" placeholder="8 碼小隊碼" autocomplete="off"></label>'+scButton('enter','加入',0,false,!cloud)+'</div>'+
+   '<div id="scNav" class="buttons"><button data-do="league" data-i="3">公會戰排行</button>'+(cloud?'':'<a class="leagueJoin" href="'+clean(loginLink())+'">登入第三人生</a>')+'</div></section>'+
+   '<section class="panel"><div class="between"><h2>我的好友</h2><span class="tiny" id="scLive" role="status">'+(cloud?'連線中…':'訪客預覽')+'</span></div>'+
+   '<div id="scInvites"></div><div id="scPeers"></div><div class="teamForm"><label>新增好友<input id="scName" maxlength="12" autocomplete="off" placeholder="完整平台暱稱"></label>'+scButton('request','送出申請',0,true,!cloud)+'</div><div id="scFriends"></div></section></div>');
+  paintSquad(squadState);await squadUpdate()
+ }
+ async function squadAction(op,i){
+  const d=squadState,p=d.party;
+  if(op==='copy'){
+   try{await navigator.clipboard.writeText(p.id);notify('已複製小隊碼')}catch{prompt('小隊碼',p.id)}
+   return
+  }
+  if(squadBusy){notify('正在更新，請再按一次');return}
+  const body={op,id:p?.id};
+  if(op==='request')body.name=el('scName').value.trim();
+  if(['accept','remove','invite'].includes(op)){
+   const f=d.friends[i];body.name=f.name;
+   if(op==='remove'&&f.status==='friend'&&!confirm('確定移除好友 '+f.name+'？'))return
+  }
+  if(op==='peer'){body.op='invite';body.name=d.peers[i]}
+  if(op==='enter')body.id=el('scCode').value.trim();
+  if(op==='take'||op==='decline'){body.id=d.invites[i].id;if(op==='take')body.op='enter'}
+  if(op==='war'){body.op='form';body.war=true}
+  if(op==='prepare')body.ready=!p.players.find(x=>x.me).ready;
+  if(['form','enter','prepare'].includes(body.op))body.card=payload();
+  if(op==='exit'&&p.leader&&!confirm('確定解散三人小隊？'))return;
+  await squadUpdate(body)
+ }
  function queuePage(){
   tab='queue';root.hidden=false;Academy.close();
   history.replaceState(null,'','?queue=1');
@@ -167,6 +268,7 @@ const Club=(()=>{
   if(q.has('room')||q.has('lobby')){
    open('lobby');if(q.has('room'))act('join')
   }else if(q.has('queue')&&cloud){queuePage();queueTick('check')}
+  else if(q.has('squad'))showSquad();
   else if(q.has('league'))league(leagueSlugs.indexOf(q.get('league')));
   else if(q.has('board'))board(0);
   else if(q.has('player'))open('training',q.get('player')==='pitch'?1:q.get('player')==='bat'?2:q.get('player')==='tree'?3:q.get('player')==='kit'?4:0)
@@ -369,7 +471,7 @@ const Club=(()=>{
     '<div class="buttons"><button class="gold" data-do="versus">建立真人投打房</button><button data-do="create">電腦投球 · 五球賽</button></div><div class="divider"></div>'+
     '<div class="rankInvite"><div class="between"><h3>3 對 3 排位賽</h3><button data-do="ranked">'+(cloud?'建立排位房':'登入參賽')+'</button></div>'+
     (cloud?'<div id="personalRank">'+rankLine(cloud.record)+'</div>':'')+
-    '<div class="buttons"><button class="gold" data-do="auto">自動配對</button><button data-do="league" data-i="0">每日任務</button><button data-do="league" data-i="3">球隊公會</button></div>'+
+    '<div class="buttons"><button class="gold" data-do="auto">自動配對</button><button data-do="squad">好友三排・公會戰</button><button data-do="league" data-i="0">每日任務</button><button data-do="league" data-i="3">球隊公會</button></div>'+
     '<div class="tiny">滿六人自動配對開賽。六個不同帳號，統一三項能力及技能為 Lv.3，保留裝備和路線。戰績以平台暱稱公開。勝 +20、敗 −20。</div></div>'+
     '<h3>加入好友的房間</h3><div class="joinline"><input id="joinCode" maxlength="6" aria-label="房號" placeholder="輸入六碼房號" autocomplete="off" value="'+clean(code.slice(0,6))+'"><button data-do="join">加入房間</button></div>'+
     '<p class="helptext">進房後可換隊，空位由電腦補齊。真人投打包含觸身球群架，五球賽只比打擊總分。</p>'+
@@ -394,7 +496,7 @@ const Club=(()=>{
  function invite(){return location.origin+location.pathname+'?room='+group.code}
  function roomView(side){
   const result=!!group.match;
-  return '<div class="squad '+(side?'red':'')+'"><div class="between squadTitle"><h3>'+inkTeam[side]+'</h3><strong>'+
+  return '<div class="squad '+(side?'red':'')+'"><div class="between squadTitle"><h3>'+clean(group.clubs?.[side]||inkTeam[side])+'</h3><strong>'+
    (result?sums()[side]+' 分':group.players.filter(p=>Math.floor(p.seat/3)===side).length+' / 3')+'</strong></div>'+
    Array.from({length:3},(_,i)=>{
     const u=group.players.find(p=>p.seat===i+side*3);
@@ -412,8 +514,8 @@ const Club=(()=>{
   let heading=group.guild?'球隊練習房':group.ranked?'3 對 3 排位賽':group.versus?'3 對 3 真人投打':'組隊大廳',actions='',desc='';
   if(group.finished){
    heading=tot[0]===tot[1]?'平手！':inkTeam[Number(tot[0]<tot[1])]+'獲勝！';
-   actions=u.host?'<button class="gold" data-do="again">原班再戰</button>':'<span>等待房主重開</span>';
-   desc=reward+'　你的成績 '+total(u)+' 分'+(group.ranked?'　排位積分 '+(u.delta>0?'+':'')+u.delta:'');
+   actions=group.squad?'<button data-do="returnSquad" class="gold">回小隊再配對</button>':u.host?'<button class="gold" data-do="again">原班再戰</button>':'<span>等待房主重開</span>';
+   desc=(group.war?'公會戰　'+(tot[0]===tot[1]?'平手 +1':(tot[0]>tot[1])===(u.seat<3)?'勝利 +3':'落敗 +0')+' 分　':'')+reward+'　你的成績 '+total(u)+' 分'+(group.ranked?'　排位積分 '+(u.delta>0?'+':'')+u.delta:'');
   }else{
    actions='<button data-do="switch">換隊</button><button data-do="ready" class="'+(u.ready?'':'gold')+'">'+(u.ready?'取消準備':'我準備好了')+'</button>'+
      (u.host?'<button data-do="start" class="gold" '+(ready?'':'disabled')+'>開始比賽</button>':'');
@@ -505,6 +607,17 @@ const Club=(()=>{
  }
  async function act(action,i){
   if(locked||active)return;
+  if(tab==='squad'&&action.startsWith('sc-'))return squadAction(action.slice(3),i);
+  if(tab==='squad'&&(squadState.party||squadBusy)){
+   notify('請先取消配對並離開小隊，或等待更新完成');return
+  }
+  if(tab==='squad')history.replaceState(null,'',location.pathname);
+  if(action==='squad')return showSquad();
+  if(action==='returnSquad'||(action==='leave'&&group?.squad&&group.finished)){
+   locked=true;
+   try{await rpc('leave');resetLink();await showSquad()}catch(err){notify(err.message)}finally{locked=false}
+   return
+  }
   if(action==='guildPractice'&&cloud&&!group){
    locked=true;
    try{

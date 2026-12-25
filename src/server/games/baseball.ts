@@ -10,7 +10,7 @@ type Card = { gear?:Gear; name: string; number: number; level: number; skills: n
 type Seat = Card & Usage & { uid?:string;delta?:number; played?:boolean;walks?:number; key: string; departed?: boolean; previous?: Usage & {played?:boolean;walks?:number;id:string; scores:(number|null)[]}; seat: number; ready: boolean; seen: number; scores: (number | null)[] };
 type Pitch = { kind: number; x: number; y: number; start: number };
 type Match = { duel?:Duel; id: string; pitches: Pitch[]; end: number };
-type Room = { guild?:string;ranked?:boolean;recorded?:boolean;versus?:boolean; players: Seat[]; match: Match | null };
+type Room = { squad?:boolean;war?:string[];clubs?:string[];guild?:string;ranked?:boolean;recorded?:boolean;versus?:boolean; players: Seat[]; match: Match | null };
 const expiry = 30 * 60_000;
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -91,7 +91,7 @@ function retire(r:Room,p:Seat){
 }
 function view(r:Room, code:string, key:string, rev:number, now:number) {
   const m=r.match;
-  return {code, rev, now, guild:!!r.guild, ranked:!!r.ranked, versus:!!r.versus,
+  return {code, rev, now, squad:!!r.squad,war:!!r.war,clubs:r.clubs,guild:!!r.guild, ranked:!!r.ranked, versus:!!r.versus,
     match:m?.duel?{...m,duel:publicDuel(m.duel,r.players,now)}:m, finished:finished(r,now),
     players:r.players.map(({key:k,uid,seen,scores,previous,...p},i)=>({
       ...p,me:k===key,host:i===0,bot:!k&&!p.departed,previous:k===key?previous:undefined,online:!k||now-seen<32_000,
@@ -108,9 +108,9 @@ export function practiceRoom(guild:string,uid:string,key:string,data:unknown,now
   const room:Room={guild,versus:true,players:[host],match:null};
   return {code:roll(),body:JSON.stringify(room)};
 }
-export function makeAutoRoom(rows:{uid:string;seatkey:string;body:string}[],now:number){
-  const players=rows.map((r,i)=>({...player(r.seatkey,[0,3,4,1,2,5][i],JSON.parse(r.body),now),uid:r.uid,ready:true}));
-  const room:Room={ranked:true,versus:true,players,match:null};
+export function makeAutoRoom(rows:{uid:string;seatkey:string;body:string}[],now:number,squad=false,war?:string[],clubs?:string[]){
+  const players=rows.map((r,i)=>({...player(r.seatkey,squad?i:[0,3,4,1,2,5][i],JSON.parse(r.body),now),uid:r.uid,ready:true}));
+  const room:Room={squad,war,clubs,ranked:true,versus:true,players,match:null};
   kickoff(room,now);
   room.match!.duel!.due+=5000;
   return {code:roll(),body:JSON.stringify(room)};
@@ -130,7 +130,13 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
       return "("+fields.map(x=>"$"+args.push(x)).join(",")+")";
     });
     await db.query("insert into tl_baseball_results (game,uid,delta,won,lost,hits,hr,ended,active) values "+tuples.join(",")+" on conflict (game,uid) do nothing",args);
-    await db.query("delete from tl_baseball_line where room=$1",[code]);
+    if(r.war){
+      const result=Math.sign(total[0]-total[1]);
+      await db.query(`insert into tl_ball_wars(game,guild,ended,points) values ($1,$2,$3,$4),($1,$5,$3,$6)
+        on conflict (game,guild) do nothing`,[r.match.id,r.war[0],r.match.end,result>0?3:result===0?1:0,r.war[1],result<0?3:result===0?1:0]);
+    }
+    if(r.squad)await db.query("update tl_baseball_line set room=null,ready=false,seen=$1 where room=$2",[r.match.end,code]);
+    else await db.query("delete from tl_baseball_line where room=$1",[code]);
     r.recorded=true;
   }
   return async (secret:unknown, b:any, clock:()=>number,uid?:string,quality?:number[]) => {
@@ -195,6 +201,7 @@ export function baseballRooms(db: Pick<pg.Pool,"query">) {
         if(r.match&&!finished(r,now))throw new BallError("比賽中請留在球場");
         retire(r,p);dirty=true;
       }else if(op==="start"||op==="again"){
+        if(r.squad)throw new BallError("請回小隊重新配對");
         if(p!==r.players[0])throw new BallError("只有房主可以操作",403);
         if(op==="start"){
           if(r.match)throw new BallError("已經開賽");

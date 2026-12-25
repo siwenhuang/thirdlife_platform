@@ -7,7 +7,7 @@ const Versus=(()=>{
 
  const icons=['↑','→','↓','↘','⇣','↙','✦','✦','✦'];
  const moves=['快拳','重拳','防禦','閃避'];
- let d=null,players=[],mine=-1,time=0,turn=-1,target=-1,hbp=false,busy=false,shot=false,seen=false;
+ let clubs,d=null,players=[],mine=-1,time=0,turn=-1,target=-1,hbp=false,busy=false,shot=false,seen=false;
  let lastHead='',lastTools='',lastTip='',lastTurn='',skew=0;
  function open(){
   root.hidden=false;el('hud').hidden=true;turn=-1;d=null;
@@ -94,7 +94,7 @@ const Versus=(()=>{
   const totals=[0,0];
   players.forEach(u=>totals[side(u.seat)]+=u.scores.reduce((n,v)=>n+(v||0),0));
   const role=pitching()?'投手':batting()?'打者':'應援';
-  const top='<div class="vScore"><span class="sky">藍 '+totals[0]+'</span><b>'+(turn+1)+' / 12</b><span class="ruby">'+totals[1]+' 紅</span></div>'+
+  const top='<div class="vScore'+(clubs?' clubScore':'')+'"><span class="sky">'+text(clubs?.[0]?.slice(0,4)||'藍')+' '+totals[0]+'</span><b>'+(turn+1)+' / 12</b><span class="ruby">'+totals[1]+' '+text(clubs?.[1]?.slice(0,4)||'紅')+'</span></div>'+
    '<div class="vPair">'+label(d.pitcher)+' <em>投　對　打</em> '+label(d.batter)+'</div>';
   let tip='',tools='';
   const seconds=Math.max(0,Math.ceil((d.due-time)/1000));
@@ -126,7 +126,7 @@ const Versus=(()=>{
  function fightHUD(error){
   const f=d.fight,me=f.fighters[mine],e=time-f.start;
   if(!f.fighters[target]?.hp)target=f.fighters.find(q=>side(q.seat)!==side(mine)&&q.hp)?.seat??other(mine);
-  const top='<div class="vScore"><span class="sky">藍 '+f.hp[0]+'</span><b>'+Math.max(0,Math.ceil((f.end-Math.max(0,e))/1000))+' 秒</b><span class="ruby">'+f.hp[1]+' 紅</span></div>';
+  const top='<div class="vScore'+(clubs?' clubScore':'')+'"><span class="sky">'+text(clubs?.[0]?.slice(0,4)||'藍')+' '+f.hp[0]+'</span><b>'+Math.max(0,Math.ceil((f.end-Math.max(0,e))/1000))+' 秒</b><span class="ruby">'+f.hp[1]+' '+text(clubs?.[1]?.slice(0,4)||'紅')+'</span></div>';
   let tip='',tools='';
   if(f.done)tip='<strong>'+(f.winner===-1?'平手':(f.winner?'紅隊':'藍隊')+'拿下亂鬥')+'</strong>　'+(turn===11?'即將結算':'回到球場');
   else{
@@ -173,7 +173,7 @@ const Versus=(()=>{
   c.restore()
  }
  function frame(group,t,delta,error){
-  time=t;skew=delta;d=group.match.duel;
+  time=t;skew=delta;d=group.match.duel;clubs=group.clubs;
   mine=group.players.find(u=>u.me).seat;
   players=[...group.players].sort((a,b)=>a.seat-b.seat);
   const id=group.match.id+'-'+d.turn;

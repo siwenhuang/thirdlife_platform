@@ -360,3 +360,32 @@
  #club .weapon{padding:11px}
  #club .rankInvite .buttons button{padding:0 5px;font-size:13px}
 }
+
+#club .scGrid{display:grid;grid-template-columns:1.15fr 1fr;gap:16px;align-items:start}
+#club .scGrid [hidden]{display:none}
+#club .scGrid>.panel:first-child{background:linear-gradient(145deg,#154e8df5,#081f48fa 62%)}
+#club .scSeats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:18px 0}
+#club .scSeat{border:2px dashed #89c2ff6e;border-radius:14px;padding:16px 4px;display:grid;align-items:center;text-align:center;gap:10px;color:#afd2f4;background:#041a3e85}
+#club .scSeat span{font-weight:900;color:#79bffe;font-style:italic;font-size:19px}
+#club .scSeat b,#club .scGrid b{overflow-wrap:anywhere}
+#club .scSeat.occupied{background:linear-gradient(145deg,#175cbb,#112958);border:2px solid #60a4fd;color:white}
+#club .scSeat.ready{border:2px solid #69f0ce;background:#0d585b;color:white}
+#club .scSeat.ready small,#club .scSeat.ready span,#club .scSignal{color:#88ffe0}
+#club .scGrid .teamMember{padding:13px 0;gap:6px}
+#club .scGrid .teamMember>div{display:flex;gap:4px;flex-shrink:0;align-items:center}
+#club .scGrid .teamMember button{font-size:14px;padding:0 10px;height:36px}
+#club .scGrid .teamForm{padding:16px 0}
+#club .scGrid .teamForm input{width:100%;min-width:0}
+#club .scGrid h3{margin:20px 0 0;color:#8cfbd8}
+#club #scLive{text-align:right;max-width:62%;color:#a3efdf}
+#club .warPanel{margin:24px 0 0;background:linear-gradient(135deg,#233d7c,#0b294a);border-radius:15px;padding:18px}
+#club .warPanel strong{color:var(--gold)}
+@media(max-width:820px){
+ #club .scGrid{grid-template-columns:100%}
+ #club .scSeats{gap:6px}
+ #club .scSeat{font-size:14px;padding:12px 3px}
+ #club .scGrid .buttons button{font-size:14px;padding:0 8px}
+ #club .warPanel{padding:13px}
+}
+#versus .vScore.clubScore{font-size:clamp(12px,3.6vw,17px);grid-template-columns:minmax(0,1fr) 70px minmax(0,1fr)}
+#club .squadTitle h3{overflow-wrap:anywhere}

@@ -1,3 +1,4 @@
+import {squad,squadOps,squadSchema,lockLine,warBoard} from "./ball-squad.ts";
 import type pg from "pg";
 import {randomBytes} from "node:crypto";
 import {BallError, card, makeAutoRoom, practiceRoom, seatKey} from "./baseball.ts";
@@ -16,7 +17,8 @@ export const leagueSchema=[
   "create index if not exists tl_baseball_team on tl_baseball_members(code)",
   "create table if not exists tl_baseball_gate(id int primary key)",
   "insert into tl_baseball_gate(id) values(1) on conflict do nothing",
-  "create table if not exists tl_baseball_line(uid text primary key, seatkey text unique not null, body text not null, entered bigint not null, seen bigint not null, room text)"
+  "create table if not exists tl_baseball_line(uid text primary key, seatkey text unique not null, body text not null, entered bigint not null, seen bigint not null, room text)",
+  ...squadSchema
 ];
 async function transaction<T>(pool:Pool,run:(db:pg.PoolClient)=>Promise<T>){
   const db=await pool.connect();
@@ -131,9 +133,9 @@ async function membership(db:Db,uid:string,b:any,now:number){
 // 鎖定同一列，讓不同 Cloud Run 執行個體也只會為同一批六人建立一間房。
 async function match(db:Db,uid:string,secret:unknown,b:any,now:number){
   const key=seatKey(secret);
-  await db.query("select id from tl_baseball_gate where id=1 for update");
-  await db.query("delete from tl_baseball_line where (room is null and seen<$1) or (room is not null and seen<$2)",[now-18000,now-1800000]);
+  await lockLine(db,now);
   const {rows:[self]}=await db.query("select * from tl_baseball_line where uid=$1",[uid]);
+  if(self?.squad)throw new BallError("請先離開三人小隊");
   if(self&&self.seatkey!==key)throw new BallError("此帳號已在其他分頁配對，請回原分頁或等候配對逾時",409);
   if(self?.room)return {code:self.room};
   if(b.op==="cancel"){
@@ -146,7 +148,7 @@ async function match(db:Db,uid:string,secret:unknown,b:any,now:number){
     await db.query("insert into tl_baseball_line(uid,seatkey,body,entered,seen) values($1,$2,$3,$4,$4)",[uid,key,JSON.stringify(c),now]);
   }else await db.query("update tl_baseball_line set seen=$1 where uid=$2",[now,uid]);
   const {rows}=await db.query(`select q.* from tl_baseball_line q join tl_accounts a on a.uid=q.uid
-    where q.room is null and a.banned=false order by q.entered,q.uid limit 6`);
+    where q.room is null and q.squad is null and a.banned=false order by q.entered,q.uid limit 6`);
   if(rows.length<6)return {waiting:rows.length,since:Number(self?.entered??now)};
   const rating=await db.query("select uid,sum(delta) as points from tl_baseball_results where uid in ($1,$2,$3,$4,$5,$6) group by uid",rows.map(r=>r.uid));
   const scores=new Map(rating.rows.map(r=>[r.uid,Number(r.points)]));
@@ -161,13 +163,19 @@ async function match(db:Db,uid:string,secret:unknown,b:any,now:number){
 export function ballLeague(pool:Pool){
   async function load(uid:string,now:number){
     const state=await progress(pool,uid,now);
-    return {...state,guild:uid?await guild(pool,uid,now):null};
+    return {...state,wars:await warBoard(pool,period(now).start),guild:uid?await guild(pool,uid,now):null};
   }
   async function act(uid:string,b:any,now:number,secret?:unknown){
+    if(squadOps.includes(b?.op))return transaction(pool,db=>squad(db,uid,secret,b,now));
     if(b?.op==="practice")return transaction(pool,db=>practice(db,uid,secret,b,now));
     if(["queue","check","cancel"].includes(b?.op))
       return transaction(pool,db=>match(db,uid,secret,b,now));
     await transaction(pool,async db=>{
+      if(b?.op==="leave"){
+        await lockLine(db,now);
+        const active=await db.query("select s.id from tl_ball_squads s join tl_baseball_line q on q.squad=s.id where q.uid=$1 and s.guild is not null",[uid]);
+        if(active.rows.length)throw new BallError("請先離開公會戰小隊");
+      }
       await db.query("select uid from tl_accounts where uid=$1 for update",[uid]);
       if(["found","join","leave"].includes(b?.op))return membership(db,uid,b,now);
       const info=await progress(db,uid,now);

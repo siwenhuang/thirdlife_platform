@@ -103,3 +103,108 @@ test("公會練習房同隊免房號共用，非隊員取得房號仍不能進�
   assert.equal(room.guild,true);assert.equal(room.ranked,false);assert.equal(room.players.length,2);
   assert.equal(JSON.stringify(room).includes(guild.code),false);
 });
+
+test("好友需本人接受，邀請、拒絕、移除與小隊碼不揭露平台識別碼",async()=>{
+  const {act}=await setup();
+  const name="球員2";
+  await assert.rejects(act(1,"request",{name:"球員1"}),/其他會員/);
+  const list=await act(1,"request",{name});
+  assert.deepEqual(list.friends,[{name,status:"sent"}]);
+  await assert.rejects(act(1,"accept",{name}),/沒有/);
+  const a=await act(1,"form",{card});
+  await assert.rejects(act(1,"invite",{name}),/好友/);
+  const b=await act(2,"accept",{name:"球員1"});
+  assert.equal(b.friends[0].status,"friend");
+  await act(1,"invite",{name});
+  const c=await act(2,"squad");
+  assert.equal(c.invites[0].id,a.party.id);
+  assert.ok(!JSON.stringify(c).includes("id1"));
+  await act(2,"decline",{id:a.party.id});
+  assert.deepEqual((await act(2,"squad")).invites,[]);
+  await act(1,"invite",{name});
+  await act(1,"remove",{name});
+  assert.deepEqual((await act(2,"squad")).friends,[]);
+  assert.deepEqual((await act(2,"squad")).invites,[]);
+});
+
+async function trio(act:Awaited<ReturnType<typeof setup>>["act"],i:number,war=false){
+  const id=(await act(i,"form",{card,war})).party.id;
+  for(let n=i+1;n<=i+2;n++)await act(n,"enter",{id,card});
+  for(let n=i;n<=i+2;n++)await act(n,"prepare",{id,card,ready:true});
+  return id;
+}
+test("三排與單排隔離，三人整隊對戰且可重新連線，禁止代排、換隊與重開",async()=>{
+  const {act,store}=await setup();
+  const id=await trio(act,1);
+  await assert.rejects(act(1,"queue",{card}),/三人/);
+  await assert.rejects(act(4,"enter",{id,card}),/已滿/);
+  await assert.rejects(act(2,"search",{id}),/小隊長/);
+  assert.equal((await act(7,"queue",{card})).waiting,1);
+  assert.ok((await act(1,"search",{id})).party.queued);
+  const other=await trio(act,4);
+  const {code}=await act(4,"search",{id:other});
+  for(let i=1;i<=6;i++){
+    assert.equal((await act(i,"squad")).code,code);
+    const r=await store.baseball(key(i),{op:"join",code},()=>now,"id"+i) as any;
+    assert.equal(r.squad,true);assert.equal(r.war,false);
+    assert.equal(r.players.find((p:any)=>p.me).seat<3,i<=3);
+    assert.ok(!JSON.stringify(r).includes(id));
+  }
+  await assert.rejects(store.baseball(key(1),{op:"again",code},()=>now,"id1"),/重新配對/);
+  assert.equal((await act(7,"check")).waiting,1);
+});
+test("小隊可取消、逾時會撤銷準備，隊員離開停止配對，隊長退出解散",async()=>{
+  const {act}=await setup();
+  const id=await trio(act,1);
+  await act(1,"search",{id});
+  assert.equal((await act(3,"stop",{id})).party.queued,false);
+  await assert.rejects(act(1,"search",{id}),/三名/);
+  for(let n=1;n<=3;n++)await act(n,"prepare",{id,card,ready:true});
+  await act(1,"search",{id});
+  assert.equal((await act(2,"squad",{},now+19000)).party.queued,false);
+  await act(3,"exit",{id},now+20000);
+  assert.equal((await act(1,"squad",{},now+21000)).party.players.length,2);
+  await act(1,"exit",{id},now+22000);
+  assert.equal((await act(2,"squad",{},now+22000)).party,null);
+});
+test("公會戰只配不同公會，個人和團體結算各一次，跨月清榜，賽後保留小隊",async()=>{
+  const {act,load,store}=await setup();
+  await assert.rejects(act(1,"form",{card,war:true}),/公會/);
+  for(const i of [1,4]){
+    const {guild}=await act(i,"found",{name:i===1?"台中隊":"台北隊"});
+    for(let n=i+1;n<=i+2;n++)await act(n,"join",{code:guild.code});
+  }
+  const id=await trio(act,1,true);
+  await assert.rejects(act(7,"enter",{id,card}),/同公會/);
+  await assert.rejects(act(1,"leave",{code:(await load(1)).guild!.code}),/公會戰/);
+  await act(1,"search",{id});
+  const other=await trio(act,4,true);
+  const {code}=await act(4,"search",{id:other});
+  let t=now;
+  const poll=()=>store.baseball(key(1),{op:"poll",code},()=>t,"id1") as Promise<any>;
+  let r=await poll();
+  assert.ok(r.war);assert.ok(!JSON.stringify(r).includes((await load(1)).guild!.code));
+  for(let i=0;i<80&&!r.finished;i++){t+=10000;r=await poll()}
+  assert.ok(r.finished);
+  await poll();
+  const board=(await load(1,t)).wars;
+  assert.equal(board.length,2);assert.ok(board.every(x=>x.games===1));
+  assert.ok(board[0].points===3||board[0].points===1);
+  assert.equal((await load(2,Date.UTC(2027,1,1))).wars.length,0);
+  assert.equal((await act(1,"squad",{},t)).party.id,id);
+});
+
+test("同一公會的兩支小隊不能互刷，公會戰和一般三排互不配對",async()=>{
+  const {act}=await setup();
+  const {guild}=await act(1,"found",{name:"東區隊"});
+  for(let i=2;i<=6;i++)await act(i,"join",{code:guild.code});
+  const id=await trio(act,1,true);
+  await act(1,"search",{id});
+  const war=await trio(act,4,true);
+  assert.equal((await act(4,"search",{id:war})).party.queued,true);
+  await act(4,"exit",{id:war});
+  const normal=await trio(act,4,false);
+  assert.equal((await act(4,"search",{id:normal})).party.queued,true);
+  assert.equal((await act(1,"squad")).party.queued,true);
+  assert.equal((await act(1,"squad",{},now+181000)).party,null);
+});

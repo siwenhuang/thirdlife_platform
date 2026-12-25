@@ -1,10 +1,14 @@
 name: 天台鬥牛主站瀏覽器測試
 on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/rooftop3x3.yml"]
   workflow_call:
   workflow_dispatch:
 permissions: {}
 jobs:
   browser:
+    if: github.event_name != 'push' || github.workflow == '平台上版' || startsWith(github.event.head_commit.message, '[browser-test]')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -30,13 +34,17 @@ jobs:
             if(!s.url().endsWith("/games/basketball/court"))return;
             const socket=++serial;
             s.on("framesent",({payload})=>{
+              if(socket===1&&payload.toString().startsWith('["enter"'))console.log("Opening growth",JSON.stringify(JSON.parse(payload.toString())[3][6]));
               if(socket>1&&payload.toString().startsWith('["move"'))input=true;
             });
             s.on("framereceived",({payload})=>{
             const [k,room,id]=JSON.parse(payload.toString());
             if(k==="room" && id[0]?.ready)ready=true;
             const trained=()=>JSON.stringify(id[0]?.growth)==="[1,[2,1,0,0,0,0],[0,0]]";
-            if(k==="room" && socket===1 && trained())trainingSaved=true;
+            if(k==="room" && socket===1 && !trainingSaved){
+              console.log("Received roster growth",JSON.stringify(id[0]?.growth));
+              if(trained())trainingSaved=true;
+            }
             if(k==="restore" && trained())trainingRestored=true;
             if(k==="start")mixed=id.filter(m=>m?.bot).length===5;
             if(["welcome","restore","go","reject","start"].includes(k))console.log("Socket",socket,k);
@@ -66,6 +74,7 @@ jobs:
             await p.mouse.click(319,450,{delay:180});
             for(let i=0;i<20&&!welcomes;i++)await wait(500);
             if(!welcomes)throw Error("No room welcome after enrollment");
+            for(let i=0;i<20&&!trainingSaved;i++)await wait(300);
             if(!trainingSaved)throw Error("Position preset not persisted across reload");
             console.log("PASS: Chrome created a room with saved point allocation after reload");
             await wait(1400);

@@ -32,6 +32,7 @@ var dribble_age=0.0
 var audio
 var was_bouncing=false
 var last_tick=-1
+var juice=preload("res://src/juice.gd").new()
 var last_holder=-1
 var shown_hand=1.0
 var spin_angle=0.0
@@ -158,8 +159,13 @@ func build(career,roster=[]):
 	add_child(cam)
 	build_floor()
 	build_hoop()
+	add_child(juice)
+	juice.setup(cam,bg)
+	var batch=preload("res://src/batch.gd").new()
+	batch.flatten(self)
 	for i in 6:
 		avatars.append(player(i,career))
+		batch.flatten(avatars[i].base)
 		if not custom.is_empty():
 			tags.append(text3(self,Vector3.ZERO,"",0.28,"ffffff",true))
 	indicator = ring(self,Vector3.ZERO,0.74,0.064,GOLD)
@@ -656,3 +662,4 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 	if target_ring.visible:
 		target_ring.position = avatars[game.target()].base.position + Vector3.UP*0.069
 	net.scale.y = 1.0+0.38*sin(minf(1.0,game.elapsed*2.6)*PI) if game.last_shot_hit else 1.0
+	juice.update(game,dt,zone_enabled,ball_holder.position)

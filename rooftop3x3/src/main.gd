@@ -162,6 +162,7 @@ func rebuild(match_state=null):
 	game=match_state if match_state else Game.new(career)
 	arena.court_font=ui.theme.default_font
 	arena.build(career,game.roster)
+	arena.juice.badges=badges
 	pause_button.text="離場  P" if game.online else "暫停  P"
 	arena.sync(game,1)
 	update_hud()
@@ -795,6 +796,7 @@ func _physics_process(dt):
 			if speed_mode==1 and skip_tick: return
 			update_rep(dt)
 			return
+		if arena.juice.holding(dt): return
 		game.step(dt,movement())
 		arena.sync(game,dt)
 		update_hud()

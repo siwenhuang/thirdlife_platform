@@ -171,6 +171,8 @@ F0 表示投籃動作進入出手段的第一個模擬影格。下表的範圍�
 | src/net/check.gd | 本機 ENet 六席自測 |
 | src/main.gd | 鍵盤與觸控、主場、球員、練習速度與時間軸 |
 | src/match.gd | 比賽狀態、球權、AI、各種動作與球路 |
+| src/juice.gd | 鏡頭遠近 WIDE、CLOSE，震動與推近 hit()，停格格數、火花與塵土 |
+| src/batch.gd | 將同一關節或靜態場景的零件合併成單一網格 |
 | src/contest.gd | 封阻影格 WINDOWS、手臂 HAND、干擾半徑 RADII、臂展 REACH |
 | src/balance.gd | 重心偏移、身體對抗、失位恢復與連線同步 |
 | src/finish.gd | 收球、煞停、後撤跳投與假投判定 |
@@ -185,13 +187,15 @@ F0 表示投籃動作進入出手段的第一個模擬影格。下表的範圍�
 
 ```sh
 godot --headless --path . --import
-for suite in arena timing drills flow sim network net_flow public growth cloud equipment feel duel handles balance finish tactics
+for suite in arena timing drills flow sim network net_flow public growth cloud equipment feel duel handles balance finish tactics juice
 do
   godot --headless --path . --script tests/$suite.gd || exit 1
 done
 ```
 
 finish 測試突破後投籃、假投反應、收球與球路連續性、網路預測和四項練習。balance 比較有無慣性時的橫向距離，測雙方、左右側、五個位置、煞停、擦肩、預測及練習判定。handles 測試多次變向、運球軌跡、防守滑步、碰撞及不同延遲下的預測。feel 檢查起步、急停、反向、接球、投傳取消、球權交接和預測校正。timing 逐格掃過每種投籃從提前 22 格至晚 16 格，共 117 次封阻嘗試，另測角度、干擾、碰撞、卡位等。drills 測試實際場景節點的干擾圈、提示條、逐格前進和練習重置。flow 測試選單、角色、觸控事件、暫停、結算與再戰。sim 包括 64 場固定種子的比賽和存檔往返。無畫面測試不含實際 GPU 畫面、實機觸控延遲與主觀手感。
+
+juice 檢查鏡頭在全場各位置是否保住球員、籃框和隊友，合併網格數量，以及碰撞停格不改變比賽結果。
 
 network 和 net_flow 使用記憶體傳輸，測試六份獨立狀態、操作權、封包遺失、斷線與結算。可在允許 UDP 的電腦上執行下列指令進行本機 ENet 自測。
 

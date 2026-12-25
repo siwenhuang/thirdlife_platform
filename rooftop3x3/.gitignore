@@ -1,0 +1,6 @@
+.godot/
+build/
+.DS_Store
+
+assets/yao.glb
+__pycache__/

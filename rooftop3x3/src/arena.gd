@@ -6,6 +6,7 @@ const GOLD = "ffca39"
 const SKY = preload("res://assets/taipei.jpg")
 var materials = {}
 var avatars = []
+const Guard=preload("res://src/guard.gd")
 var tags=[]
 var court_font
 var custom=[]
@@ -371,10 +372,18 @@ func player(i,career):
 	var short_hair=(i==0 or i==4) if custom.is_empty() else custom[i].hair==0
 	if short_hair:
 		tube(head,Vector3(0,0.207,-0.025),0.505,0.505,0.118,CHALK if i==0 else "ffb337")
-	var role=custom[i].role if not custom.is_empty() else (career.role if i==0 else (4 if i%3==2 else 1))
+	var role=custom[i].role if not custom.is_empty() else (career.role if i==0 else (4 if i%3==2 else (0 if i==3 else 1)))
 	var size = [0.94,0.985,1.0,1.05,1.09][role]
 	torso.scale=Vector3(0.89,1.06,0.92)*size
-	return {"pose":preload("res://src/pose.gd").new(),"head":head,"shoes":shoes,"base":root,"body":torso,"arms":arms,"legs":legs,"knees":knees,"elbows":elbows,"step":0.0,"weight":0.0,"stance":0.0,"load":0.0}
+	var rig=null
+	if role==0:
+		# Keep the procedural joints as IK targets. Only the skinned mesh renders.
+		torso.visible=false
+		var kit=colors.duplicate()
+		for slot in 3:
+			if not outfit[slot]: kit[slot]=""
+		rig=Guard.new(self,root,custom[i].number if not custom.is_empty() else career.number,i>=3,hair,kit)
+	return {"rig":rig,"pose":preload("res://src/pose.gd").new(),"head":head,"shoes":shoes,"base":root,"body":torso,"arms":arms,"legs":legs,"knees":knees,"elbows":elbows,"step":0.0,"weight":0.0,"stance":0.0,"load":0.0}
 
 func sync(game,dt,display_positions=[],local_hand=1.0):
 	var t = game.age
@@ -632,6 +641,8 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 				a.elbows[j].rotation.x=-0.26
 			a.pose.legs(a,j,dt,not airborne and not diving)
 			a.pose.arms(a,j,dt,game,i,ball,hand,handling,gather,blocking)
+		if a.rig:
+			a.rig.match_pose(game,i,a,motion,dt,airborne,blocking,handling or gather or (game.phase==game.Phase.PASS and (owns or game.receiver==i)))
 		a.pose.initialized=true
 	var pos = avatars[game.active].base.position
 	indicator.position = pos+Vector3.UP*0.083

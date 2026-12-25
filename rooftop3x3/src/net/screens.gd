@@ -41,6 +41,7 @@ func launch():
 	var previous=Internet.cached()
 	if previous and (invited=="" or invited==previous[1]):
 		connect_cloud(previous[1],previous[2])
+	elif fragment=="pg": m.lab.open()
 	else: menu()
 
 func connect_cloud(code="",token="",entry=""):
@@ -72,7 +73,7 @@ func menu(message="",success=false):
 	m.plate(p,85,49,1110,622,"0c1932fa",22)
 	m.plate(p,130,86,7,44,m.GOLD,3)
 	m.words(p,"天台鬥牛",157,73,208,66,39,"ffffff",true)
-	m.words(p,"3 × 3    /    好友房",377,87,312,45,22,m.GOLD,true)
+	m.button(p,"控衛試玩    /    30 招",372,82,250,54,m.lab.open,"235a73",20)
 	m.words(p,"1–6 人連線" if public_mode else "區域網路   •   UDP 28731",670,87,267,45,20,m.CYAN)
 	if public_mode: m.cloud_control(p,938,81,188,54)
 	var c=m.career

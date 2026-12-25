@@ -58,6 +58,7 @@ var test_mode = false
 var net_ui
 var pause_button
 var online_edit=false
+var lab
 var gym
 var gear
 var timing_meter
@@ -100,6 +101,7 @@ func _ready():
 	net_ui=preload("res://src/net/screens.gd").new(self)
 	gym=preload("res://src/training_room.gd").new(self)
 	gear=preload("res://src/locker_kit.gd").new(self)
+	lab=preload("res://src/guard_lab.gd").new(self)
 	create_hud()
 	rebuild()
 	home()
@@ -152,16 +154,17 @@ func sync_account(dt):
 	elif network: net_ui.menu()
 	else: home()
 
-func rebuild(match_state=null):
+func rebuild(match_state=null,guest=null):
 	if arena:
 		remove_child(arena)
 		arena.queue_free()
 	arena=Arena.new()
 	arena.audio=court_audio
 	add_child(arena)
-	game=match_state if match_state else Game.new(career)
+	var profile=guest if guest else career
+	game=match_state if match_state else Game.new(profile)
 	arena.court_font=ui.theme.default_font
-	arena.build(career,game.roster)
+	arena.build(profile,game.roster)
 	arena.juice.badges=badges
 	pause_button.text="離場  P" if game.online else "暫停  P"
 	arena.sync(game,1)
@@ -329,6 +332,7 @@ func home():
 	plate(panel,36,586,1208,104,"0c172ff7",16)
 	words(panel,"Lv.%d   /   #"%career.level()+str(career.number)+"   "+career.nick,61,596,395,47,26,CYAN,true)
 	words(panel,Career.POSITIONS[career.role]+"    ·    "+Career.SKILLS[career.skill]+"  Lv."+str(1+career.mastery[career.skill]),62,641,460,35,19,"e0eaf8",true)
+	button(panel,"控衛試玩    /    30 招",978,313,263,56,lab.open,GOLD,21)
 	button(panel,"練習場",490,608,158,60,drill_menu,CYAN,22)
 	button(panel,"玩法",664,608,115,60,help)
 	button(panel,"球員與拜師",793,608,178,60,locker)
@@ -353,6 +357,9 @@ func start():
 	update_hud()
 
 func drill_menu():
+	if lab.trial:
+		lab.open()
+		return
 	overlay("drills")
 	plate(panel,113,49,1054,618,INK,18,"456080",2)
 	words(panel,"練習場",157,76,240,55,36,GOLD,true)
@@ -374,12 +381,12 @@ func drill_menu():
 	button(panel,"兩拍封阻",618,581,218,56,begin_drill.bind(7),"225976",20)
 	button(panel,"1 對 1    搶五",854,579,270,59,begin_drill.bind(8),GOLD,22)
 
-func begin_drill(i):
+func begin_drill(i,guest=null):
 	clear_panel()
 	speed_mode=0
 	advance_button.visible=false
 	slow_button.text="速度  1×"
-	practice=Practice.new(career,i)
+	practice=Practice.new(guest if guest else career,i)
 	mode="play"
 	screen.visible=true
 	training.visible=true
@@ -598,7 +605,7 @@ func pause_game():
 	words(panel,"練習暫停" if practice else "比賽暫停",385,192,510,59,33,GOLD)
 	words(panel,"練習不影響生涯紀錄" if practice else "返回主場會放棄這場比賽的進度",390,253,500,45,19)
 	button(panel,"繼續練習" if practice else "繼續比賽",435,325,410,67,resume,GOLD,24)
-	button(panel,"切換練習項目" if practice else "放棄本場並返回主場",435,417,410,62,drill_menu if practice else abandon)
+	button(panel,("回控衛動作室" if lab.trial else "切換練習項目") if practice else "放棄本場並返回主場",435,417,410,62,drill_menu if practice else abandon)
 
 func resume():
 	clear_panel()
@@ -685,7 +692,7 @@ func update_hud():
 	elif own and game.charge>=0 and game.charge<=0.32:
 		buttons["pass"].text="J\n分球"
 		if game.charge<Game.FAKE and (who.rest<=0 or game.chain.counter_ready): buttons.dash.text="K\n假投真切"
-	buttons.skill.text="I\n"+((Career.SKILLS[career.skill] if ability_cd<=0 else "%d 秒"%ceili(ability_cd)) if off else ("回追" if who.rest<=Game.BUFFER_TICKS/60.0 else "%.1f"%who.rest))
+	buttons.skill.text="I\n"+((Career.SKILLS[game.profile.skill] if ability_cd<=0 else "%d 秒"%ceili(ability_cd)) if off else ("回追" if who.rest<=Game.BUFFER_TICKS/60.0 else "%.1f"%who.rest))
 	buttons.skill.disabled=game.phase not in [Game.Phase.LIVE,Game.Phase.PASS] or (off and (not (own or coming) or ability_cd>Game.BUFFER_TICKS/60.0)) or (not off and who.rest>Game.BUFFER_TICKS/60.0)
 	if game.phase==Game.Phase.LIVE and off:
 		if not own:
@@ -787,6 +794,9 @@ func movement():
 	return axis*0.48 if Input.is_physical_key_pressed(KEY_SHIFT) else axis
 
 func _physics_process(dt):
+	if mode=="guard_lab":
+		lab.update(dt)
+		return
 	sync_account(dt)
 	if net_ui and net_ui.update(dt): return
 	if mode=="play":
@@ -893,6 +903,10 @@ func _input(e):
 				return
 	if e is InputEventKey and not e.echo:
 		var key=e.physical_keycode if e.physical_keycode!=0 else e.keycode
+		if mode=="guard_lab":
+			if e.pressed: lab.key(key)
+			get_viewport().set_input_as_handled()
+			return
 		if mode=="play" and key in DIRECTIONS:
 			track_direction(key,e.pressed)
 			get_viewport().set_input_as_handled()

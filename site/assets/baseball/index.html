@@ -88,7 +88,7 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 #legend span{padding:5px 11px;background:#081b34c9;border-radius:9px}
 @media(max-height:550px),(max-width:600px){#brush{top:max(69px,calc(env(safe-area-inset-top) + 54px));font-size:14px}#label:not([hidden])~#brush{display:none}#fightHead{margin-top:3dvh}#callout{top:25%}.moveset button{font-size:15px}#legend{top:calc(3dvh + 60px)}}
 @media(max-height:450px){#legend{display:none}#callout{top:20%}.moveset button{height:38px}#moves{bottom:3dvh}}
-</style><link rel="stylesheet" href="/assets/baseball/club.css?v=12"></head><body><main>
+</style><link rel="stylesheet" href="/assets/baseball/club.css?v=12"><link rel="stylesheet" href="/assets/baseball/gamepad.css?v=1"></head><body><main>
 <canvas id="field" aria-label="投打球場"></canvas><div id="vignette"></div>
 <div id="hud"><header><a class="logo" href="/games" aria-label="回小遊戲清單" style="color:inherit;text-decoration:none"><svg viewBox="0 0 66 55"><path fill="#ffdc33" stroke="none" d="M2 18L44 6 34 18 0 26 26 26 22 32 4 38 41 38 37 9Z"/><circle cx="40" cy="26" r="22" fill="white" stroke="#103866" stroke-width="3"/><path stroke="#ee4d3e" d="M30 7Q44 24 28 44M51 8Q36 25 52 44M31 15l7 -2M33 22l7 -1M33 29l7 1M31 35l7 3M43 13l7 3M41 22l7 1M41 30l7 -1M43 37l7 -3"/></svg><div>三人上場<small>DIAMOND DUEL</small></div></a>
 <nav><button id="tryBack" hidden>返回技能樹</button><button id="clubEntry">回首頁</button><button id="friend"></button><button id="help" class="square" aria-label="玩法說明">?</button><button id="expand" class="square" aria-label="全螢幕"></button></nav></header>
@@ -103,7 +103,22 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 
 <div id="modal" hidden><section role="dialog" aria-modal="true" aria-labelledby="title"><div id="box"></div><button class="square" id="close" aria-label="關閉">✕</button></section></div>
 <aside id="inviteBox" aria-live="polite" hidden></aside><div id="club" hidden></div><div id="notice" role="status" hidden></div><div id="versus" hidden><button id="exitSolo" hidden>離場</button><div id="vHead"></div><div id="vPrompt" role="status"></div><div id="vControls"></div></div>
-<script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/diamond.js?v=1"></script><script src="/assets/baseball/versus.js?v=12"></script><script src="/assets/baseball/club.js?v=12"></script>
+<div id="padHint" hidden></div>
+<dialog id="padGuide" aria-labelledby="padTitle">
+ <button id="padDone" aria-label="關閉手把操作">✕</button>
+ <small>CONTROLLER　/　01</small><h2 id="padTitle">手把操作</h2>
+ <p id="padConnection" role="status">連上手把後，按任一鍵偵測。</p>
+ <div class="padMonitor"><span id="padStick"><i></i></span><div><b id="padKeys">按鍵測試</b><br>轉動左搖桿，確認準星方向。</div></div>
+ <dl><dt>瞄準</dt><dd>左搖桿　按住 LT / L2 微調</dd>
+ <dt>投球</dt><dd>LB、RB 換球種　X 標記觸身球　A 投出</dd>
+ <dt>打擊</dt><dd>A 揮棒　X 切換強打　Y 預備技能</dd>
+ <dt>跑壘</dt><dd>A 搶壘　B 留壘</dd>
+ <dt>傳球</dt><dd>方向鍵或右側四鍵　右一壘、上二壘、左三壘、下本壘</dd>
+ <dt>亂鬥</dt><dd>A 快拳　X 重拳　B 防禦　Y 閃避<br>LB、RB 切換對手</dd>
+ <dt>選單</dt><dd>方向鍵移動　A 確認　B 返回</dd></dl>
+ <p>PlayStation 對應　A＝✕　B＝○　X＝□　Y＝△<br>LB＝L1　RB＝R1　同機對戰投打輪流使用一支手把。</p>
+</dialog>
+<script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/diamond.js?v=1"></script><script src="/assets/baseball/versus.js?v=13"></script><script src="/assets/baseball/club.js?v=13"></script><script src="/assets/baseball/mound.js?v=1"></script><script src="/assets/baseball/gamepad.js?v=1"></script>
 <script>
 const makeFight=function makeFight(id,bat,impact,ai=false){
  const f={id,bat,start:impact+2650,actions:[],ai};
@@ -319,7 +334,7 @@ function duel(){
 }
 $('friend').onclick=()=>{
  if(!solo){box('離開對戰？','<p>目前的比數將會清除。</p><button class="gold" id="exit">回到單人練習</button>','leave');$('exit').onclick=init;return}
- box('雙人同機對戰','<p>兩人輪流使用同一台裝置，各打 5 球。二號玩家先選球種，點好球帶決定落點，再按投球。</p><p>請打者先轉身，等交棒提示出現後換手。打者按準備後，投手就會出手。</p><button id="duel" class="gold">開始對戰</button>','duel');
+ box('雙人同機對戰','<p>兩人輪流使用同一台裝置，各打 5 球。二號玩家先選球種，左鍵點好球帶就能投出，觸控可拖曳落點再按投球。</p><p>請打者先轉身，等交棒提示出現後換手。打者按準備後，投手就會出手。</p><button id="duel" class="gold">開始對戰</button>','duel');
  $('duel').onclick=duel;
 }
 function lockPitch(){
@@ -371,11 +386,28 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&screen&&!$('close').hidden)closeBox();
  if(screen)return;
  if(e.code==='Space'){e.preventDefault();if(!e.repeat)action()}
- if(e.key.startsWith('Arrow')){e.preventDefault();aim.x=clamp(aim.x+(e.key==='ArrowRight'?.1:e.key==='ArrowLeft'?-.1:0),-1,1);aim.y=clamp(aim.y+(e.key==='ArrowDown'?.1:e.key==='ArrowUp'?-.1:0),-1,1)}
+ if(e.key.startsWith('Arrow')){e.preventDefault();aim.x=clamp(aim.x+(Mound.active()?-1:1)*(e.key==='ArrowRight'?.1:e.key==='ArrowLeft'?-.1:0),-1,1);aim.y=clamp(aim.y+(e.key==='ArrowDown'?.1:e.key==='ArrowUp'?-.1:0),-1,1)}
 });
 function point(e){if(s.fight)return;if(!batting()&&p)return;if(e.type==='pointermove'&&e.pointerType==='mouse'&&(Math.abs(e.clientX-x0)>1.65*z||Math.abs(e.clientY-y0)>1.65*z))return;aim.x=clamp((e.clientX-x0)/(.91*z),-1,1);aim.y=clamp((e.clientY-y0)/z,-1,1)}
-cv.onpointermove=e=>{if(e.pointerType==='mouse'||e.buttons)point(e)};
-cv.onpointerdown=e=>{if(e.button!==0||s.fight)return;cv.setPointerCapture(e.pointerId);point(e);if(e.pointerType==='mouse')hit()};
+cv.onpointermove=e=>{
+ if(Club.visible()||screen||s.fight)return;
+ const mouse=e.pointerType==='mouse';
+ if(!mouse&&!e.buttons)return;
+ if(Mound.active()){
+  const valid=Mound.locate(e.clientX,e.clientY,!mouse);
+  cv.style.cursor=mouse&&valid?'none':'';
+ }else{cv.style.cursor='';point(e)}
+};
+cv.onpointerdown=e=>{
+ if(e.button!==0||s.fight||screen||Club.visible()||e.isPrimary===false)return;
+ const mouse=e.pointerType==='mouse';
+ if(!mouse)cv.setPointerCapture(e.pointerId);
+ if(Mound.active()){
+  if(Mound.locate(e.clientX,e.clientY,!mouse)&&mouse){cv.style.cursor='';Mound.click()}
+  return
+ }
+ point(e);if(mouse)hit()
+};
 const localGame=true;
 let inside=false,activeFight='',aiShown=false;
 function resetFight(){
@@ -560,7 +592,7 @@ function ui(){
  $('action').disabled=disabled;
  $('action').innerHTML=disabled?txt:icon(bat?'bat':'ball')+txt+'<kbd>SPACE</kbd>';
  const touch=matchMedia('(pointer:coarse)').matches;
- $('hint').innerHTML=icon(touch?'aim':'mouse')+(bat?touch?'拖曳瞄準，點按揮棒':'移動滑鼠瞄準<br>點擊或空白鍵揮棒':'瞄準好球帶<br>選球種後投球');
+ $('hint').innerHTML=icon(touch?'aim':'mouse')+(bat?touch?'拖曳瞄準，點按揮棒':'移動滑鼠瞄準<br>點擊或空白鍵揮棒':'選好球種<br>左鍵點落點投球');
  $('label').hidden=!(p&&age>=0||result&&wait);
  if(!$('label').hidden){const k=types[(p||result).kind];$('label').textContent=((p||result).label||k.name)+'　'+((p||result).speed||k.speed)+' km/h'}
  $('feedback').innerHTML=result&&wait?result.name+(result.pts?' +'+result.pts:'')+'<small>'+result.tip+(result.err===null?'':'　'+(result.err>0?'+':'')+result.err+' ms')+'</small>':'';
@@ -617,8 +649,11 @@ function skillBanner(player,title,detail,color,progress,bat){
  c.restore()
 }
 function draw(){
- if(Club.visible()){requestAnimationFrame(draw);return}
- if(Club.live()){if(Club.field()){requestAnimationFrame(draw);return}}else if(Club.playing())Club.tick();
+ if(Club.visible()){BallPad.poll();requestAnimationFrame(draw);return}
+ const live=Club.live(),drawn=live&&Club.field();
+ if(!live&&Club.playing())Club.tick();
+ BallPad.poll();
+ if(drawn||Club.visible()){cv.style.cursor='';requestAnimationFrame(draw);return}
  const t=now(),age=p?t-p.start:-3000,dt=t-fx;
  if(!Club.playing()&&p?.hbp&&age>=types[p.kind].ms&&(solo||localGame))localImpact();
  if(s.fight){
@@ -636,6 +671,12 @@ function draw(){
   requestAnimationFrame(draw);return
  }
  if(!Club.live()){ui();if(Club.playing())Club.scoreboard()}
+ if(Mound.active()){
+  Mound.draw(t,age);
+  if(p?.signature&&age<0)skillBanner(p.person||Club.person(),p.label,p.speed+' km/h',types[p.kind].color,(age+1800)/1500,false);
+  requestAnimationFrame(draw);return
+ }
+ cv.style.cursor='';
  if(bg.naturalWidth){
  c.fillStyle='#0873dc';c.fillRect(0,0,w,h);c.fillStyle='#8a4e2e';c.fillRect(0,h/2,w,h/2);
  if(parkY>0){c.drawImage(bg,0,0,bg.width,1,(w-parkW)/2,0,parkW,parkY+1);c.drawImage(bg,0,bg.height-1,bg.width,1,(w-parkW)/2,parkY+parkH-1,parkW,h-parkY-parkH+2)}

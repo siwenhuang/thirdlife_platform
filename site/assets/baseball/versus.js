@@ -7,10 +7,11 @@ const Versus=(()=>{
 
  const icons=['↑','→','↓','↘','⇣','↙','✦','✦','✦'];
  const moves=['快拳','重拳','防禦','閃避'];
+ let lockedPitch=null;
  let clubs,d=null,players=[],mine=-1,time=0,turn=-1,target=-1,hbp=false,busy=false,shot=false,seen=false;
  let lastHead='',lastTools='',lastTip='',lastTurn='',skew=0;
  function open(){
-  root.hidden=false;el('hud').hidden=true;turn=-1;d=null;
+  root.hidden=false;el('hud').hidden=true;turn=-1;d=null;lockedPitch=null;
   head.innerHTML=prompt.innerHTML=controls.innerHTML='';lastHead=lastTools=lastTip=lastTurn='';
  }
  function close(){
@@ -20,7 +21,30 @@ const Versus=(()=>{
  function batting(){return mine===d?.batter}
  function pitching(){return mine===d?.pitcher}
  function marked(){return pitching()&&!d.ball&&hbp}
- function aiming(){return !!d&&!d.play&&(batting()||pitching()&&!d.ball)}
+ function aiming(){return !!d&&!d.play&&(batting()||pitching()&&!d.ball&&!lockedPitch)}
+ function padMode(){
+  if(!d)return 'wait';
+  if(d.fight)return 'fight';
+  if(d.field){
+   const f=d.field;
+   if(f.settled||!['ground','hit'].includes(f.kind))return 'wait';
+   return side(mine)===f.side?(f.kind==='hit'&&f.extra===undefined?'run':'wait'):f.base?'wait':'defend'
+  }
+  if(d.play||lockedPitch)return 'wait';
+  return pitching()?(d.ball?'wait':'pitch'):batting()?'bat':!d.ball?'cheer':'wait'
+ }
+ function cycle(step){
+  if(!d)return;
+  if(d.fight){
+   for(let i=1;i<=3;i++){
+    const n=other(mine)+(target%3+step*i+3)%3;
+    if(d.fight.fighters[n]?.hp){choose('t'+n);break}
+   }
+  }else if(padMode()==='pitch'){
+   const count=d.special.includes(mine)?6:9;
+   choose('p'+((kind+step+count)%count))
+  }
+ }
  function canArm(){return batting()&&!d.play&&!shot&&!d.ball?.hbp}
  function redBat(){return d?.batter>=3}
  function button(cmd,name,on=false,off=false,style=''){
@@ -37,13 +61,19 @@ const Versus=(()=>{
  async function send(op,data){
   if(busy||!d)return;
   busy=true;const id=lastTurn;
-  try{await Club.command(op,{...data,turn})}finally{if(id===lastTurn)busy=false}
+  let ok=false;
+  try{ok=await Club.command(op,{...data,turn})}finally{
+   if(id===lastTurn){busy=false;if(!ok&&op==='throw')lockedPitch=null}
+  }
  }
  function action(fromCanvas=false){
   if(!d||busy||d.fight||d.play)return;
   if(!d.ball){
-   if(fromCanvas)return;
-   if(pitching())send('throw',{kind,...aim,hbp});
+   if(lockedPitch||fromCanvas&&!pitching())return;
+   if(pitching()){
+    lockedPitch={kind,x:aim.x,y:aim.y,hbp};
+    send('throw',lockedPitch)
+   }
    else if(!batting()&&!d.support.includes(mine))send('cheer',{});
   }else if(batting()&&!shot&&!d.ball.hbp){
    const t=Date.now()+skew-d.ball.start;
@@ -52,7 +82,7 @@ const Versus=(()=>{
   }
  }
  function choose(cmd){
-  if(!d)return;
+  if(!d||lockedPitch)return;
   if(d.field){
    if(cmd==='run'||cmd==='hold')send('field',{extra:cmd==='run'});
    if(cmd.startsWith('base'))send('field',{base:Number(cmd.slice(-1))});
@@ -144,9 +174,11 @@ const Versus=(()=>{
    tip='<strong>'+d.play.name+'</strong>　'+(g.over?'比賽結束':g.outs===3?'攻守交換':timing||(d.play.level===1?'繼續打擊':''))
   }else if(d.play){
    tip=(d.play.skill!==undefined?'<b>'+BallSkills.batNames[d.play.skill]+'</b>　':'')+'<strong>'+d.play.name+(d.play.points?' ＋'+d.play.points:'')+'</strong>　'+(turn===11?'即將結算':'準備換人');
+  }else if(!b&&pitching()&&lockedPitch){
+   tip='<b>落點已鎖定</b>　'+text(types[lockedPitch.kind].name);
   }else if(!b&&pitching()){
    const gear=players[mine].gear,k=BallSkills.pitchStats(kind,gear);
-   tip='<b>你投球 · '+seconds+' 秒</b>　'+(hbp?'瞄準打者，觸發亂鬥':(k.signature?'★ ':'')+text(k.label)+' Lv.'+k.lv+' · '+k.speed+' km/h');
+   tip='<b>你投球 · '+seconds+' 秒</b>　'+(hbp?'點打者紅圈投出觸身球':(k.signature?'★ ':'')+text(k.label)+' Lv.'+k.lv+' · '+k.speed+' km/h')+(hbp||matchMedia('(pointer:coarse)').matches||w<750?'':'　左鍵直接投球');
    const pad=[6,0,7,8,4,1,5,2,3].map(n=>button('p'+n,'<small>'+(gear?.signature===n?'★':icons[n])+'</small>'+types[n].name,n===kind,used&&n>=6,n>=6?'skill':'')).join('');
    tools='<div class="vPad">'+pad+'</div><div class="vPitch">'+button('hbp',d.used[side(mine)]?'本隊已用觸身球':hbp?'取消觸身球':'觸身球 H',hbp,d.used[side(mine)],'danger')+button('go',hbp?'投向打者':'投球','',false,'go')+'</div>';
   }else if(!b&&!batting()){
@@ -221,9 +253,10 @@ const Versus=(()=>{
   players=[...group.players].sort((a,b)=>a.seat-b.seat);
   const id=group.match.id+'-'+d.turn;
   if(lastTurn!==id){
-   s.arm=false;s.activated=false;lastTurn=id;turn=d.turn;target=(mine+3)%6;hbp=shot=seen=busy=false;
+   lockedPitch=null;s.arm=false;s.activated=false;lastTurn=id;turn=d.turn;target=(mine+3)%6;hbp=shot=seen=busy=false;
    aim={x:0,y:0};p=null;result=null;fx=swung=0;kind=0;strong=false
   }
+  if(d.ball)lockedPitch=null;
   const battle=!!d.fight&&time>d.fight.start-1760;
   el('exitSolo').hidden=!group.solo;
   const cls=battle?'melee':pitching()&&!d.ball?'throwing':'batting';
@@ -253,5 +286,5 @@ const Versus=(()=>{
   oval(x+span*a,y,5,5,'#fff','#052448',1.5);
   c.restore()
  }
- return {guide,innings:()=>!!d?.diamond,open,close,frame,key,action,canArm,batting,marked,aiming,redBat};
+ return {padMode,choose,cycle,pitching,location:()=>d?.ball||lockedPitch,guide,innings:()=>!!d?.diamond,open,close,frame,key,action,canArm,batting,marked,aiming,redBat};
 })();

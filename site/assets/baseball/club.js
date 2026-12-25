@@ -444,7 +444,7 @@ const Club=(()=>{
    '<div class="opMain"><div class="opTag">TAIPEI　 /　 3 V 3</div><h1>三人<span>上場</span></h1>'+
    '<p>三局決勝　·　攻守輪替　·　觸身球大亂鬥</p><div class="opActs">'+
    '<button data-do="singleGame">單人開打 <small>VS CPU</small><i>▶</i></button><button data-do="inningRoom">好友開房 <small>3 VS 3</small></button></div>'+
-   '<button data-do="lobby" class="opJoin">輸入房號加入比賽　↗</button></div>'+
+   '<button data-do="lobby" class="opJoin">輸入房號加入比賽　↗</button><button class="padLink" data-do="padGuide"><span id="padStatus">手把操作</span></button></div>'+
    '<div class="opDock">'+nav.map(([act,label,path,i])=>'<button data-do="'+act+'" data-i="'+(i||0)+'"><svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>'+label+(act==='squad'?'<span id="mailDot">'+(mailCount?' · '+mailCount:'')+'</span>':'')+'</button>').join('')+'</div></section>'
  }
  async function quit(){
@@ -723,7 +723,7 @@ const Club=(()=>{
   '<div class="sides">'+roomView(0)+roomView(1)+'</div><div class="tiny">'+desc+'</div>'+
   (group.finished&&group.ranked&&cloud?'<div id="personalRank">'+rankLine(cloud.record)+'</div>':'')+
   '<div class="buttons">'+actions+(group.finished&&group.ranked?'<button data-do="league" data-i="0">查看任務獎勵</button>':'')+'</div><div class="liveText" id="signal">'+(latestError||roomHint())+'</div>'+
-   (group.versus&&!group.finished?'<p class="helptext">投球前拖曳瞄準，選球後按投球。★ 是你的必殺球，紫色三招共用一次。按 F 預備打者技能，觸身球每隊一次。打擊時移動準星，按空白鍵或揮棒。亂鬥時點選對手或按 1～3，再用 J 快拳、K 重拳、L 防禦、I 閃避。快拳可打斷重拳，重拳能破防。</p>':'')+'</div>')
+   (group.versus&&!group.finished?'<p class="helptext">投球時從投手背後看本壘，選球種後左鍵點落點直接投出。觸控可拖曳再按投球。★ 是你的必殺球，紫色三招共用一次。按 F 預備打者技能，觸身球每隊一次。打擊時移動準星，按空白鍵或揮棒。亂鬥時點選對手或按 1～3，再用 J 快拳、K 重拳、L 防禦、I 閃避。快拳可打斷重拳，重拳能破防。</p>':'')+'</div>')
  }
  function roomHint(){
   return group?.innings?'三出局換邊 · 四壞保送 · 觸身球保送後亂鬥 · 三局平手和局':group?.versus?'輪流投打共 12 球 · 投手逾時自動投球 · 觸身球加 100 分，群架勝負另計':'每人 5 球 · 自動發球 · 依隊伍總分決勝'
@@ -804,6 +804,7 @@ const Club=(()=>{
  }
  async function act(action,i){
   if(locked||active)return;
+  if(action==='padGuide'){BallPad.help();return}
   if(action==='home'&&!group){history.replaceState(null,'',location.pathname);home();return}
   if(['singleGame','inningRoom'].includes(action)&&!group){
    locked=true;
@@ -963,7 +964,7 @@ const Club=(()=>{
  function field(){return Versus.frame(group,matchNow(),skew,latestError)}
  function command(op,body){
   if(!live())return Promise.resolve();
-  return rpc(op,{...body,match:group.match.id,turn:group.match.duel.turn}).catch(err=>notify(err.message||'操作未送達'))
+  return rpc(op,{...body,match:group.match.id,turn:group.match.duel.turn}).then(()=>true).catch(err=>{notify(err.message||'操作未送達');return false})
  }
  return {quit,setup,stats,gear,person,trial:()=>trial,retry,leaveTrial,armed,toggle,skillUI,consume,used,shirtNo,career,swing,tick,scoreboard,open,live,field,command,visible:()=>!root.hidden,playing:()=>active}
 })();

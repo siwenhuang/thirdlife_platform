@@ -27,8 +27,10 @@ const Mound=(()=>{
  function click(){if(Club.live())Versus.action(true);else action()}
  function receiver(g,red,X,Y){
   const {x,plate,u}=g;
-  c.save();c.translate(x,plate-17*u);c.scale(u,u);c.lineCap='round';
+  const rendered=typeof BallPlayers!=='undefined'&&BallPlayers.draw(c,'catcher',0,red,x,plate-17*u,u*.82);
   const col=red?'#c42b3e':'#1650b6';
+  if(!rendered){
+  c.save();c.translate(x,plate-17*u);c.scale(u,u);c.lineCap='round';
   oval(0,0,83,11,'#49180669');
   for(const i of [-1,1]){
    line(i*15,-39,i*56,-60,ink,33);line(i*15,-39,i*56,-60,cream,26);
@@ -42,8 +44,10 @@ const Mound=(()=>{
   for(const y of [-153,-124,-111,-98])line(-38,y,38,y,'#112238',5);
   for(const x of [-31,-6,6,31])line(x,-154,x*.78,-98,'#253349',4);
   line(30,-87,48,-57,cream,19);
-  c.restore();
-  c.save();c.lineCap='round';line(x-31*u,plate-92*u,X,Y,ink,18*u);line(x-31*u,plate-92*u,X,Y,col,13*u);
+  c.restore()
+  }
+  const shoulder=x+(rendered?27:-31)*u;
+  c.save();c.lineCap='round';line(shoulder,plate-92*u,X,Y,ink,18*u);line(shoulder,plate-92*u,X,Y,col,13*u);
   c.translate(X,Y);c.scale(u,u);oval(0,0,32,33,'#9b482d',ink,3,-.32);
   oval(0,2,22,22,'#57281e','#e38a45',3);
   for(let i=-2;i<=2;i++)line(i*10,-15,i*12,-23+2*i*i,'#efae70',2);
@@ -51,6 +55,7 @@ const Mound=(()=>{
  }
  function pitcherBack(g,t,age,red){
   const {px,py,scale:r}=g;
+  if(typeof BallPlayers!=='undefined'&&BallPlayers.draw(c,'back',BallPlayers.pitch(age),red,px,py,r,Club.live()?Club.person().number:me+1))return;
   const up=clamp((age+980)/480)*(1-clamp((age+480)/300));
   const stride=clamp((age+465)/480),release=clamp((age+290)/290),follow=clamp(age/410);
   const twist=stride*17+follow*15;
@@ -124,8 +129,8 @@ const Mound=(()=>{
     const v=n*(1.55-.55*n),arc=4*v*(1-v),bend=p.bend??1;
     const curve=k.late?(v-v**k.late)*1.4:arc;
     const wave=k.wave?Math.sin(4*Math.PI*v)*arc*.56*bend:0;
-    return [(px+108*r)*(1-v)+X*v+(hbp?0:rx*(k.dx*curve*bend-wave)),
-      (py-271*r)*(1-v)+Y*v-ry*(.39*arc+(hbp?0:k.dy*curve*bend+wave*.52))]
+    return [(px+97*r)*(1-v)+X*v+(hbp?0:rx*(k.dx*curve*bend-wave)),
+      (py-263*r)*(1-v)+Y*v-ry*(.39*arc+(hbp?0:k.dy*curve*bend+wave*.52))]
    };
    for(let i=8;i>0;i--){const [a,b]=pos(Math.max(0,f-i*.012));oval(a,b,rad*.65,rad*.65,k.color?k.color+'50':'#fff3')}
    baseball(...pos(f),rad*(1-.47*f),t)

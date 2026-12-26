@@ -439,7 +439,7 @@ const Club=(()=>{
  function home(){
   Academy.close();root.hidden=false;tab='home';root.scrollTop=0;clearTimeout(chatTimer);chatSession=null;
   const nav=[['training','球員養成','M4 18h16M7 18V8l5-4 5 4v10M10 13h4m-2-2v4'],['squad','好友私訊','M3 4h18v13H9l-6 4zM7 9h10M7 12h7'],['league','公會商店','M4 8h16v13H4zM9 10V6a3 3 0 016 0v4',5],['lobby','組隊排位','M4 20v-7h4v7M10 20V4h4v16M16 20V9h4v11'],['board','排行榜','M7 4h10v6a5 5 0 01-10 0zM7 6H3q0 6 4 6M17 6h4q0 6-4 6M12 15v5m-5 0h10'],['field','打擊練習','M4 20L19 4Q23 3 21 7L5 21zM3 18l4 4M6 9a3 3 0 100-6 3 3 0 000 6']];
-  root.innerHTML='<section class="opening"><div class="opBar"><div class="opMark"><i>TL</i> THIRD LIFE <b>BASEBALL</b></div>'+
+  root.innerHTML='<section class="opening"><div class="opBar"><div class="opMark"><i>TL</i> <span>THIRD LIFE</span> <b>BASEBALL</b><a href="?model=1">球員展示 ↗</a></div>'+
    '<div class="opPlayer"><button data-do="training">＃'+user.number+'　'+clean(user.name)+'　<b>LV '+level()+'</b></button>'+(cloud?'':'<a href="'+clean(loginLink())+'">登入</a>')+'</div></div>'+
    '<div class="opMain"><div class="opTag">TAIPEI　 /　 3 V 3</div><h1>三人<span>上場</span></h1>'+
    '<p>三局決勝　·　攻守輪替　·　觸身球大亂鬥</p><div class="opActs">'+

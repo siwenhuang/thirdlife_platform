@@ -3,7 +3,8 @@ const DiamondView=(()=>{
  const park=new Image();park.src='/assets/baseball/stadium.webp';
  const bases=[[400,391],[594,272],[400,219],[206,272],[400,391]];
  const spots=[[400,403],[400,278],[568,261],[478,218],[321,218],[233,261],[177,176],[400,152],[623,176]];
- function player(x,y,size,red,t,moving,number){
+ function player(x,y,size,red,t,moving,number,pose){
+  if(typeof BallPlayers!=='undefined'&&BallPlayers.field(c,x,y,size,red,t,moving,number,pose))return;
   c.save();c.translate(x,y);c.scale(size,size);c.lineCap='round';
   const cloth=red?'#da2f3b':'#1262cd',dark=red?'#7d1632':'#0b2b62';
   const step=moving?Math.sin(t*.021):0;

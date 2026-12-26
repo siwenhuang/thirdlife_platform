@@ -88,7 +88,12 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 #legend span{padding:5px 11px;background:#081b34c9;border-radius:9px}
 @media(max-height:550px),(max-width:600px){#brush{top:max(69px,calc(env(safe-area-inset-top) + 54px));font-size:14px}#label:not([hidden])~#brush{display:none}#fightHead{margin-top:3dvh}#callout{top:25%}.moveset button{font-size:15px}#legend{top:calc(3dvh + 60px)}}
 @media(max-height:450px){#legend{display:none}#callout{top:20%}.moveset button{height:38px}#moves{bottom:3dvh}}
-</style><link rel="stylesheet" href="/assets/baseball/club.css?v=12"><link rel="stylesheet" href="/assets/baseball/gamepad.css?v=1"><link rel="stylesheet" href="/assets/baseball/field.css?v=1"></head><body><main>
+</style><link rel="stylesheet" href="/assets/baseball/club.css?v=12"><link rel="stylesheet" href="/assets/baseball/gamepad.css?v=1"><link rel="stylesheet" href="/assets/baseball/field.css?v=1"><link rel="stylesheet" href="/assets/baseball/studio.css?v=1"></head><body><main>
+<div id="playerStudio" hidden>
+ <header><a href="/games/baseball">‹ 回球場</a><b>THIRD LIFE　/　BASEBALL</b><nav><button id="playerColor">藍隊</button><button id="playerPlay">暫停</button></nav></header>
+ <section><div><small>球員展示</small><h2 id="playerPose">全身</h2></div><canvas id="playerCanvas" width="1024" height="930" aria-label="球員模型與動作，可左右拖曳"></canvas></section>
+ <footer><div id="playerInfo" role="status"></div><div id="playerModes"></div></footer>
+</div>
 <section id="fieldUI" hidden aria-label="守備與跑壘">
  <div id="fieldModes"></div><div id="fieldClock"></div>
  <div id="fieldPanel"><div id="fieldTip"></div><div id="fieldButtons"></div></div>
@@ -123,7 +128,7 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
  <dt>選單</dt><dd>方向鍵移動　A 確認　B 返回</dd></dl>
  <p>PlayStation 對應　A＝✕　B＝○　X＝□　Y＝△<br>LB＝L1　RB＝R1　同機對戰投打輪流使用一支手把。</p>
 </dialog>
-<script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/diamond.js?v=2"></script><script src="/js/ball-field.js?v=1"></script><script src="/assets/baseball/field.js?v=1"></script><script src="/assets/baseball/versus.js?v=14"></script><script src="/assets/baseball/club.js?v=14"></script><script src="/assets/baseball/mound.js?v=2"></script><script src="/assets/baseball/gamepad.js?v=14"></script>
+<script src="/assets/baseball/players.js?v=1"></script><script src="/assets/baseball/studio.js?v=1"></script><script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/diamond.js?v=3"></script><script src="/js/ball-field.js?v=1"></script><script src="/assets/baseball/field.js?v=2"></script><script src="/assets/baseball/versus.js?v=14"></script><script src="/assets/baseball/club.js?v=15"></script><script src="/assets/baseball/mound.js?v=3"></script><script src="/assets/baseball/gamepad.js?v=14"></script>
 <script>
 const makeFight=function makeFight(id,bat,impact,ai=false){
  const f={id,bat,start:impact+2650,actions:[],ai};
@@ -229,6 +234,10 @@ function line(x,y,X,Y,color,width){c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.s
 function grad(x,y,X,Y,...colors){let g=c.createLinearGradient(x,y,X,Y);colors.forEach((v,i)=>g.addColorStop(i/(colors.length-1),v));return g}
 const ink='#0c1c39',blue='#13479e',cream='#fffdf0',skin='#ffb87e';
 function batter(t,sw,reverse=false){
+ if(typeof BallPlayers!=='undefined'){
+  const phase=BallPlayers.swing(Date.now()-swung);
+  if(BallPlayers.draw(c,'bat',phase,Club.live()&&Versus.redBat(),bx,by,bs*(1+.003*Math.sin(t*.004)),Club.shirtNo()))return
+ }
  const blue=Club.live()&&Versus.redBat()?'#c51e40':'#13479e';
  c.save();c.translate(bx,by);c.scale(bs,bs);c.lineJoin=c.lineCap='round';
  const turn=Math.sin(Math.PI*sw),breath=Math.sin(t*.003)*1.5;
@@ -276,6 +285,7 @@ function batter(t,sw,reverse=false){
  c.restore();c.restore()
 }
 function pitcher(t,age){
+ if(typeof BallPlayers!=='undefined'&&BallPlayers.draw(c,'pitch',BallPlayers.pitch(age),!Club.live()||!Versus.redBat(),x0,py,ps*.355))return;
  c.save();c.translate(x0,py);c.scale(ps,ps);c.lineCap='round';c.lineJoin='round';
  const lift=clamp((age+930)/430)*(1-clamp((age+410)/350)),release=clamp((age+365)/350)*(1-clamp((age-160)/450));
  oval(-4,0,48,5,'#79391777');
@@ -517,6 +527,13 @@ function fighter(x,y,u,side,a,e,ko,number){
  const caught=a.hit>=a.at&&a.hit<a.at+wind;
  const move=a.move>=0&&a.move!==3&&!block&&a.move!==2&&!caught?clamp(1-Math.abs(hitTime)/(hitTime<0?135:230)):0;
  const pull=heavy&&time<wind-85&&!caught?Math.sin(time/(wind-85)*Math.PI):0;
+ if(typeof BallPlayers!=='undefined'){
+  const clip=ko||recoil>.1?'stun':block?'block':move>0?(heavy?'heavy':'punch'):'guard';
+  c.save();c.translate(x+(red?-1:1)*(move*26-recoil*21-pull*14),y+Math.sin(e*.008+side)*2);
+  if(ko){c.translate(red?22:-22,-26*u);c.rotate(red?1.26:-1.26)}
+  const drawn=BallPlayers.draw(c,clip,ko||block?1:recoil>.1?recoil:move,red,0,0,u*.79,number,red,!ko);
+  c.restore();if(drawn)return
+ }
  const guard=Number(block),float=Math.sin(e*.008+side)*3;
  c.save();c.translate(x,y);c.scale(side?-u:u,u);c.lineJoin=c.lineCap='round';
  oval(0,1,94,13,'#47161166');
@@ -695,9 +712,9 @@ function draw(){
  if(p&&age>=0){
   let k=types[p.kind],f=age/(p.ms??k.ms),bend=p.bend??1;
   if(f<1.17&&(!p.hbp||f<1)){
-   const pos=u=>{const v=u*(.45+.55*u);if(p.hbp)return [(x0-17*ps)*(1-v)+bx*v,(py-93*ps)*(1-v)+(by-139*bs)*v-z*.39*4*v*(1-v)];const f=clamp(v),arc=4*f*(1-f),breakAt=k.late?(f-f**k.late)*1.4:arc;
+   const pos=u=>{const v=u*(.45+.55*u);if(p.hbp)return [(x0-34*ps)*(1-v)+bx*v,(py-93*ps)*(1-v)+(by-139*bs)*v-z*.39*4*v*(1-v)];const f=clamp(v),arc=4*f*(1-f),breakAt=k.late?(f-f**k.late)*1.4:arc;
     const wave=k.wave?Math.sin(4*Math.PI*f)*arc*.56*bend:0;
-    return [x0-17*ps*(1-v)+z*.91*(p.x*v-k.dx*breakAt*bend+wave),(py-93*ps)*(1-v)+(y0+p.y*z)*v-z*(.39*arc+k.dy*breakAt*bend+wave*.52)]};
+    return [x0-34*ps*(1-v)+z*.91*(p.x*v-k.dx*breakAt*bend+wave),(py-93*ps)*(1-v)+(y0+p.y*z)*v-z*(.39*arc+k.dy*breakAt*bend+wave*.52)]};
    for(let i=8;i>0;i--){const [x,y]=pos(Math.max(0,f-i*.013));oval(x,y,z*.122*(f+.1),z*.122*(f+.1),'rgba(255,246,188,'+(.32-i*.036)+')')}
    const [x,y]=pos(f);
    if(k.color){c.save();c.shadowBlur=p.signature?38:23;c.shadowColor=k.color;for(let j=10;j>0;j--){const [tx,ty]=pos(Math.max(0,f-j*.016));oval(tx,ty,z*.14*(1-j/11),z*.14*(1-j/11),k.color+'ad')}c.restore()}
@@ -726,7 +743,6 @@ function draw(){
  requestAnimationFrame(draw)
 }
 
-init();
-Club.setup();
-draw();
+if(typeof BallPlayers!=='undefined'&&BallPlayers.studio)playerStudio();
+else{init();Club.setup();draw()}
 </script></main></body></html>

@@ -230,19 +230,26 @@ const FieldControl=(()=>{
     if(d.target){guide(d,d.target,aqua);ring(d.target,8,aqua)}
     if(s.holder<0)ring(d,F.reach,d.glove>t?aqua:'#ffffff')
    }
-   actors.push({p:d,team:!red,moving:!!d.target,n:number(d.seat,d.spot+1),mark:mine?aqua:null})
+   const pass=s.pass&&s.fielders[s.holder]===d?s.pass:null;
+   const catching=d.glove>t&&s.holder<0;
+   const action=pass?'throw':catching?(s.kind==='fly'&&t<=s.landing?'reach':'scoop'):null;
+   const frame=pass?.start!=null?clamp(.58+(t-pass.start)/770):catching?clamp((t-d.glove+1550)/220):0;
+   const dest=pass?F.bases[pass.base]:d.target;
+   actors.push({p:d,team:!red,moving:!!d.target,n:number(d.seat,d.spot+1),mark:mine?aqua:null,action,frame:action?frame:undefined,flip:!!dest&&dest.x<d.x,away:!!dest&&dest.y<d.y})
   }
   for(const r of s.runners){
    if(r.out||r.pos>=4)continue;
    const p=F.route(r.pos);
    if(Number.isInteger(r.pos))p.x-=13;
-   actors.push({p,team:red,moving:r.pos!==r.goal&&t>550,n:number(r.seat,r.id+1),mark:r===focus?gold:null,runner:true})
+   const next=F.route(r.pos+Math.sign(r.goal-r.pos)*Math.min(.03,Math.abs(r.pos-r.goal)));
+   const moving=r.pos!==r.goal&&t>550&&!(s.kind==='fly'&&t<s.landing&&r.id&&!r.manual);
+   actors.push({p,team:red,moving,n:number(r.seat,r.id+1),mark:r===focus?gold:null,runner:true,flip:next.x<p.x,away:next.y<p.y})
   }
   for(const a of actors.sort((a,b)=>a.p.y-b.p.y)){
    const p=a.p,size=(.86+(p.y-140)*.0015)*scale*(a.mark?1.13:1);
    if(a.runner||a.mark)ring(p,13*size,a.mark||'#ffdc70');
    c.save();c.translate(p.x,p.y);c.scale(1,Math.min(1.4,Math.max(.67,sx/sy)));
-   player(0,0,size,a.team,t,a.moving,a.n);c.restore();
+   player(0,0,size,a.team,t,a.moving,a.n,a);c.restore();
    if(a.mark)label(p,'你 ▼',a.mark,-size*35*Math.min(1.4,Math.max(.67,sx/sy)))
   }
   if(holding()&&!s.done)F.bases.forEach((p,i)=>{

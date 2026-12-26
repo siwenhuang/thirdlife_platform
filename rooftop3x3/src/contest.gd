@@ -19,7 +19,7 @@ static func band(value):
 static func radius(g,i):
 	var p=g.actors[i]
 	var reach=RADII[p.role]+0.03*p.stats[4]+(0.18 if g.guarding_at(i) else 0.0)
-	return reach-0.43*p.recover/g.Balance.RECOVERY
+	return reach-(0.69 if p.stumble else 0.43)*p.recover/g.Balance.RECOVERY
 
 static func lane(pos,mark,rim):
 	var v=pos.direction_to(rim)

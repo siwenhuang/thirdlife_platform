@@ -457,8 +457,11 @@ func drill_hud():
 	if i==9 and practice.active:
 		var mark=game.actors[3]
 		var late=mark.recover>0
-		var tip="往籃框切入" if game.moves.beat>0 else ("反向切過肩" if late or absf(mark.load_velocity.x)>2.2 else "橫移引開防守")
-		badges.report.text=tip+"   ·   橫向距離 %.2f 公尺"%absf(mark.pos.x-game.actors[0].pos.x)
+		var tip="先向左或右移動"
+		if absf(mark.load_velocity.x)>2.2: tip="反向突破 K"
+		if late: tip="防守失位，斜切"
+		if game.moves.beat>0: tip="往籃框切入"
+		badges.report.text=tip+"   ·   相距 %.2f m"%absf(mark.pos.x-game.actors[0].pos.x)
 	if not practice.active:
 		badges.flash.text=practice.result
 		

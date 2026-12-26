@@ -406,6 +406,7 @@ func local_position(direction,dt):
 	preview_retreat=Game.Finish.RETREAT_WINDOW if ball and game.chain.can_retreat(game,p) else 0
 	start_view(p)
 	motion.recover=p.recover
+	motion.stumble=p.stumble
 	motion.role=p.role
 	motion.stats=p.stats
 	motion.overrun=p.overrun

@@ -249,6 +249,26 @@ func follow_ball(a,j,arm,elbow,suffix,ball_pos,cycle,hand):
 	sk.set_bone_pose_rotation(elbow,sk.get_bone_pose_rotation(elbow).slerp(q[1],weight))
 	sk.set_bone_pose_rotation(hand_id,angles[hand_id].slerp((q[0]*q[1]).inverse()*flat,weight))
 
+# Brace on the chasing side and spread the free arm for balance.
+# Solve after the jersey scale and final torso tilt have been applied.
+func brace(a,j,arm,elbow,suffix):
+	var weight=a.pose.fall
+	var side=2*j-1
+	if side*a.pose.catch_side<=0:
+		var spread=Quaternion(Vector3.BACK,side*1.63)
+		sk.set_bone_pose_rotation(arm,sk.get_bone_pose_rotation(arm).slerp(spread,weight))
+		return
+	var chest=sk.get_bone_global_pose(bones.Chest)
+	var origin=chest*sk.get_bone_rest(arm).origin
+	var wrist=Vector3(origin.x+side*0.07,0.092/model.scale.y,origin.z+0.075)
+	var q=Pose.links(wrist-origin,Vector3(side*0.48,0,-1),0.28,0.24)
+	var upper=chest.basis.get_rotation_quaternion().inverse()*q[0]
+	sk.set_bone_pose_rotation(arm,sk.get_bone_pose_rotation(arm).slerp(upper,weight))
+	sk.set_bone_pose_rotation(elbow,sk.get_bone_pose_rotation(elbow).slerp(q[1],weight))
+	var hand=bones["Hand"+suffix]
+	var flat=(q[0]*q[1]).inverse()*Quaternion(Vector3.RIGHT,-1.18)
+	sk.set_bone_pose_rotation(hand,angles[hand].slerp(flat,weight))
+
 func match_pose(g,i,a,motion,dt,air,blocking,ball,ball_pos,cycle,hand):
 	var state=choose(g,i,a,motion)
 	var hip=sample(state[0],state[1],dt,g.age)
@@ -278,6 +298,8 @@ func match_pose(g,i,a,motion,dt,air,blocking,ball,ball_pos,cycle,hand):
 		sk.set_bone_pose_rotation(arm,(adjust*a.arms[j].quaternion).slerp(angles[arm],mix))
 		sk.set_bone_pose_rotation(elbow,a.elbows[j].quaternion.slerp(angles[elbow],mix))
 		sk.set_bone_pose_scale(arm,Vector3.ONE*(1.17 if blocking and g.Contest.hand_up(g,i) else 1.0))
+		if a.pose.fall>0.001 and not air and g.defending(i):
+			brace(a,j,arm,elbow,suffix)
 		var thigh=bones["Thigh"+suffix]
 		var shin=bones["Shin"+suffix]
 		var foot=bones["Foot"+suffix]

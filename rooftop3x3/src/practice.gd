@@ -12,7 +12,7 @@ const GUIDE = [
 	"按住 L 上籃，抬球時接 K 拉桿，或按 J 分球。",
 	"看球決定起跳。直接上籃抓第一拍，收球換手等第二拍。",
 	"先得 5 分獲勝，搶下籃板或抄截就能反攻。",
-	"先橫移引防守跟上，反向按 K，再斜切過肩。",
+	"先橫移引防守跟上，反向＋突破 K，再斜切過肩。",
 	"按 K 突破，途中按住 L，綠區放開。",
 	"連按兩次 K 後撤，接著按住 L，綠區放開。",
 	"按 K 往前切，進入上籃距離後按住 L。",
@@ -36,6 +36,9 @@ var report=""
 var took_shot=false
 var active=true
 var passed_in_air=false
+var peak_space=0.0
+var stumbled=false
+var started=false
 
 func _init(career, drill_index):
 	profile=career
@@ -47,6 +50,9 @@ func reset_rep():
 	countdown=0.0
 	took_shot=false
 	passed_in_air=false
+	peak_space=0.0
+	stumbled=false
+	started=false
 	result=""
 	report=""
 	game=Game.new(profile,1700+index*10+attempts)
@@ -147,6 +153,10 @@ func step(dt,direction):
 		if countdown<=0:
 			reset_rep()
 		return
+	if index==9 and not started:
+		# A fresh rep waits for the first move, including after a restart.
+		started=direction.length()>0.14 or game.actors[0].dash>0 or game.charge>=0 or game.fake_time>0
+		if not started: return
 	if index==6 and game.phase==Game.Phase.PASS:
 		passed_in_air=game.origin.y>1.53 and game.actors[0].jump>0
 	game.step(dt,direction)
@@ -172,8 +182,11 @@ func step(dt,direction):
 		var me=g.actors[0]
 		var d=g.actors[3]
 		var lead=d.pos.distance_to(g.RIM)-me.pos.distance_to(g.RIM)
+		stumbled=stumbled or d.stumble
+		if d.recover>0:
+			peak_space=maxf(peak_space,(d.pos-me.pos).dot(d.overrun))
 		if g.moves.beat>0 and lead>0.24:
-			record(true,"甩開防守！","已超前 %.2f 公尺，取得攻框路線"%lead)
+			record(true,"晃倒過人！" if stumbled else "甩開防守！","橫向拉開 %.2f m　·　超前 %.2f m"%[peak_space,lead])
 		elif g.phase!=Game.Phase.LIVE or g.age>7:
 			var tip="等防守者往一側移動，再反向切入"
 			if g.moves.beat>0: tip="已晃開，再往籃框加速切入"

@@ -226,8 +226,11 @@ class Athlete:
 	var start_pos=Vector2.ZERO
 	var entry_velocity=Vector2.ZERO
 	var load_velocity=Vector2.ZERO
+	var push_off=Vector2.ZERO
+	var push_left=0.0
 	var overrun=Vector2.ZERO
 	var recover=0.0
+	var stumble=false
 	var protect=0.0
 	var beaten=false
 	var contact_load=0.0
@@ -1071,6 +1074,7 @@ func walk(i,dt):
 		p.freeze=maxf(p.freeze,0.085)
 	if not p.enabled or p.jump>0.08 or p.freeze>0:
 		p.recover=0.0
+		p.stumble=false
 		return
 	if i==owner and phase==Phase.LIVE and charge>=0:
 		chain.move(self,p,prior,dt)

@@ -34,6 +34,10 @@ var settle_time=0.0
 var settle_start=Vector3.ZERO
 var settle_yaw=0.0
 var support=-1
+var slide_sign=0.0
+var catch_side=0.0
+var fall=0.0
+var slip=false
 
 # Analytic two-link IK, with a pole to keep the knee forward or elbow out.
 static func solve(upper,lower,end,pole,len_a,len_b):
@@ -64,6 +68,14 @@ func prepare(a,p,motion,dt,reset):
 	land=maxf(0,land-dt)
 	previous_jump=p.jump>0
 	prev_velocity=motion
+	var was_falling=fall>0.001
+	var loss=p.stumble and p.recover>0 and p.jump<=0
+	var depth=smoothstep(0.0,0.14,p.recover)*smoothstep(0.0,0.078,0.28-p.recover) if loss else 0.0
+	fall=move_toward(fall,depth,dt*16) if initialized and p.jump<=0 else depth
+	slip=initialized and loss and fall>0.001 and not was_falling
+	if loss:
+		var across=Vector2(a.base.basis.x.x,a.base.basis.x.z)
+		catch_side=signf(across.dot(p.overrun))
 	impact=initialized and p.impact_left>0 and not was_hit
 	was_hit=p.impact_left>0
 	# A damped counter-motion after absorbing shoulder contact. This does
@@ -90,7 +102,18 @@ func prepare(a,p,motion,dt,reset):
 		land=0
 		pinned=[false,false]
 	rate=clampf(motion.length()/3.4,0,1)
-	gait=fposmod(gait+minf(27.5,motion.length()*3.8)*dt,TAU)
+	# A shuffle leads with the foot on the moving side. Keep the
+	# opposite sole planted when switching directions under pressure.
+	var local_speed=motion.dot(Vector2(a.base.basis.x.x,a.base.basis.x.z))
+	var shuffling=a.stance>0.25 and absf(local_speed)>0.62 and p.jump<=0 and not loss
+	var lead=signf(local_speed) if shuffling else 0.0
+	if lead!=0 and slide_sign!=lead:
+		gait=0.0 if lead>0 else PI
+		for j in 2:
+			push_off[j]=foot[j]
+			turn_lift[j]=-1.0
+	slide_sign=lead
+	gait=fposmod(gait+minf(31.0,motion.length()*(5.7 if shuffling else 3.8))*dt,TAU)
 	a.step=gait
 	# Clear last frame's IK (the next pose starts from its own animation).
 	for j in 2:
@@ -106,12 +129,14 @@ func trunk(a,dt,air,dive):
 	var absorb=sin(PI*land/0.165)
 	var lean=recoil*0.34+plant*(stop*0.135)
 	var target=a.body.rotation
-	target.x+=lean.dot(forward)+0.20*absorb
+	target.x+=lean.dot(forward)+0.20*absorb+0.25*fall
+	target.z=lerpf(target.z,-1.04*catch_side,fall)
 	target.z-=lean.dot(right)
 	target.y+=0.23*recoil.dot(right)+0.09*sin(gait)*rate*(1.0-a.stance)
 	var height=a.body.position.y-0.085*recoil.length()-0.105*absorb-0.074*stop
 	if not air and not dive:
 		height=clampf(height-0.036-0.048*rate,-0.29,-0.014)
+		height=lerpf(height,-0.42,fall)
 	var weight=1.0-exp(-dt*31.0) if initialized else 1.0
 	torso_angles=torso_angles.lerp(target,weight)
 	hip_height=lerpf(hip_height,height,1.0 if air else weight)
@@ -121,7 +146,7 @@ func trunk(a,dt,air,dive):
 	a.body.position=Vector3.UP*(hip_height+0.73*a.body.scale.y)-a.body.basis*pivot
 	if not air and not dive:
 		var shift=a.base.basis.inverse()*Vector3(recoil.x,0,recoil.y)
-		a.body.position+=shift*0.084
+		a.body.position+=shift*0.084+Vector3.RIGHT*catch_side*fall*0.075
 	a.head.rotation=Vector3(-torso_angles.x*0.66,-torso_angles.y*0.48,-torso_angles.z*0.53)
 
 # Leave one sole fixed on a stop. The higher foot completes a short
@@ -167,7 +192,7 @@ func legs(a,j,dt,grounded):
 		# Gait advances in metres. Keep the shoe anchored in world space
 		# throughout stance, then lift and pass the support foot.
 		var stance=lerpf(0.37,0.355,lateral)+a.stance*0.083
-		var stride=0.215*smoothstep(0.0,1.8,prev_velocity.length())
+		var stride=lerpf(0.215,0.175,a.stance)*smoothstep(0.0,1.8,prev_velocity.length())
 		# Narrow builds have less lateral reach. Keep the inside foot
 		# outside the centre line even at the instant of touchdown.
 		stride*=lerpf(1.0,0.82,lateral)
@@ -176,6 +201,9 @@ func legs(a,j,dt,grounded):
 		var center=Vector3(width*side,height,0.027*side)
 		var home=a.base.transform*center
 		var lead=local.normalized()*stride
+		if slide_sign!=0:
+			lead.x*=1.0 if side==slide_sign else 0.64
+		if side*catch_side<0: lead.x+=side*fall*0.13
 		lead.x=side*maxf(side*lead.x,0.087-width)
 		var step_in=home+a.base.basis*lead
 		var yaw=a.base.rotation.y
@@ -229,6 +257,8 @@ func legs(a,j,dt,grounded):
 			var airborne=sin(PI*clampf((u-stance)/(1.0-stance),0,1))
 			var clearance=lerpf(0.145,0.095,lateral)*maxf(0.52,rate)
 			target.y=maxf(target.y,height+airborne*clearance)
+			if slide_sign!=0:
+				target.y=height+(target.y-height)*0.55
 			if target.distance_to(foot[j])>0.04: target.y=maxf(target.y,height+0.034)
 			foot[j]=foot[j].lerp(target,1.0-exp(-dt*68.0))
 			foot[j].y=target.y

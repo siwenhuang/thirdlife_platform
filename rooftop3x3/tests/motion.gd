@@ -46,7 +46,9 @@ func bounce():
 		g.step(DT,Vector2.ZERO)
 		arena.sync(g,DT)
 		var ball=g.ball_position()
-		if cycle>g.dribble_phase(): taps+=1
+		if g.rhythm.floor_contact(cycle,g.dribble_phase()):
+			taps+=1
+			check(absf(ball.y-g.rhythm.FLOOR)<0.001,"idle impact on floor")
 		if ball.y>0.97:
 			var palm=a.elbows[0].to_global(Vector3(0,-0.299,0))
 			peak=maxf(peak,palm.distance_to(ball))
@@ -65,7 +67,10 @@ func bounce():
 		var cycle=g.dribble_phase()
 		g.step(DT,Vector2.ZERO)
 		arena.sync(g,DT)
-		if cycle>g.dribble_phase(): floor_hits+=1
+		if g.rhythm.floor_contact(cycle,g.dribble_phase()):
+			floor_hits+=1
+			check(absf(arena.ball_holder.position.y-g.rhythm.FLOOR)<0.001,"visible crossover contacts floor")
+			check(absf(g.dribble_hand())<0.25,"contact at handover")
 		check(prev.distance_to(g.ball_position())<0.47,"cross continuity")
 		check(a.body.transform.is_finite() and a.arms[1].transform.is_finite() and a.legs[0].transform.is_finite(),"finite IK")
 		mirror(g)
@@ -89,6 +94,43 @@ func bounce():
 	start=g.ball_position()
 	g.wind_up()
 	check(start.distance_to(g.ball_position())<0.001,"CPU gather continuity")
+
+func stumble(side):
+	var g=court()
+	for i in 6: g.actors[i].enabled=i%3==0
+	var p=g.actors[0]
+	var d=g.actors[3]
+	p.pos=Vector2(0,7.6)
+	d.pos=Vector2(0,6.31)
+	var a=arena.avatars[3]
+	var rig=a.rig
+	var lowest=INF
+	var peak=0.0
+	var slips=0
+	arena.sync(g,1)
+	for t in range(-10,30):
+		p.intent=side if t<0 else -side
+		d.intent=side if t<=0 else -side
+		if t==0: g.control(0,"dash")
+		g.step(DT,Vector2.ZERO)
+		arena.sync(g,DT)
+		var bone=rig.bones.HandL if side.x>0 else rig.bones.HandR
+		var hand=rig.sk.global_transform*rig.sk.get_bone_global_pose(bone)
+		lowest=minf(lowest,(hand*Vector3(0,-0.056,0.008)).y)
+		peak=maxf(peak,a.pose.fall)
+		if a.pose.slip: slips+=1
+		check(d.freeze==0,"fall leaves input active")
+	check(peak>0.8 and lowest<0.14 and lowest> -0.02,"catch weight with outside hand")
+	check(slips==1 and a.pose.fall<0.05 and not d.stumble,"single slip and recovery")
+	g.control(3,"pass")
+	p.intent=Vector2.ZERO
+	for axis in [side,-side,Vector2.ZERO]:
+		d.intent=axis
+		for t in 12:
+			g.step(DT,Vector2.ZERO)
+			arena.sync(g,DT)
+		if axis==Vector2.ZERO: check(d.velocity.is_zero_approx() and a.pose.slide_sign==0,"slide stops")
+		else: check(a.stance>0.5 and a.pose.slide_sign!=0,"slide leads on moving side")
 
 func impact():
 	var g=court()
@@ -157,6 +199,7 @@ func run():
 	root.add_child(arena)
 	arena.build(career,court().roster)
 	bounce()
+	for side in [Vector2.RIGHT,Vector2.LEFT]: stumble(side)
 	impact()
 	board()
 	for delay in [2,4,6,8]:

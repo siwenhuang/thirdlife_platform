@@ -95,9 +95,11 @@ static func ground(prior,stick,speed,pos,stance,target,swipe,dt):
 		var facing=pos.direction_to(target)
 		var inward=stick.dot(facing)
 		var across=stick-facing*inward
-		desired=(across*0.98+facing*inward*(0.94 if inward>0 else 0.91))*speed
-		if inward>0 and pos.distance_to(target)<1.08:
-			desired-=facing*desired.dot(facing)*0.85
+		# Take out only the inward component at shoulder distance.
+		# Lateral control stays available even when the chests touch.
+		var gap=pos.distance_to(target)
+		var close=lerpf(0.10,0.95,smoothstep(BODY_RADIUS,1.38,gap))
+		desired=(across*0.99+facing*inward*(close if inward>0 else 0.90))*speed
 	if swipe>SWIPE-0.14: desired*=0.58
 	return respond(prior,desired,speed,dt,stance)
 

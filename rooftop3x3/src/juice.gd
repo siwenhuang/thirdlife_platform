@@ -32,6 +32,7 @@ var scores=[0,0]
 var release=-1000
 var dashes=[0.0,0.0,0.0,0.0,0.0,0.0]
 var jumps=[0.0,0.0,0.0,0.0,0.0,0.0]
+var slips=[false,false,false,false,false,false]
 var loads=[0.0,0.0,0.0,0.0,0.0,0.0]
 var pops={}
 var flash=""
@@ -190,6 +191,7 @@ func remember(g):
 		dashes[i]=g.actors[i].dash
 		jumps[i]=g.actors[i].jump
 		loads[i]=g.actors[i].contact_load
+		slips[i]=g.actors[i].stumble
 
 func clear():
 	bits.clear()
@@ -210,9 +212,14 @@ func watch(g,ball):
 		if p.dash>dashes[i]+0.05:
 			dust(p.pos,-p.velocity.normalized() if p.velocity.length()>0.5 else Vector2.DOWN,5)
 		if jumps[i]>0 and p.jump<=0: dust(p.pos,Vector2.RIGHT.rotated(rng.randf()*TAU),4)
+		if p.stumble and not slips[i]:
+			dust(p.pos,p.overrun,6)
 		if p.contact_load>=0.12 and loads[i]<0.12:
 			sparks(Vector3(p.pos.x,1.1,p.pos.y),"fff1ce",5,2.2)
-			if i==mine or g.owner==mine or g.guarding_at(mine): hit(0.30)
+			if i==mine or g.owner==mine or g.actors[mine].impact_left>0:
+				var strength=clampf(p.impact.length(),0,1)
+				hit(0.13+0.27*strength,0.22*strength)
+				if strength>0.72: buzz(19)
 	if g.block_by>=0 and (block<0 or phase!=g.phase) and g.phase==g.Phase.BOARD and g.elapsed<0.12:
 		var close=g.block_by==mine or g.owner==mine
 		hit(0.72 if close else 0.5,0.55,5)

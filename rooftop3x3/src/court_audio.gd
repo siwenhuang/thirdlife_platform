@@ -80,7 +80,12 @@ func update(g,avatars,dt,floor_hit,caught):
 	if caught: play_clip(3,-9)
 	if local.impact and hit_lock<=0:
 		hit_lock=0.155
-		play_clip(1,-12.0+6.0*g.actors[g.active].impact.length())
+		var player=g.actors[g.active]
+		var strength=clampf(player.impact.length(),0,1)
+		play_clip(1,-14.0+9.0*strength,1.10-0.12*strength-0.035*player.role)
+	elif local.slip and skid_lock<=0:
+		skid_lock=0.19
+		play_clip(2,-12,0.80)
 	elif local.did_brake and skid_lock<=0:
 		skid_lock=0.24
 		play_clip(2,-18,0.91+0.16*g.rhythm.pace)

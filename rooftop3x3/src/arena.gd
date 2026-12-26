@@ -377,9 +377,8 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 	if local_view and game.phase==game.Phase.LIVE:
 		var offset=display_positions[game.owner]-game.actors[game.owner].pos
 		ball+=Vector3(offset.x,0,offset.y)
-	if audio and not reset and zone_enabled:
-		var hit=bouncing and was_bouncing and not fresh and previous_cycle>0.65 and dribble_age<0.35 and game.rhythm.blend<=0
-		audio.update(authority,avatars,dt,hit,game.owner!=last_holder and game.phase==game.Phase.LIVE)
+	var caught=game.owner!=last_holder and game.phase==game.Phase.LIVE
+	var hit=bouncing and was_bouncing and not fresh and game.rhythm.floor_contact(previous_cycle,dribble_age)
 	was_bouncing=bouncing
 	last_holder=game.owner
 	last_tick=game.tick
@@ -424,6 +423,9 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 			loc=game.release_pos+approach*travel*glide*drift
 		var dir = target_pos - p.pos
 		var checking=not attack and p.jump<=0 and game.phase==game.Phase.LIVE and (p.recover>0 or (not game.human(i) and dir.length()<2.35))
+		if not attack and (checking or game.guarding_at(i)) and game.phase==game.Phase.LIVE:
+			# Stay chest-to-ball as the feet decelerate, including in web matches.
+			dir=(display_positions[game.owner] if local_view else target_pos)-loc
 		if motion.length()>1.5 and not gather and not game.guarding_at(i) and not checking and p.jump<=0:
 			if owns and bouncing:
 				# Keep the ball and the torso on the same side on a retreat.
@@ -517,6 +519,8 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 		var lateral=clampf(motion.dot(Vector2(cos(angle),-sin(angle)))/4.0,-1,1)
 		a.stance=move_toward(a.stance,1.0 if sliding else 0.0,dt*15)
 		if a.stance>0:
+			var push=absf(lateral)*a.stance
+			a.body.position.y-=0.042*push*cos(a.step)*cos(a.step)
 			a.body.rotation.z-=0.135*lateral*a.stance
 			a.body.position.y-=0.105*a.stance
 			a.body.rotation.x+=0.105*a.stance
@@ -615,6 +619,8 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 			a.rig.match_pose(game,i,a,motion,dt,airborne,blocking,handling or gather or (game.phase==game.Phase.PASS and (owns or game.receiver==i)),ball,dribble_age,shown_hand)
 		a.pose.initialized=true
 	game=authority
+	if audio and not reset and zone_enabled:
+		audio.update(authority,avatars,dt,hit,caught)
 	var pos = avatars[game.active].base.position
 	indicator.position = pos+Vector3.UP*0.083
 	hero_tag.position = pos+Vector3.UP*(avatars[game.active].body.position.y+2.78)

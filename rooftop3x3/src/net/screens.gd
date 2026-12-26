@@ -44,6 +44,7 @@ func launch():
 	elif invited!="": join_screen()
 	elif fragment=="pg": m.lab.open()
 	elif fragment=="free": m.free_play()
+	elif fragment=="cut": m.begin_drill(9)
 	elif fragment=="talents": m.gym.open()
 	elif m.mode!="home": m.home()
 

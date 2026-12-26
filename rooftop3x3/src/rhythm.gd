@@ -19,6 +19,9 @@ func reset(offset=Vector3.ZERO):
 func hz():
 	return 1.62+1.60*pace
 
+func floor_contact(previous,current):
+	return blend<=0 and previous>0.65 and current<0.35
+
 func advance(g,dt):
 	var p=g.actors[g.owner]
 	blend=maxf(0,blend-dt/SETTLE)
@@ -27,11 +30,13 @@ func advance(g,dt):
 	if p.lean>0.001:
 		# Force exactly one floor contact at the centre of a crossover.
 		# Mirror a rising arc without teleporting the ball vertically.
-		var left=p.lean-g.Feet.HANDOFF*0.5
-		if left>0:
-			phase=1.0-minf(phase,1.0-phase)*left/(left+dt)
+		# A seven-tick handoff has its first sample past centre at tick
+		# four. Land on that discrete sample rather than between frames.
+		var left=p.lean-3.0/60.0
+		if left>0.0001:
+			phase=minf(0.99999,1.0-minf(phase,1.0-phase)*left/(left+dt))
 		else:
-			phase=-left*4.65
+			phase=maxf(0,-left)*5.3
 	else:
 		phase=fposmod(phase+dt*hz(),1.0)
 
@@ -40,6 +45,10 @@ func position(g,cycle,hand):
 	var side=g.Feet.lateral_axis(p.pos,g.RIM)
 	var forward=Vector2(side.y,-side.x)
 	var u=fposmod(cycle,1.0)
+	# A fraction of the first rising tick compresses the ball against
+	# the floor. Keep the unmodified phase for cadence and hand contact.
+	var contact=hz()/60.0
+	if u<contact+0.10: u*=smoothstep(contact,contact+0.10,u)
 	var arc=4.0*u*(1.0-u)
 	var height=FLOOR+arc*(0.89-0.32*pace)
 	var offset=side*(0.49*hand)+forward*(0.18+0.12*pace+0.31*(1.0-absf(hand)))

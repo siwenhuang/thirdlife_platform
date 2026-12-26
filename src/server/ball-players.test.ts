@@ -28,3 +28,41 @@ test('球員圖集載入前沿用原畫面，投球出手前後使用正確隊�
  assert.equal(player.swing(730),0);
  assert.ok(!player.draw(ctx,'missing',0,true,0,0,1))
 });
+
+test('揮棒到收棒單向播放，接觸點和回位時間固定',()=>{
+ const code=source+';BallPlayers';
+ const env={Image:class{},URLSearchParams,location:{search:'?model=1'},fetch:()=>new Promise(()=>{})};
+ const p=runInNewContext(code,env);
+ assert.equal(p.swing(-100),0);
+ assert.equal(Math.round(p.swing(100)*36),10);
+ for(let i=1;i<730;i++)assert.ok(p.swing(i)>=p.swing(i-1));
+ assert.equal(p.swing(730),0)
+});
+
+test('動作展示支援細節圖集，切換、暫停、慢放、逐格和倒退都能定位',async()=>{
+ const frames=Array.from({length:12},(_,i)=>[i,1,2,3,1,2,1,0,0,0,4,5]);
+ const data={engine:'Blender',clips:{model:['studio',frames],reach:['field',frames]},detail:{reach:['review',frames]}};
+ const calls:string[]=[];
+ const ctx=new Proxy({drawImage:(im:{src:string})=>calls.push(im.src)} as Record<string,any>,{get:(o,k:string)=>o[k]??(()=>{})});
+ const obj=()=>({children:[] as any[],append(b:any){this.children.push(b)},dataset:{} as any,setAttribute(){},getContext:()=>ctx});
+ const nodes=new Map<string,any>();
+ const get=(key:string)=>{if(!nodes.has(key))nodes.set(key,obj());return nodes.get(key)};
+ let frame:(time:number)=>void=()=>{};
+ const env={Image:class{complete=true;naturalWidth=600},URLSearchParams,location:{search:'?model=1'},
+  fetch:async()=>({json:async()=>data}),matchMedia:()=>({matches:false}),history:{replaceState(){}},Club:{shirtNo:()=>7},
+  requestAnimationFrame:(f:typeof frame)=>{frame=f},$:get,document:{addEventListener(){},createElement:obj}};
+ runInNewContext(source+'\n'+readFileSync('site/assets/baseball/studio.js','utf8')+';playerStudio()',env);
+ await new Promise(r=>setImmediate(r));
+ frame(0);
+ assert.match(calls.at(-1)!,/studio-blue/);
+ get('playerModes').children.find((b:any)=>b.dataset.key==='reach').onclick();
+ frame(16);
+ assert.match(calls.at(-1)!,/review-blue/);
+ get('playerColor').onclick();get('playerSpeed').onclick();frame(32);
+ assert.equal(get('playerSpeed').textContent,'0.5×');
+ assert.match(calls.at(-1)!,/review-red/);
+ get('playerNext').onclick();frame(1200);assert.equal(get('playerReadout').textContent,'2 / 22');
+ get('playerPrev').onclick();frame(1400);assert.equal(get('playerReadout').textContent,'1 / 22');
+ get('playerPrev').onclick();frame(1600);assert.equal(get('playerReadout').textContent,'22 / 22');
+ get('playerTime').value=11;get('playerTime').oninput();frame(1800);assert.equal(get('playerReadout').textContent,'12 / 22')
+});

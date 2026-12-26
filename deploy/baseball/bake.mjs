@@ -31,7 +31,7 @@ for(const [key,[points,indices]] of Object.entries(parts)){
 }
 const colors=[{}, {team:'d9253c',shine:'ff6653',navy:'58152c'}].map(overrides=>materials.map(k=>[...Buffer.from(overrides[k]||palette[k],'hex')]));
 const type=materials.map(k=>({team:.42,navy:.26,wood:.19,black:.39,leather:.21,gold:.42,cream:.08,skin:.09}[k]||.1));
-function project(items,scale){
+function project(items,scale,key){
  const res=scale*2;
  let lo=1e6,hi=-1e6,top=-1e6,bottom=1e6;
  const list=[];
@@ -90,7 +90,8 @@ function project(items,scale){
   const diffuse=max(0,-.38*nx+.7*ny+.6*nz);
   const shine=max(0,-.24*nx+.43*ny+.87*nz)**32*type[mat[i]]*vis;
   const dark=(depth[i-1]>z+12||depth[i-w]>z+12)?.77:1;
-  const light=(.645+.09*ny+(.48*diffuse+.05)*vis)*dark;
+  const lift=materials[mat[i]]==='skin'?.105:materials[mat[i]]==='white'?.19:0;
+  const light=(.64+lift+.08*ny+(.47*diffuse+.05)*vis)*dark;
   const gloss=255*shine+rim*91;
   for(let team=0;team<2;team++){
    const col=colors[team][mat[i]],buf=images[team],p=i*4;
@@ -113,28 +114,34 @@ function project(items,scale){
   }
   return buf
  });
- return {w:w/2,h:h/2,images:small,meta:[w/2,h/2,ox/2,oy/2,scale,round(number[0]),round(number[1]),round(-body[10]*100)/100]}
+ const point=(key,p)=>{
+  const m=items.find(([name])=>name===key);
+  return m?apply(m[1],p).slice(0,2).map(round):null
+ };
+ const track=point('bat',[0,143,0])||point('ball',[0,0,0])||(key==='throw'?point('hand',[-9,9,5]):point('mitt',[0,1,12]));
+ return {w:w/2,h:h/2,images:small,meta:[w/2,h/2,ox/2,oy/2,scale,round(number[0]),round(number[1]),round(-body[10]*100)/100,...(track||[])]}
 }
 const preview=process.argv.includes('--preview');
 if(!preview&&process.argv.includes('--production'))assert.match(engine,/^Blender /);
 const folder=out+'/atlas';mkdirSync(folder,{recursive:true});
-const manifest={engine,clips:{}};
+const manifest={engine,clips:{},detail:{}};
 const groups=preview?{preview:['bat','pitch','back','model','run','scoop','reach','catcher','punch','heavy','throw','stand']}:
- {plate:['bat','pitch'],mound:['back','catcher'],field:['stand','run','runAway','scoop','reach','throw','lead','squat','runField','runFieldAway'],fight:['guard','punch','heavy','block','stun'],studio:['model']};
+ {plate:['bat'],pitcher:['pitch'],mound:['back','catcher'],field:['stand','run','runAway','scoop','reach','throw','lead','squat','runField','runFieldAway'],fight:['guard','punch','heavy','block','stun'],studio:['model'],review:['run','scoop','reach','throw','punch','heavy'],delivery:['pitch']};
 for(const [sheet,keys] of Object.entries(groups)){
- const width=preview?1080:3072;
+ const width=preview?1080:sheet==='review'?3584:3072;
  let x=0,y=0,row=0;
  const pack=[];
  for(const key of keys){
   const arr=frames(key),meta=[];
-  const res=preview?.78:({plate:1.5,mound:1.65,field:.54,fight:.95,studio:1.8})[sheet]*(key==='pitch'?.54:1);
+  const res=preview?.78:({plate:1.5,pitcher:.76,mound:1.65,field:.54,fight:.95,studio:1.72,review:1.26,delivery:1.64})[sheet];
   const anim=preview?[arr[key==='pitch'?25:key==='punch'?5:key==='scoop'?6:key==='run'?3:0]]:arr;
   for(const items of anim){
-   const s=project(items,res);
+   const s=project(items,res,key);
    if(x+s.w+4>width){x=0;y+=row+4;row=0}
    meta.push([x,y,...s.meta]);pack.push({x,y,...s});x+=s.w+4;row=max(row,s.h)
   }
-  manifest.clips[key]=[sheet,meta]
+  const bucket=sheet==='review'||sheet==='delivery'?manifest.detail:manifest.clips;
+  bucket[key]=[sheet,meta]
  }
  const height=y+row;
  console.log(engine,sheet,width,height,pack.length);

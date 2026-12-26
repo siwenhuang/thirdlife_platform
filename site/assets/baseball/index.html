@@ -88,11 +88,19 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
 #legend span{padding:5px 11px;background:#081b34c9;border-radius:9px}
 @media(max-height:550px),(max-width:600px){#brush{top:max(69px,calc(env(safe-area-inset-top) + 54px));font-size:14px}#label:not([hidden])~#brush{display:none}#fightHead{margin-top:3dvh}#callout{top:25%}.moveset button{font-size:15px}#legend{top:calc(3dvh + 60px)}}
 @media(max-height:450px){#legend{display:none}#callout{top:20%}.moveset button{height:38px}#moves{bottom:3dvh}}
-</style><link rel="stylesheet" href="/assets/baseball/club.css?v=12"><link rel="stylesheet" href="/assets/baseball/gamepad.css?v=1"><link rel="stylesheet" href="/assets/baseball/field.css?v=1"><link rel="stylesheet" href="/assets/baseball/studio.css?v=1"></head><body><main>
+</style><link rel="stylesheet" href="/assets/baseball/club.css?v=12"><link rel="stylesheet" href="/assets/baseball/gamepad.css?v=1"><link rel="stylesheet" href="/assets/baseball/field.css?v=1"><link rel="stylesheet" href="/assets/baseball/studio.css?v=2"></head><body><main>
 <div id="playerStudio" hidden>
- <header><a href="/games/baseball">‹ 回球場</a><b>THIRD LIFE　/　BASEBALL</b><nav><button id="playerColor">藍隊</button><button id="playerPlay">暫停</button></nav></header>
- <section><div><small>球員展示</small><h2 id="playerPose">全身</h2></div><canvas id="playerCanvas" width="1024" height="930" aria-label="球員模型與動作，可左右拖曳"></canvas></section>
- <footer><div id="playerInfo" role="status"></div><div id="playerModes"></div></footer>
+ <header><a href="/games/baseball">‹ 回球場</a><b>THIRD LIFE　/　BASEBALL</b><nav><button id="playerColor">藍隊</button><button id="playerZoom">近看</button></nav></header>
+ <section><div><small>球員展示</small><h2 id="playerPose">全身</h2><span id="playerInfo" role="status"></span></div><canvas id="playerCanvas" width="1024" height="930" aria-label="球員模型與動作，可左右拖曳"></canvas></section>
+ <footer>
+  <div id="playerTransport">
+   <button id="playerPlay">暫停</button><button id="playerPrev" aria-label="上一格">‹</button>
+   <input id="playerTime" type="range" min="0" max="47" step="1" value="0" aria-label="動作進度">
+   <button id="playerNext" aria-label="下一格">›</button><output id="playerReadout"></output>
+   <button id="playerSpeed" aria-label="切換播放速度">1×</button>
+  </div>
+  <div id="playerModes"></div>
+ </footer>
 </div>
 <section id="fieldUI" hidden aria-label="守備與跑壘">
  <div id="fieldModes"></div><div id="fieldClock"></div>
@@ -128,7 +136,7 @@ footer{height:50px;bottom:max(5%,env(safe-area-inset-bottom))}#hint{display:none
  <dt>選單</dt><dd>方向鍵移動　A 確認　B 返回</dd></dl>
  <p>PlayStation 對應　A＝✕　B＝○　X＝□　Y＝△<br>LB＝L1　RB＝R1　同機對戰投打輪流使用一支手把。</p>
 </dialog>
-<script src="/assets/baseball/players.js?v=2"></script><script src="/assets/baseball/studio.js?v=1"></script><script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/diamond.js?v=4"></script><script src="/js/ball-field.js?v=1"></script><script src="/assets/baseball/field.js?v=3"></script><script src="/assets/baseball/versus.js?v=14"></script><script src="/assets/baseball/club.js?v=15"></script><script src="/assets/baseball/mound.js?v=3"></script><script src="/assets/baseball/gamepad.js?v=14"></script>
+<script src="/assets/baseball/players.js?v=3"></script><script src="/assets/baseball/studio.js?v=2"></script><script src="/js/ball-account.js?v=7"></script><script src="/js/ball-skills.js?v=7"></script><script src="/assets/baseball/academy.js?v=7"></script><script src="/assets/baseball/diamond.js?v=4"></script><script src="/js/ball-field.js?v=1"></script><script src="/assets/baseball/field.js?v=3"></script><script src="/assets/baseball/versus.js?v=14"></script><script src="/assets/baseball/club.js?v=15"></script><script src="/assets/baseball/mound.js?v=3"></script><script src="/assets/baseball/gamepad.js?v=14"></script>
 <script>
 const makeFight=function makeFight(id,bat,impact,ai=false){
  const f={id,bat,start:impact+2650,actions:[],ai};
@@ -393,6 +401,7 @@ function action(){
 }
 $('action').onclick=action;
 document.addEventListener('keydown',e=>{
+ if(typeof BallPlayers!=='undefined'&&BallPlayers.studio)return;
  if(Club.visible()){Academy.keyboard(e);return}
  if(Club.trial()&&e.key==='Escape'&&!screen){Club.leaveTrial();return}
  if(fightKey(e))return;

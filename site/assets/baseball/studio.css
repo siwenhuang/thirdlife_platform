@@ -1,7 +1,7 @@
 #club .opMark a{font:800 13px system-ui;color:white;letter-spacing:0;border:1px solid #fff5;padding:6px 10px;border-radius:5px;background:#02142bb3;text-decoration:none;margin-left:5px}
 #club .opMark a:hover{background:#234c80}
 @media(max-width:600px){.opMark span{display:none}#club .opMark a{margin:0;padding:6px}}
-#playerStudio:not([hidden]){position:absolute;inset:0;z-index:35;display:grid;grid-template-rows:auto 1fr auto;isolation:isolate;overflow:hidden;background:linear-gradient(180deg,#02122fe6,transparent 40%,#02163377 65%,#00112afc),url(/assets/baseball/stadium.webp) center 55%/cover}
+#playerStudio:not([hidden]){position:absolute;inset:0;z-index:35;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;isolation:isolate;overflow:hidden;background:linear-gradient(180deg,#02122fe6,transparent 40%,#02163377 65%,#00112afc),url(/assets/baseball/stadium.webp) center 55%/cover}
 #playerStudio:before{content:"";position:absolute;inset:0;z-index:-1;backdrop-filter:blur(5px)}
 #playerStudio header,#playerStudio nav,#playerStudio footer{display:flex;align-items:center;justify-content:center;gap:8px}
 #playerStudio header{position:relative;inset:auto;pointer-events:auto;justify-content:space-between;padding:max(16px,env(safe-area-inset-top)) 4vw 0}
@@ -34,8 +34,8 @@
 #playerStudio section>div{pointer-events:none;z-index:1}
 #playerStudio section{overflow:hidden}
 #playerStudio #playerInfo{display:block;font-size:14px;color:#fffc;margin-top:10px}
-#playerStudio footer{gap:12px;padding:0 12px max(18px,env(safe-area-inset-bottom))}
-#playerStudio #playerTransport{display:flex;align-items:center;gap:7px;padding:5px;background:#03162cea;border:1px solid #bddaef4a;border-radius:12px;width:min(600px,97vw)}
+#playerStudio footer{min-width:0;gap:12px;padding:0 12px max(18px,env(safe-area-inset-bottom))}
+#playerStudio #playerTransport{display:flex;align-items:center;gap:7px;padding:5px;background:#03162cea;border:1px solid #bddaef4a;border-radius:12px;min-width:0;width:min(600px,100%)}
 #playerStudio #playerTransport button{border:0;background:#ffffff0d;height:34px;min-width:35px;padding:0 9px;font-size:14px;line-height:1}
 #playerStudio #playerTransport #playerPrev,#playerStudio #playerTransport #playerNext{font:600 25px Arial}
 #playerStudio #playerTransport #playerSpeed{min-width:58px;color:#ffdf67;font-variant-numeric:tabular-nums}
@@ -62,7 +62,12 @@
  #playerStudio #playerModes{display:flex;gap:3px}
  #playerStudio #playerModes button{font-size:12px;height:30px;padding:0 7px}
  #playerStudio footer{gap:4px;padding-bottom:5px}
- #playerStudio #playerTransport{padding:1px 4px;width:min(500px,94vw)}
+ #playerStudio #playerTransport{padding:1px 4px;width:min(500px,100%)}
  #playerStudio #playerTransport button{height:30px}
  #playerStudio #playerInfo{font-size:12px}
+}
+@media(max-width:360px){
+ #playerStudio footer{padding-inline:6px}
+ #playerStudio #playerTransport{gap:2px}
+ #playerStudio #playerTransport button,#playerStudio #playerModes button{padding-inline:4px}
 }

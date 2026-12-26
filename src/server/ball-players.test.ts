@@ -43,7 +43,8 @@ test('動作展示支援細節圖集，切換、暫停、慢放、逐格和倒�
  const frames=Array.from({length:12},(_,i)=>[i,1,2,3,1,2,1,0,0,0,4,5]);
  const data={engine:'Blender',clips:{model:['studio',frames],reach:['field',frames]},detail:{reach:['review',frames]}};
  const calls:string[]=[];
- const ctx=new Proxy({drawImage:(im:{src:string})=>calls.push(im.src)} as Record<string,any>,{get:(o,k:string)=>o[k]??(()=>{})});
+ let fades=0;
+ const ctx=new Proxy({createLinearGradient:()=>({addColorStop(){}}),fillRect:()=>{fades++},drawImage:(im:{src:string})=>calls.push(im.src)} as Record<string,any>,{get:(o,k:string)=>o[k]??(()=>{})});
  const obj=()=>({children:[] as any[],append(b:any){this.children.push(b)},dataset:{} as any,setAttribute(){},getContext:()=>ctx});
  const nodes=new Map<string,any>();
  const get=(key:string)=>{if(!nodes.has(key))nodes.set(key,obj());return nodes.get(key)};
@@ -64,5 +65,10 @@ test('動作展示支援細節圖集，切換、暫停、慢放、逐格和倒�
  get('playerNext').onclick();frame(1200);assert.equal(get('playerReadout').textContent,'2 / 22');
  get('playerPrev').onclick();frame(1400);assert.equal(get('playerReadout').textContent,'1 / 22');
  get('playerPrev').onclick();frame(1600);assert.equal(get('playerReadout').textContent,'22 / 22');
- get('playerTime').value=11;get('playerTime').oninput();frame(1800);assert.equal(get('playerReadout').textContent,'12 / 22')
+ get('playerTime').value=11;get('playerTime').oninput();frame(1800);assert.equal(get('playerReadout').textContent,'12 / 22');
+ get('playerZoom').onclick();frame(1900);
+ assert.equal(get('playerZoom').textContent,'全景');assert.equal(fades,1);
+ assert.equal(get('playerReadout').textContent,'12 / 22');
+ get('playerZoom').onclick();frame(2000);
+ assert.equal(get('playerZoom').textContent,'近看');assert.equal(fades,1)
 });

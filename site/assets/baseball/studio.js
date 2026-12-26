@@ -86,6 +86,16 @@ function playerStudio(){
   for(const i of [-1,1]){ctx.beginPath();ctx.moveTo(i*r*.62,-r*.72);ctx.quadraticCurveTo(i*r*.17,0,i*r*.62,r*.72);ctx.stroke()}
   ctx.restore()
  }
+ // Fade the crop at the canvas edge even when object-fit adds space below it.
+ let edge;
+ function softenCrop(){
+  if(!edge){
+   edge=ctx.createLinearGradient(0,art.height*.86,0,art.height);
+   edge.addColorStop(0,'transparent');edge.addColorStop(1,'#000')
+  }
+  ctx.save();ctx.globalCompositeOperation='destination-out';ctx.fillStyle=edge;
+  ctx.fillRect(0,0,art.width,art.height);ctx.restore()
+ }
  function show(now){
   const dt=Math.max(0,Math.min(80,now-stamp));stamp=now;
   const len=count()||1;
@@ -101,6 +111,7 @@ function playerStudio(){
    loaded=BallPlayers.draw(ctx,mode,phase,red,x,y,scale,no);
    if(loaded){
     ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ball(frame);ctx.restore();
+    if(close)softenCrop();
     last=token;
     const text=mode==='model'?Math.round(frame*360/len)+'°':(frame+1)+' / '+len;
     readout.textContent=text;seek.max=len-1;seek.value=frame;seek.setAttribute('aria-valuetext',text)

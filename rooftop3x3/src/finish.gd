@@ -171,3 +171,44 @@ func apply(g,bits):
 	escape=(bits&8)!=0
 	last_drive=g.tick if (bits&16)!=0 else -1000
 	counter_ready=(bits&32)!=0
+
+# Signed ticks relative to the first block cue. A dunk still has the ball
+# between both hands during the block window. A layup leaves on tick zero.
+const STRIKE=12
+const CLEAR=16
+const LAND=33
+
+static func rim_gather(power,f,hand):
+	# Local +Z faces the hoop. Local -X is the player's right hand.
+	var load=smoothstep(-22.0,-13.0,f)
+	var rise=smoothstep(-13.0,1.0,f)
+	var start=Vector3(-hand*0.16*(1-load),1.08+0.55*load,0.50)
+	var target=Vector3(0,2.86,0.50) if power else Vector3(-hand*0.36,2.65,0.30)
+	return start.lerp(target,rise)
+
+static func rim_flight(power,start,goal,f,frames):
+	if not power:
+		# Release immediately from the fingertips, then drop softly over the rim.
+		var t=clampf(f/maxf(1.0,frames),0,1)
+		return start.lerp(goal,t)+Vector3.UP*(3.18*t*(1-t))
+	# Pull the ball above the cylinder before driving it straight down.
+	# Finish the blockable part before committing to a make or miss.
+	var point=start.lerp(goal,smoothstep(5.0,13.0,f))
+	point.y=lerpf(start.y,3.51,smoothstep(0.0,10.0,f))
+	if f<=0: return start
+	if f>10: point.y-=0.46*pow((f-10.0)/(CLEAR-10.0),2)
+	return point
+
+static func rim_height(power,f,scale_y):
+	var dip=sin(PI*clampf((f+22.0)/9.0,0,1))
+	if power:
+		var peak=3.51-1.65*scale_y
+		return peak*smoothstep(-13.0,9.0,f)*(1.0-smoothstep(13.0,LAND,f))-0.145*dip
+	return (2.65-1.68*scale_y)*smoothstep(-13.0,4.0,f)*(1.0-smoothstep(4.0,27.0,f))-0.087*dip
+
+static func rim_travel(power,f,distance):
+	if power:
+		# Stay clear of the net even on a takeoff directly under the basket.
+		var gather=minf(0,distance-1.12)*smoothstep(-13,0,f)
+		return lerpf(gather,distance-0.56,smoothstep(5.0,13.0,f))*(1.0-smoothstep(16.0,LAND,f))
+	return minf(0.34,maxf(0,distance-0.65))*smoothstep(0.0,10.0,f)*(1.0-smoothstep(11.0,27.0,f))

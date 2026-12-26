@@ -180,7 +180,40 @@ func _init():
 	for start in [9,11,13]:
 		route(12,start)
 		route(13,start)
+	for role in 5:
+		for direction in [Vector2(-0.75,1),Vector2(0.75,1)]:
+			rim_path(role,direction.normalized())
 	test_link()
 	test_reads()
 	print("Finish checks ",count,", failures ",errors)
 	quit(1 if errors else 0)
+
+func rim_path(role,direction):
+	var g=court(role)
+	var power=role>=3
+	g.actors[0].pos=Game.RIM+direction*1.60
+	g.control(0,"shot")
+	var hoop=g.ball_at(Game.RIM,3.05)
+	var previous=g.ball_position()
+	var copy=court(role)
+	for frame in range(-21,19):
+		step(g,1)
+		if frame==0:
+			g.good=true
+			check(g.shot_kind==(2 if power else 1),"release branch")
+		var point=g.ball_position()
+		check(previous.distance_to(point)<0.39,"continuous finish "+str(frame))
+		if frame<18:
+			check(Wire.apply(copy,Wire.pack(g),g.notice,g.shot_kind),"frame decoded")
+			copy.chain.apply(copy,g.chain.pack(g))
+			check(copy.ball_position().distance_to(point)<0.002,"same ball on receiver")
+		if power:
+			if frame in [1,2,3,4,5]: check(Vector2(point.x,point.z).distance_to(Game.RIM)>0.55,"outside rim on rise")
+			if frame in [10,11,12]: check(point.y>3.43,"above rim before press")
+			if frame>=12: check(point.y<previous.y,"power finish downward")
+			if frame==16: check(point.distance_to(hoop)<0.005,"ball through centre")
+		else:
+			if frame==0: check(point.y<2.72 and point.distance_to(hoop)>0.56,"layup release below rim")
+			if frame in [1,2,3]: check(point.y>previous.y+0.075,"immediate finger roll")
+			if frame==16: check(point.y>3.5,"soft high arc")
+		previous=point

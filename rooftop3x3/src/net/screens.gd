@@ -42,7 +42,11 @@ func launch():
 	if previous and (invited=="" or invited==previous[1]):
 		connect_cloud(previous[1],previous[2])
 	elif invited!="": join_screen()
-	elif fragment=="pg": m.lab.open()
+	elif fragment in ["pg","dunk","layup"]:
+		m.lab.open()
+		if fragment!="pg":
+			m.lab.change_position(4 if fragment=="dunk" else 2)
+			m.lab.select(15 if fragment=="dunk" else 13)
 	elif fragment=="free": m.free_play()
 	elif fragment=="cut": m.begin_drill(9)
 	elif fragment=="talents": m.gym.open()

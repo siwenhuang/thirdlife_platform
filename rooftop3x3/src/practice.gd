@@ -167,6 +167,8 @@ func step(dt,direction):
 			# Let the shot and landing finish before freezing the report.
 			return
 		if took_shot:
+			# Scoring happens before a dunker has released the rim.
+			if g.dunk and g.block_by<0 and g.tick-g.release_tick<g.Finish.LAND+3: return
 			var types=[Contest.Kind.JUMPER,Contest.Kind.JUMPER,Contest.Kind.LAYUP,Contest.Kind.SLAM]
 			var ok=g.chain.linked and g.shot_kind==types[index-10]
 			if index<12: ok=ok and g.moves.brake>0 and g.chain.step_shot==(index==11)

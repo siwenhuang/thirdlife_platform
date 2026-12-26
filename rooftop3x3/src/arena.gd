@@ -398,6 +398,12 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 		var owns = game.owner==i
 		var finishing=owns and game.phase==game.Phase.SHOT
 		var driving=owns and game.at_rim()
+		var returning=game.phase==game.Phase.RESET and (game.last_shot_hit or game.drill==game.FREE)
+		var missed=game.phase==game.Phase.BOARD and game.block_by<0 and not p.rebounding
+		var landing=owns and (returning or missed) and game.tick-game.release_tick<=game.Finish.LAND
+		var power=(driving and game.power_takeoff and game.shot_kind!=Contest.Kind.REVERSE) or ((finishing or landing) and game.shot_kind==Contest.Kind.SLAM)
+		var rim_move=power or ((driving or finishing or landing) and game.shot_kind==Contest.Kind.LAYUP)
+		var rim_frame=game.gather_frame()-game.FIRST_BEAT if driving else game.tick-game.release_tick
 		var scoop=finishing and game.shot_kind==Contest.Kind.REVERSE
 		var gather=owns and game.phase==game.Phase.LIVE and (game.charge>=0 or game.fake_time>0 or game.wind>0)
 		var pump=gather and game.fake_time>0
@@ -414,13 +420,12 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 		var protected=game.screening(i)
 		var attack = (i<3)==(game.team==0)
 		var target_pos = game.RIM if attack else game.defense_target(i)
-		if finishing and not scoop and game.shot_kind!=Contest.Kind.JUMPER:
-			var glide=0.92 if game.dunk else 0.43
-			var approach=game.release_pos.direction_to(game.RIM)
-			var travel=maxf(0,game.release_pos.distance_to(game.RIM)-0.44)
-			var flight=clampf(game.elapsed/game.duration,0,1)
-			var drift=smoothstep(0.0,0.64,flight)*(1.0-smoothstep(0.68,1.0,flight))
-			loc=game.release_pos+approach*travel*glide*drift
+		if rim_move:
+			var start=p.pos if driving else game.release_pos
+			var approach=start.direction_to(game.RIM)
+			if approach.is_zero_approx(): approach=Vector2.UP
+			var travel=game.Finish.rim_travel(power,rim_frame,start.distance_to(game.RIM))
+			loc+=approach*travel
 		var dir = target_pos - p.pos
 		var checking=not attack and p.jump<=0 and game.phase==game.Phase.LIVE and (p.recover>0 or (not game.human(i) and dir.length()<2.35))
 		if not attack and (checking or game.guarding_at(i)) and game.phase==game.Phase.LIVE:
@@ -442,6 +447,7 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 		var yaw=lerp_angle(a.base.rotation.y,angle,minf(1,dt*21))
 		# At the hoop the vector to the rim can flip by 180 degrees in
 		# one tick. Carry the dribble around the hip during the pivot.
+		if power and dir.is_zero_approx(): yaw=PI
 		if owns and (bouncing or gather) and game.rhythm.blend<=0 and not fresh:
 			var to_rim=game.RIM-p.pos
 			var near_rim=1.0-smoothstep(0.65,1.35,to_rim.length())
@@ -485,13 +491,15 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 			a.body.position.y+=0.14*hop
 		if owns and game.wind>0:
 			a.body.position.y+=clampf((0.18-game.wind)/0.18,0,1)*0.7
-		if finishing and game.shot_kind!=Contest.Kind.JUMPER:
-			var flight=clampf(game.elapsed/game.duration,0,1)
-			var start_height=0.76 if scoop else 0.72
-			var peak=1.22 if game.dunk else (0.76 if scoop else 0.91)
-			var progress=smoothstep(0.0,0.53,flight)
-			a.body.position.y=lerpf(start_height,peak,progress)*(1.0-smoothstep(0.56,1.0,flight))
-			if game.dunk: a.body.position.y=maxf(a.body.position.y,0.83*jump)
+		if scoop:
+			a.body.position.y=0.76*(1.0-smoothstep(0.08,0.40,game.elapsed))
+		if rim_move and rim_frame<=game.Finish.LAND:
+			a.body.position.y=game.Finish.rim_height(power,rim_frame,a.body.scale.y)
+			if power and finishing and game.origin.y<2.1:
+				a.body.position.y*=smoothstep(0,7,rim_frame)
+			var rise=smoothstep(-13.0,0.0,rim_frame)*(1.0-smoothstep(11.0,25.0,rim_frame))
+			a.body.rotation.z=0.0 if power else 0.12*game.hand_side*rise
+			a.body.rotation.x=(0.21*brake-0.08*rise+0.29*smoothstep(9,16,rim_frame)*(1.0-smoothstep(16,30,rim_frame))) if power else 0.10*brake+0.06*rise
 		if p.jump>0 and game.tick-p.block_tick<38:
 			var hand_age=game.tick-p.block_tick
 			a.body.position.y=1.13*sin(PI*pow(clampf(hand_age/38.0,0,1),0.65))
@@ -526,6 +534,11 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 			a.body.rotation.x+=0.105*a.stance
 		var airborne=p.jump>0 or hop>0.06 or (owns and game.wind>0 and game.wind<0.18) or (driving and charge_frame>=game.TAKEOFF) or (finishing and a.body.position.y>0.08)
 		var blocking=p.jump>0 and game.tick-p.block_tick<38
+		# Reset freezes gameplay timers in a match. Finish the landing
+		# using shot ticks so the scorer cannot hang under the basket.
+		if landing or (owns and returning and game.drill!=game.FREE):
+			airborne=power and rim_frame<game.Finish.LAND
+			if not airborne: a.body.position.y=0.0
 		a.pose.trunk(a,dt,airborne,diving)
 		var hand=game.finish_hand() if driving else shown_hand
 		if gather and not driving: hand=game.hand_side
@@ -540,8 +553,8 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 				travel=clampf(motion.dot(dir.normalized())/4.0,-1,1)
 			a.legs[j].rotation.x = side*swing*0.57*travel+jump*0.36-0.5*flex
 			a.elbows[j].rotation.x=-0.21-running*0.63 if attack else -0.12
-			if (driving or finishing) and game.shot_kind!=Contest.Kind.JUMPER:
-				var stride=clampf((charge_frame-4.0)/9.0,0,1) if driving else 1.0-smoothstep(0,0.27,game.elapsed)
+			if scoop or (driving and not rim_move):
+				var stride=1.0 if driving else 1.0-smoothstep(0,0.27,game.elapsed)
 				a.legs[j].rotation.x=lerpf(a.legs[j].rotation.x,-side*game.hand_side*0.76,stride)
 				a.knees[j].rotation.x+=stride*(0.69 if side*game.hand_side<0 else 0.13)
 			a.arms[j].scale.y=1.0
@@ -582,13 +595,9 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 				a.arms[j].rotation.x=-0.63-(0.35+1.92*reach)*lift*follow+0.59*tuck
 				a.arms[j].rotation.z=side*(0.23+0.64*(1-reach)*lift)
 				a.elbows[j].rotation.x=-0.73*(1-lift)-0.62*tuck
-			elif finishing and game.shot_kind!=Contest.Kind.JUMPER:
-				var reach=clampf(0.5-0.5*side*game.hand_side,0,1)
-				var follow=1.0-smoothstep(0.16 if game.dunk else 0.05,game.duration,game.elapsed)
-				var power=smoothstep(0,0.10,game.elapsed) if game.dunk else 0.0
-				a.arms[j].rotation.z=side*(0.23+0.64*(1.0-reach)*(1.0-power))
-				a.arms[j].rotation.x=-0.62-(0.36+1.92*lerpf(reach,1.0,power))*follow
-				a.elbows[j].rotation.x=-0.23*follow
+			elif rim_move or (owns and returning):
+				a.arms[j].rotation.x=-0.42
+				a.elbows[j].rotation.x=-0.27
 			elif game.boxing_at(i)>=0:
 				a.arms[j].rotation.x=0.47
 				a.arms[j].rotation.z=side*1.24
@@ -617,6 +626,9 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 			a.pose.arms(a,j,dt,game,i,ball,hand,handling,gather,blocking)
 		if a.rig:
 			a.rig.match_pose(game,i,a,motion,dt,airborne,blocking,handling or gather or (game.phase==game.Phase.PASS and (owns or game.receiver==i)),ball,dribble_age,shown_hand)
+			if rim_move and rim_frame<=game.Finish.LAND:
+				var hoop=Vector3(game.RIM.x,3.05,game.RIM.y)
+				a.rig.finish_pose(power,rim_frame,game.hand_side,a.base.to_local(ball),a.base.to_local(hoop))
 		a.pose.initialized=true
 	game=authority
 	if audio and not reset and zone_enabled:

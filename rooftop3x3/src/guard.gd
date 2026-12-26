@@ -176,14 +176,14 @@ func choose(g,i,a,velocity):
 		if g.receiver==i: return [17,flight*0.63]
 	if owns and g.phase==g.Phase.SHOT:
 		var t=g.elapsed
-		if g.shot_kind==g.Contest.Kind.SLAM: return [15,0.55+t*1.5]
+		if g.shot_kind==g.Contest.Kind.SLAM: return [15,0.50+t*1.24]
 		if g.shot_kind==g.Contest.Kind.REVERSE: return [14,0.85+t*0.62]
-		if g.shot_kind==g.Contest.Kind.LAYUP: return [13,0.64+t]
+		if g.shot_kind==g.Contest.Kind.LAYUP: return [13,0.55+t]
 		if t<0.50: return [11,t/0.50]
 	if owns and g.phase==g.Phase.LIVE:
 		if g.at_rim():
 			if g.shot_kind==g.Contest.Kind.REVERSE: return [14,g.gather_frame()/46.0]
-			return [15 if g.power_takeoff else 13,g.gather_frame()/36.0]
+			return [15 if g.power_takeoff else 13,g.gather_frame()/(44.0 if g.power_takeoff else 40.0)]
 		if g.fake_time>0 and p.dash<=0: return [12,1-g.fake_time/g.Feet.COUNTER_WINDOW]
 		if p.stepback and g.stop_window>0.18 and g.charge<0: return [8,(0.39-g.stop_window)/0.21]
 		if g.charge>=0 or g.wind>0: return [10,g.charge/0.32 if g.charge>=0 else (0.46-g.wind)/0.46]
@@ -311,3 +311,70 @@ func match_pose(g,i,a,motion,dt,air,blocking,ball,ball_pos,cycle,hand):
 		if ball and g.phase==g.Phase.LIVE and g.charge<0 and g.wind<=0 and g.fake_time<=0 and g.rhythm.blend<=0:
 			follow_ball(a,j,arm,elbow,suffix,ball_pos,cycle,hand)
 	labels()
+
+# Coordinates are in metres in the player's facing space. Both the lab
+# and the match use the final, scaled armature (including the PF/C kits).
+func finish_pose(power,f,hand,ball,hoop):
+	var airborne=smoothstep(-13.0,-3.0,f)*(1.0-smoothstep(13,30 if power else 25,f))
+	var grip=smoothstep(-22,-14,f)*(1.0-smoothstep(16 if power else 5,26 if power else 17,f))
+	var swing=smoothstep(6,15,f)
+	if power:
+		# Square both shoulders so a bent or twisted source clip cannot
+		# pull the far palm off the ball on the way up.
+		var square=smoothstep(-14.0,-6.0,f)*(1.0-smoothstep(14,23,f))
+		var chest_pitch=lerpf(0.03,0.19,swing)-0.09*smoothstep(11,15,f)
+		for bone in [bones.Hips,bones.Spine,bones.Chest]:
+			var upright=Quaternion(Vector3.RIGHT,chest_pitch if bone==bones.Hips else 0.0)
+			sk.set_bone_pose_rotation(bone,sk.get_bone_pose_rotation(bone).slerp(upright,square))
+		sk.set_bone_pose_rotation(bones.Head,sk.get_bone_pose_rotation(bones.Head).slerp(Quaternion(Vector3.RIGHT,-0.22),square))
+	var hip=sk.get_bone_global_pose(bones.Hips).basis.get_rotation_quaternion()
+	for j in 2:
+		var suffix="R" if j==0 else "L"
+		var side=2*j-1
+		var strong=side*hand<0
+		var thigh=bones["Thigh"+suffix]
+		var shin=bones["Shin"+suffix]
+		var foot=bones["Foot"+suffix]
+		# The knee on the shooting side leads the layup. Both heels
+		# tuck on a power jump, then swing forward under the rim.
+		var knee=lerpf(-0.18,0.64,swing) if power else (1.29 if strong else -0.40)
+		var bend=lerpf(1.18,0.80,swing) if power else (1.38 if strong else 0.84)
+		var drive=Quaternion(Vector3.RIGHT,-knee)*Quaternion(Vector3.BACK,side*0.14)
+		sk.set_bone_pose_rotation(thigh,sk.get_bone_pose_rotation(thigh).slerp(hip.inverse()*drive,airborne))
+		sk.set_bone_pose_rotation(shin,sk.get_bone_pose_rotation(shin).slerp(Quaternion(Vector3.RIGHT,bend),airborne))
+		sk.set_bone_pose_rotation(foot,sk.get_bone_pose_rotation(foot).slerp(Quaternion(Vector3.RIGHT,0.24),airborne))
+		if grip<=0: continue
+		var arm=bones["Arm"+suffix]
+		var elbow=bones["Elbow"+suffix]
+		var wrist=bones["Hand"+suffix]
+		var chest=sk.get_bone_global_pose(bones.Chest)
+		var shoulder=chest*sk.get_bone_rest(arm).origin
+		var target=ball+Vector3(side*0.205,-0.056,-0.064)
+		var pitch=-2.1
+		if power:
+			var press=smoothstep(8,14,f)
+			target.y+=0.116*press
+			# Fingers finish on the near edge as the ball clears the rim.
+			target=target.lerp(hoop+Vector3(side*0.215,0.028,-0.266),smoothstep(12,16,f))
+			pitch=lerpf(-2.98,-0.94,press)
+		elif strong:
+			var roll=smoothstep(-12,-2,f)
+			target=target.lerp(ball+Vector3(side*0.016,-0.213,-0.034),roll)
+			if f>0:
+				var tip=smoothstep(0,5,f)
+				target=Vector3(side*0.37,2.42+0.22*tip,0.27+0.10*tip)
+			pitch=lerpf(-1.73,-2.82,smoothstep(-6,4,f))
+		else:
+			# Guide hand separates before release, opening to protect the ball.
+			var shield=shoulder*model.scale+Vector3(side*0.40,-0.13,0.23)
+			target=target.lerp(shield,smoothstep(-13,-3,f))
+			pitch=-1.2
+		var flat=Quaternion(Vector3.RIGHT,pitch)
+		var delta=(target-model.position)/model.scale-shoulder-flat*Vector3(0,-0.056,0.008)
+		var extension=lerpf(1.0,clampf(delta.length()/0.52,1.0,1.19),grip)
+		sk.set_bone_pose_scale(arm,Vector3.ONE*extension)
+		var q=Pose.links(delta/extension,Vector3(side*0.62,-0.8,-0.52),0.28,0.24)
+		var upper=chest.basis.get_rotation_quaternion().inverse()*q[0]
+		sk.set_bone_pose_rotation(arm,sk.get_bone_pose_rotation(arm).slerp(upper,grip))
+		sk.set_bone_pose_rotation(elbow,sk.get_bone_pose_rotation(elbow).slerp(q[1],grip))
+		sk.set_bone_pose_rotation(wrist,angles[wrist].slerp((q[0]*q[1]).inverse()*flat,grip))

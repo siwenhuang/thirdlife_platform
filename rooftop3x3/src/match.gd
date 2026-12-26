@@ -125,14 +125,16 @@ func finish_hand():
 func gather_ball():
 	var p=actors[owner]
 	var f=gather_frame()
-	var up=smoothstep(0.0,1.0,f/float(FIRST_BEAT))
-	var u=clampf((f-FIRST_BEAT)/float(SECOND_BEAT-FIRST_BEAT),0.0,1.0)
-	var down=sin(PI*u)
-	var height=lerpf(1.08,2.76,up)-0.91*down-0.19*u
 	var forward=p.pos.direction_to(RIM)
 	if forward.is_zero_approx(): forward=Vector2.UP
-	var xy=p.pos+forward*(0.23+0.12*up)+Vector2(-forward.y,forward.x)*finish_hand()*0.36
-	var reach=ball_at(xy,height)
+	var off=Finish.rim_gather(power_takeoff,f-FIRST_BEAT,hand_side)
+	if power_takeoff:
+		off.z+=Finish.rim_travel(true,f-FIRST_BEAT,p.pos.distance_to(RIM))*(1-smoothstep(0,5,f-FIRST_BEAT))
+	if shot_kind==Contest.Kind.REVERSE:
+		var u=clampf((f-FIRST_BEAT)/float(SECOND_BEAT-FIRST_BEAT),0,1)
+		var switch=Vector3(-finish_hand()*0.36,2.76-0.91*sin(PI*u)-0.19*u,0.35)
+		off=off.lerp(switch,smoothstep(0,0.24,u))
+	var reach=ball_at(p.pos+forward*off.z+Vector2(forward.y,-forward.x)*off.x,off.y)
 	return (ball_at(p.pos,0)+origin).lerp(reach,smoothstep(0.0,8.0,f))
 
 func advance_finish():
@@ -516,15 +518,19 @@ func ball_position():
 		var dest = ball_at(RIM,3.06)
 		if not good:
 			dest.x += 0.29 if landing.x>0 else -0.29
-		# The drive and ball travel share the same F0 as the blocking window.
 		if shot_kind==Contest.Kind.SLAM:
-			var u=clampf((tick-release_tick)/18.0,0,1)
-			return origin.lerp(dest,u)+Vector3.UP*0.39*4*u*(1-u)
+			var frame=tick-release_tick
+			var target=ball_at(RIM,3.05)
+			var point=Finish.rim_flight(true,origin,target,frame,18)
+			if not good and frame>Finish.STRIKE:
+				var edge=smoothstep(Finish.STRIKE,Finish.CLEAR,frame)
+				point.x+=(dest.x-target.x)*edge
+				point.y=lerpf(point.y,3.22,edge)
+			return point
 		if shot_kind==Contest.Kind.REVERSE:
 			return origin.lerp(dest,t)+Vector3.UP*0.73*4*t*(1-t)
 		if shot_kind==Contest.Kind.LAYUP:
-			var u=clampf((tick-release_tick-3)/maxf(1,duration*60-3),0,1)
-			return origin.lerp(dest,u)+Vector3.UP*0.98*4*u*(1-u)
+			return Finish.rim_flight(false,origin,dest,tick-release_tick,duration*60)
 		return origin.lerp(dest,t)+Vector3.UP*1.56*4*t*(1-t)
 	if phase == Phase.BOARD:
 		if block_by>=0 and drill<0:
@@ -543,6 +549,10 @@ func ball_position():
 		point.y=0.21+(origin.y-0.21)*(1.0-pow(u/0.62,2)) if u<0.62 else 0.21+0.97*(1.0-pow((1.0-u)/0.38,2))
 		return point
 	if phase == Phase.RESET and last_shot_hit:
+		if dunk:
+			var rim=ball_at(RIM,3.05)
+			var through=Finish.rim_flight(true,rim,rim,18,18)
+			return ball_at(RIM,maxf(0.23,through.y-5.1*elapsed-4.9*elapsed*elapsed))
 		return ball_at(RIM,maxf(0.23,3.05-7*elapsed*elapsed))
 	if at_rim(): return gather_ball()
 	if charge>=0 or fake_time>0: return Finish.ball(self,p)
@@ -578,7 +588,7 @@ func signature(i):
 
 func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 	var p = actors[owner]
-	var hand_pos=ball_position() if rim_finish or timing>=0 else Vector3.ZERO
+	var hand_pos=ball_position()
 	fake_time=0.0
 	var d = p.pos.distance_to(RIM)
 	released_mark=Contest.primary(self,owner)
@@ -655,7 +665,11 @@ func shoot(strength, special = -1, timing = -1.0, rim_finish=false):
 	good = rng.randf()<last_rate
 	p.jump = clampf(p.jump,0.22,0.56) if rim_finish else (p.jump if timing>=0 else (0.48 if not human(owner) else 0.64))
 	p.dash = 0.0
-	origin = hand_pos if rim_finish or timing>=0 else ball_at(p.pos,2.75 if p.jump<0.6 else 2.12)
+	origin = hand_pos if rim_finish or timing>=0 or special==2 else ball_at(p.pos,2.75 if p.jump<0.6 else 2.12)
+	if dunk and not rim_finish and special!=2:
+		var approach=p.pos.direction_to(RIM)
+		if approach.is_zero_approx(): approach=Vector2.UP
+		origin=ball_at(p.pos+approach*(0.50+Finish.rim_travel(true,0,d)),2.75)
 	landing = Vector2(rng.randf_range(-3.2,3.2),rng.randf_range(2.6,4.3))
 	transition(Phase.SHOT,0.30 if dunk else (0.46 if rim_finish else (0.66 if d<3 else 0.86)))
 	if dunk:

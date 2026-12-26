@@ -125,6 +125,8 @@ func variants(m):
 			check(rig.model.is_visible_in_tree() and rig.sk.get_bone_global_pose(rig.bones.HandR).is_finite(),"moving avatar")
 		pivot_test(m,false)
 		pivot_test(m,true)
+		if role in [0,2,3,4]:
+			for side in [-1,1]: live_finish(m,role,side)
 	var players=[]
 	for i in 6:
 		players.append({"nick":"測%d"%i,"number":21+i,"role":i%5,"hair":i%4,"skill":0,"rank":0})
@@ -212,6 +214,7 @@ func styles(m):
 				lab.show_frame()
 				check(lab.ball.position.is_finite() and rig.sk.get_bone_global_pose(rig.bones.Head).is_finite(),"finite special "+key)
 			lab.toggle_zoom()
+		check_finishes(lab)
 		lab.select(0)
 		lab.face_clock=2.0-rig.face_phase
 		lab.show_frame()
@@ -235,3 +238,55 @@ func styles(m):
 	m.drill_menu()
 	lab.exit_lab()
 	check(snapshot==m.career.portable() and m.arena.avatars[0].rig.role==m.career.role,"exit restores career")
+
+func check_finishes(lab):
+	for power in [true,false]:
+		lab.select(15 if power else 13)
+		var rig=lab.rig
+		var prev=0.0
+		for f in range(-10,20):
+			lab.time=(22+f)*DT
+			lab.show_frame()
+			var point=lab.ball.position
+			var right=lab.hand("R")+rig.model.position
+			var left=lab.hand("L")+rig.model.position
+			if power:
+				if f in [0,6,10,12]:
+					for palm in [right,left]:
+						var distance=point.distance_to(palm)
+						check(distance>0.15 and distance<0.30,"dunk grip %d %.3f"%[f,distance])
+				if f==16: check(point.distance_to(lab.hoop.position)<0.005,"dunk centred in hoop")
+				if f>11: check(point.y<prev,"force through rim")
+			else:
+				if f==0:
+					check(right.distance_to(point)<0.28 and left.distance_to(point)>0.55,"one hand lays in")
+					var knee=rig.sk.get_bone_global_pose(rig.bones.ShinR).origin
+					check(knee.y>rig.sk.get_bone_global_pose(rig.bones.ShinL).origin.y+0.13,"shooting knee leads")
+				if f==4: check(point.distance_to(right)>0.41,"ball off fingers")
+			prev=point.y
+		lab.select(0)
+		check(not lab.hoop.visible and rig.sk.get_bone_pose_scale(rig.bones.ArmR).is_equal_approx(Vector3.ONE),"no stale reach or hoop")
+
+func live_finish(m,role,side):
+	m.retry()
+	var game=m.game
+	var rig=m.arena.avatars[0].rig
+	game.actors[0].pos=game.RIM+Vector2(side,1.24)
+	m.arena.sync(game,1)
+	m.command("shot",true)
+	for f in range(-21,36):
+		game.step(DT,Vector2.ZERO)
+		m.arena.sync(game,DT)
+		if f==0: game.good=true
+		var ball=m.arena.ball_holder.position
+		if role>=3 and f in [0,6,10,12,16]:
+			for hand in [rig.bones.HandR,rig.bones.HandL]:
+				var palm=rig.sk.global_transform*rig.sk.get_bone_global_pose(hand)*Vector3(0,-0.056,0.008)
+				if f==16: check(absf(palm.y-3.05)<0.09,"hands stop at hoop")
+				else: check(absf(palm.distance_to(ball)-0.22)<0.065,"both palms on live dunk")
+		elif role<3 and f==0:
+			var hand=rig.bones.HandR if side==1 else rig.bones.HandL
+			var palm=rig.sk.global_transform*rig.sk.get_bone_global_pose(hand)*Vector3(0,-0.056,0.008)
+			check(absf(palm.distance_to(ball)-0.22)<0.068 and palm.y<ball.y,"outside hand under layup")
+	check(m.arena.avatars[0].pose.hip_height<0.035,"return to court")
+	m.command("shot",false)

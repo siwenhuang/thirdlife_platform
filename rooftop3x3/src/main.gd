@@ -726,7 +726,7 @@ func update_hud():
 			buttons.skill.text="I\n掩護"
 		elif game.at_rim():
 			var switched=game.shot_kind==Contest.Kind.REVERSE
-			buttons.shot.text="L\n"+("換手" if switched else "上籃")
+			buttons.shot.text="L\n"+("換手" if switched else ("灌籃" if power else "上籃"))
 			buttons.dash.text="K\n拉桿"
 			buttons["pass"].text="J\n分球"
 			buttons.dash.disabled=switched

@@ -56,6 +56,9 @@ const FieldControl=(()=>{
  }
  function send(action,opts={}){
   if(!s||s.done||idle())return;
+  const defender=s.fielders[defenders()];
+  if(defender&&F.diving(defender,s.t))return;
+  if(action==='dive')direction='';
   const body={action,...opts};
   if(attack()){
    const r=runner();if(!r)return;
@@ -78,6 +81,7 @@ const FieldControl=(()=>{
  ui.onclick=e=>{const a=e.target.closest('button')?.dataset.f;if(a)action(a)};
  function steer(x,y){
   const d=s.fielders[defenders()];if(!d||s.done||idle())return;
+  if(F.diving(d,s.t)){direction='';return}
   const len=Math.hypot(x,y);
   if(!len){if(direction)send('stop');direction='';return}
   const angle=Math.round(Math.atan2(y,x)*12/Math.PI);
@@ -88,6 +92,10 @@ const FieldControl=(()=>{
   send('move',{x:d.x+dx*length,y:d.y+dy*length})
  }
  const moveKeys=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyW','KeyA','KeyS','KeyD'];
+ function steerKeys(){
+  const held=(a,b)=>Number(keys.has(a)||keys.has(b));
+  steer(held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),held('KeyS','ArrowDown')-held('KeyW','ArrowUp'))
+ }
  function key(e){
   if(!s||e.metaKey||e.altKey||e.ctrlKey)return;
   const k=e.code,down=e.type==='keydown';
@@ -101,10 +109,10 @@ const FieldControl=(()=>{
    if(down&&v)action(v)
   }else if(moveKeys.includes(k)){
    if(down)keys.add(k);else keys.delete(k);
-   const held=(a,b)=>Number(keys.has(a)||keys.has(b));
-   steer(held('KeyD','ArrowRight')-held('KeyA','ArrowLeft'),held('KeyS','ArrowDown')-held('KeyW','ArrowUp'))
+   steerKeys()
   }else if(down){
    if(k==='Space')send('catch');
+   if(k==='KeyX')send('dive');
    if(/^Digit[1-4]$/.test(k))action('bag'+k[5])
   }
  }
@@ -126,19 +134,26 @@ const FieldControl=(()=>{
    if(holding()){
     const i=[[1,15],[3,12],[2,14],[0,13]].findIndex(pair=>pair.some(hit));
     if(i>=0)action('bag'+(i+1))
-   }else if(hit(0)||hit(7))send('catch')
+   }else if(hit(2))send('dive');
+   else if(hit(0)||hit(7))send('catch')
   }
  }
  function view(){
   const width=Math.min(w,h*1.97),height=Math.min(h*(h<500?.79:.86),width*.95);
-  return {sx:width/800,sy:height/450,cy:h*(h<500?.42:.46)}
+  // Follow the initial flight only. Use this same transform for picking and rendering.
+  const flight=clamp((s.t-310)/((s.kind==='ground'?1050:s.landing)-310));
+  const follow=reduced.matches?0:Math.sin(Math.PI*flight)**2;
+  const zoom=1+.072*follow;
+  const sx=width/800*zoom,sy=height/450*zoom;
+  const cx=w/2-(s.drop.x-400)*.085*follow*sx;
+  return {sx,sy,cx,cy:h*(h<500?.42:.46)+follow*sy*5}
  }
  function pointer(e){
   if(!s||e.target!==cv)return;
   e.stopImmediatePropagation();
   if(s.done||idle()||e.type==='pointermove'||e.button!==0)return;
-  const {sx,sy,cy}=view(),rect=cv.getBoundingClientRect();
-  const x=(e.clientX-rect.left-w/2)/sx+400,y=(e.clientY-rect.top-cy)/sy+225;
+  const {sx,sy,cx,cy}=view(),rect=cv.getBoundingClientRect();
+  const x=(e.clientX-rect.left-cx)/sx+400,y=(e.clientY-rect.top-cy)/sy+225;
   if(attack()){
    const r=mine().find(r=>F.dist(F.route(r.pos),{x,y})<45);
    if(r)chosen=r.id;
@@ -155,20 +170,27 @@ const FieldControl=(()=>{
  function render(){
   ui.hidden=false;
   const run=attack(),r=runner(),d=s.fielders[defenders()],held=holding();
+  if(d&&keys.size&&d.dive!=null&&!F.diving(d,s.t)&&!direction){
+   steerKeys()
+  }
   const left=Math.max(0,(F.duration-s.t)/1000);
   caption(clock,(run?'跑壘':'守備')+'　'+(s.done?'結束':idle()?types[s.kind]:left.toFixed(1)+' 秒'));
   let help='',tools='';
   if(idle()){
-   help=run?'自動起跑到一壘，試試停步、折返或衝二壘':(kind==='fly'?'趕到黃圈，在落地前按接球':'點黃圈移動，按接球後傳二壘，再傳一壘');
+   help=run?'衝刺搶一壘，或按進壘挑戰滑上二壘':(kind==='fly'?'趕到黃圈，在落地前按接球':'點黃圈移動，按接球後傳二壘，再傳一壘');
    tools=btn('begin','開始練習　▶',true)
   }else if(s.done){
    help=resultText||(!exit?'判定中…':s.flyOut?'高飛接殺！':s.outs>=2?'雙殺！':run?(s.runners[0].out?'跑者出局':s.runners[0].pos>=4?'回本壘得分！':'安全上壘'):(s.outs?'守備出局':'跑者安全上壘'));
    if(exit)tools=btn('begin','再練一次　▶',true)
+  }else if(d&&F.diving(d,s.t)){
+   const age=s.t-d.dive;
+   help=(age<275?'起跳':age<=450?'撲接中':held?'接住了，起身中':'起身中')+'　'+((F.diveTime-age)/1000).toFixed(1)+' 秒'
   }else if(run){
    if(!r)help=s.runners.some(q=>q.seat===me&&q.out)?'你已出局':'觀看隊友跑壘';
    else{
     const target=names[Math.ceil(r.goal)];
     help=names[r.id]+'　'+(r.pos===r.goal?'停在'+(Number.isInteger(r.pos)?target:'壘間'):r.goal<r.pos?'折返 '+target:'往 '+target)+(r.dash>s.t?'　衝刺中':'');
+    if(slide(r)!=null)help='滑壘　'+target;
     tools=(mine().length>1?btn('cycle','切換 Q'):'')+btn('back','折返 A')+btn('halt','停 S')+btn('advance','進壘 W',true)+btn('dash','衝刺 D',false,!!r.dash)
    }
   }else if(held){
@@ -180,20 +202,30 @@ const FieldControl=(()=>{
    const ready=d.glove>s.t;
    const until=s.landing-s.t;
    help=(s.kind==='fly'&&until>0?'落地 '+(until/1000).toFixed(1)+' 秒':'點球場或 WASD 移動')+'　'+(ready?'手套已張開':until<0?'靠近球撿起':'靠近黃圈接球');
-   tools=btn('catch',(until<0?'撿球':'接球')+'　空白鍵',true)
+   tools=btn('catch',(until<0?'撿球':'接球')+'　空白鍵',true)+btn('dive','撲接 X');
+   if(s.kind!=='ground'&&until>0&&until<=1100)help='落地 '+(until/1000).toFixed(1)+' 秒　'+(until>=275&&until<=450?'現在撲接！':'提前 0.35 秒撲接')
   }
   if(!s.done&&s.note&&s.t-s.noteAt<700)help=s.note+'　'+help;
   caption(tip,error||help);html(buttons,tools);
   paint()
  }
+ // Slide only into the final bag. Sprinting allows a slide at first.
+ function slide(r){
+  if(r.out||!Number.isInteger(r.goal)||r.goal<1||r.goal===1&&!r.dash||r.goal<r.pos)return null;
+  if(r.goal===r.pos)return r.arrived!=null&&s.t-r.arrived<310?.6+.4*(s.t-r.arrived)/310:null;
+  const distance=(r.goal-r.pos)*(s.kind==='hit'?2750:3990);
+  const boost=Math.max(0,r.dash-s.t);
+  const eta=distance-Math.min(boost,distance/1.7)*.7;
+  return eta<465?.6*(1-eta/465):null
+ }
  function paint(){
-  const {sx,sy,cy}=view(),{park,player}=DiamondView;
+  const {sx,sy,cx,cy}=view(),{park,player}=DiamondView;
   const scale=Math.min(1.75,Math.max(1,.91/sx)),red=!!s.side,t=s.t;
   const gold='#ffdd40',aqua='#52ffec',actors=[];
   const number=(seat,n)=>team.find(u=>u.seat===seat)?.number||n;
   c.save();c.fillStyle='#081c33';c.fillRect(0,0,w,h);
   if(park.naturalWidth){c.globalAlpha=.36;c.drawImage(park,0,0,w,h);c.globalAlpha=1}
-  c.translate(w/2,cy);c.scale(sx,sy);c.translate(-400,-225);
+  c.translate(cx,cy);c.scale(sx,sy);c.translate(-400,-225);
   if(park.naturalWidth)c.drawImage(park,0,0,800,450);
   else{c.fillStyle='#23744a';c.fillRect(0,0,800,450);for(let i=0;i<4;i++){
    const a=F.bases[i],b=F.bases[i+1];line(a.x,a.y,b.x,b.y,'white',2)
@@ -213,9 +245,14 @@ const FieldControl=(()=>{
    const goal=F.route(focus.goal);guide(a,goal,gold);ring(goal,21,gold)
   }
   if(s.holder<0&&!s.done){
-   ring(s.stop,26+Math.sin(t*.009)*4,gold);
-   if(t<s.landing)ring(s.stop,10+22*(1-t/s.landing),gold);
-   label(s.stop,t<s.landing?'落點':'撿球',gold,31*scale)
+   const air=t<s.landing;
+   const target=air&&s.kind==='hit'?s.drop:s.stop;
+   if(air&&s.kind==='hit'){
+    guide(s.drop,s.stop,'#fff9');ring(s.stop,10,'#ffffff')
+   }
+   ring(target,26+Math.sin(t*.009)*4,gold);
+   if(air)ring(target,10+22*(1-t/s.landing),gold);
+   label(target,air?(s.kind==='ground'?'攔截':'落點'):'撿球',gold,31*scale)
   }
   F.spots.forEach((p,i)=>{
    if(s.fielders.some(q=>q.spot===i))return;
@@ -226,40 +263,72 @@ const FieldControl=(()=>{
   });
   for(const d of s.fielders){
    const mine=d.seat===me;
+   const dive=F.diving(d,t);
    if(mine&&!s.done){
     if(d.target){guide(d,d.target,aqua);ring(d.target,8,aqua)}
-    if(s.holder<0)ring(d,F.reach,d.glove>t?aqua:'#ffffff')
+    if(s.holder<0){
+     const radius=F.catchRadius(d,t);
+     ring(d,dive?F.diveReach:F.reach,radius?aqua:dive?'#ffac45':'#ffffff')
+    }
    }
    const pass=s.pass&&s.fielders[s.holder]===d?s.pass:null;
    const auto=d.glove===F.duration;
    const catching=d.glove>t&&s.holder<0&&(!auto||F.dist(d,F.ballAt(s))<70);
-   const action=pass?'throw':catching?(s.kind==='fly'&&t<=s.landing?'reach':'scoop'):null;
-   const frame=pass?.start!=null?clamp(.58+(t-pass.start)/770):catching?(auto?1:clamp((t-d.glove+1550)/220)):0;
+   const action=dive?'dive':pass?'throw':catching?(s.kind==='fly'&&t<=s.landing?'reach':'scoop'):null;
+   const frame=dive?(t-d.dive)/F.diveTime:pass?.start!=null?clamp(.58+(t-pass.start)/770):catching?(auto?1:clamp((t-d.glove+1550)/220)):0;
    const dest=pass?F.bases[pass.base]:d.target;
-   actors.push({p:d,team:!red,moving:!!d.target,catcher:d.spot===0,n:number(d.seat,d.spot+1),mark:mine?aqua:null,action,frame:action?frame:undefined,flip:!!dest&&dest.x<d.x,away:!!dest&&dest.y<d.y})
+   actors.push({p:d,team:!red,moving:!!d.target,catcher:d.spot===0,n:number(d.seat,d.spot+1),mark:mine?aqua:null,action,frame:action?frame:undefined,flip:dive?d.left:!!dest&&dest.x<d.x,away:!!dest&&dest.y<d.y})
   }
   for(const r of s.runners){
-   if(r.out||r.pos>=4)continue;
+   const frame=slide(r);
+   if(r.out||r.pos>=4&&frame==null)continue;
    const p=F.route(r.pos);
-   if(Number.isInteger(r.pos))p.x-=13;
+   if(Number.isInteger(r.pos))p.x-=13*(frame==null?1:clamp((frame-.6)/.4));
    const next=F.route(r.pos+Math.sign(r.goal-r.pos)*Math.min(.03,Math.abs(r.pos-r.goal)));
    const moving=r.pos!==r.goal&&t>550&&!(s.kind==='fly'&&t<s.landing&&r.id&&!r.manual);
-   actors.push({p,team:red,moving,n:number(r.seat,r.id+1),mark:r===focus?gold:null,runner:true,flip:next.x<p.x,away:next.y<p.y})
+   actors.push({p,team:red,moving,n:number(r.seat,r.id+1),mark:r===focus?gold:null,runner:true,action:frame==null?null:'slide',frame:frame??undefined,flip:frame==null?next.x<p.x:r.goal===2||r.goal===3,away:next.y<p.y})
   }
+  let glove;
   for(const a of actors.sort((a,b)=>a.p.y-b.p.y)){
    const p=a.p,size=(.86+(p.y-140)*.0015)*scale*(a.mark?1.13:1);
    if(a.runner||a.mark)ring(p,13*size,a.mark||'#ffdc70');
    c.save();c.translate(p.x,p.y);c.scale(1,Math.min(1.4,Math.max(.67,sx/sy)));
+   const low=a.action==='slide'||a.action==='dive',sign=a.flip?-1:1;
+   const extension=low?Math.sin(Math.PI*a.frame)**2:0;
+   oval(0,0,(10+extension*9)*size,3*size,'#04182855');
+   if(low&&!reduced.matches&&a.frame>.32&&a.frame<.91){
+    const u=(a.frame-.32)/.59;
+    c.save();c.globalAlpha=.62*Math.sin(Math.PI*u);
+    for(let i=0;i<10;i++){
+     const q=(u+i*.37)%1;
+     oval(sign*size*(a.action==='slide'?-9:10)*(1+q*1.6),-size*(2+q*8*(i%3)),size*(1+q*3),size*(1+q*2),i%2?'#fff1c7':'#c58a53')
+    }
+    c.restore()
+   }
+   if(a.action==='dive'&&s.holder>=0&&s.fielders[s.holder]===p){
+    const track=BallPlayers.frameData('dive',Math.round(a.frame*(BallPlayers.count('dive')-1)));
+    if(track?.length>=12)glove={x:p.x+sign*track[10]*size*.111,y:p.y-track[11]*size*.111*Math.min(1.4,Math.max(.67,sx/sy))}
+   }
    player(0,0,size,a.team,t,a.moving,a.n,a);c.restore();
-   if(a.mark)label(p,'你 ▼',a.mark,-size*35*Math.min(1.4,Math.max(.67,sx/sy)))
+   if(a.mark){
+    const offset=(a.action==='dive'?16:a.action==='slide'?-13:0)*sign*extension;
+    label({x:p.x+size*offset,y:p.y},'你 ▼',a.mark,-size*(35-extension*12)*Math.min(1.4,Math.max(.67,sx/sy)))
+   }
   }
   if(holding()&&!s.done)F.bases.forEach((p,i)=>{
    if(i&&i!==s.bag){ring(p,24,aqua);label(p,names[i],aqua,5)}
   });
   const b=F.ballAt(s);
   if(s.pass)guide(s.pass.from,F.bases[s.pass.base],'#ffffff99');
-  oval(b.x,b.y,7,3,'#00122488');
-  c.save();c.translate(b.x,b.y-b.z);c.scale(1,sx/sy);c.shadowBlur=10;c.shadowColor='#ffdb4b';
+  if(!reduced.matches&&(s.pass||s.holder<0&&t>310&&t<s.landing)){
+   const trail=s.pass?Math.min(t-s.pass.start,75):Math.min(t-310,75);
+   for(let i=6;i>0;i--){
+    const q=F.ballAt({...s,t:t-i*trail/6});
+    oval(q.x,q.y-q.z,scale*(4-i*.45),scale*(4-i*.45),'#fff4ad88')
+   }
+  }
+  if(s.holder<0||s.pass)oval(b.x,b.y,7,3,'#00122488');
+  c.save();c.translate(glove?.x??b.x,glove?.y??(b.y-b.z));c.scale(1,sx/sy);c.shadowBlur=10;c.shadowColor='#ffdb4b';
   baseball(0,0,6*scale,t);c.restore();
   c.restore()
  }

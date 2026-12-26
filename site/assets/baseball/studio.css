@@ -42,8 +42,8 @@
 #playerStudio #playerTime{appearance:auto;min-width:38px;flex:1;width:10%;height:28px;margin:0;accent-color:#ffdb55;touch-action:none;cursor:pointer;padding:0;background:none;border:0}
 #playerStudio #playerReadout{min-width:56px;text-align:center;font-size:13px;font-variant-numeric:tabular-nums}
 #playerStudio #playerModes button{height:39px;padding:0 clamp(10px,1.3vw,18px)}
-@media(max-width:840px){
- #playerStudio #playerModes{display:grid;grid-template-columns:repeat(5,auto)}
+@media(max-width:940px){
+ #playerStudio #playerModes{display:grid;grid-template-columns:repeat(6,auto)}
  #playerStudio #playerModes button{font-size:13px;height:34px;padding:0 8px}
  #playerStudio section>div{top:6%;left:4%}
  #playerStudio #playerInfo{font-size:12px;margin-top:4px}
@@ -53,14 +53,15 @@
 @media(max-width:500px) and (orientation:portrait){
  #playerStudio #playerCanvas{height:86%;top:14%}
  #playerStudio footer{gap:7px}
- #playerStudio #playerModes{width:100%;grid-template-columns:repeat(6,1fr)}
- #playerStudio #playerModes button{grid-column:span 2}
+ #playerStudio #playerModes{width:100%;grid-template-columns:repeat(4,1fr)}
+ #playerStudio #playerModes button{padding-inline:2px;white-space:nowrap}
+ #playerStudio #playerModes button:last-child{grid-column:span 2}
  #playerStudio #playerTransport #playerSpeed{min-width:47px;font-size:12px}
  #playerStudio #playerReadout{min-width:46px;font-size:11px}
 }
 @media(max-height:520px) and (orientation:landscape){
  #playerStudio #playerModes{display:flex;gap:3px}
- #playerStudio #playerModes button{font-size:12px;height:30px;padding:0 7px}
+ #playerStudio #playerModes button{font-size:12px;height:32px;padding:0 clamp(4px,1vw,8px)}
  #playerStudio footer{gap:4px;padding-bottom:5px}
  #playerStudio #playerTransport{padding:1px 4px;width:min(500px,100%)}
  #playerStudio #playerTransport button{height:30px}

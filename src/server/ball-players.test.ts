@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
+import * as field from './games/in-play.ts';
+
 const source=readFileSync('site/assets/baseball/players.js','utf8');
 test('球員圖集載入前沿用原畫面，投球出手前後使用正確隊色與動作',async()=>{
  const frames=Array.from({length:35},(_,n)=>[n*15,0,13,20,6,18,1,0,0,0]);
@@ -71,4 +73,38 @@ test('動作展示支援細節圖集，切換、暫停、慢放、逐格和倒�
  assert.equal(get('playerReadout').textContent,'12 / 22');
  get('playerZoom').onclick();frame(2000);
  assert.equal(get('playerZoom').textContent,'近看');assert.equal(fades,1)
+});
+
+test('鏡頭跟球時觸控仍命中落點，鍵盤可撲接，衝刺抵壘播放滑壘再起身',()=>{
+ let now=10000,move:any,drawn:any[]=[];
+ const events:any={},nodes:any={},noop=()=>{};
+ const get=(k:string)=>nodes[k]??={};
+ const cv={getBoundingClientRect:()=>({left:0,top:0})};
+ let camera=[0,0],scale=[1,1],first=false;
+ const ctx=new Proxy({
+  fillRect(){first=true},
+  translate(x:number,y:number){if(first)camera=[x,y]},
+  scale(x:number,y:number){if(first){scale=[x,y];first=false}}
+ } as any,{get:(o,k)=>o[k]??noop});
+ const env={cv,c:ctx,w:1200,h:750,Date:{now:()=>now},window:{addEventListener:noop},
+  document:{getElementById:get,addEventListener:(name:string,f:any)=>events[name]=f},
+  reduced:{matches:false},clamp:(v:number)=>Math.min(1,Math.max(0,v)),baseball:noop,line:noop,oval:noop,
+  BallField:{...field,input:(s:field.Live,seat:number,b:any)=>{if(b.action==='move')move=b;return field.input(s,seat,b)}},
+  BallPlayers:{count:()=>29,frameData:noop},DiamondView:{park:{naturalWidth:800},player:(...args:any[])=>drawn.push(args.at(-1))}};
+ const ui=runInNewContext(readFileSync('site/assets/baseball/field.js','utf8')+';FieldControl',env);
+ const click=(f:string)=>get('fieldUI').onclick({target:{closest:()=>({dataset:{f}})}});
+ const step=(ms:number)=>{now+=ms;drawn=[];ui.tick()};
+ ui.practice(noop);click('fly');click('begin');step(1650);
+ const {drop}=field.startLive('fly',-.48,1,3,[false,false,false],[],0,[0]);
+ assert.ok(scale[0]>1.5);
+ events.pointerdown({target:cv,type:'pointerdown',button:0,stopImmediatePropagation:noop,
+   clientX:camera[0]+(drop.x-400)*scale[0],clientY:camera[1]+(drop.y-225)*scale[1]});
+ assert.ok(field.dist(drop,move)<1e-6);
+ step(1000);
+ events.keydown({type:'keydown',code:'KeyX',stopImmediatePropagation:noop,preventDefault:noop});
+ step(300);assert.ok(drawn.some(a=>a.action==='dive'));
+ step(50);assert.match(get('fieldTip').textContent,/高飛接殺/);
+ click('run');click('begin');step(1750);click('dash');step(700);
+ assert.ok(drawn.some(a=>a.action==='slide'));
+ step(900);assert.ok(!drawn.some(a=>a.action==='slide'))
 });

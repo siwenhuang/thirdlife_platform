@@ -25,14 +25,36 @@ function curve(t,keys){
 export function pose(mode,t){
  const items=[],put=(name,...m)=>items.push([name,compose(...m)]);
  const pitch=mode==='pitch'||mode==='back'||mode==='throw',bat=mode==='bat',run=mode.startsWith('run'),fight=['guard','punch','heavy','block','stun'].includes(mode);
- const runner=mode==='lead'||mode==='run'||mode==='runAway';
+ const dive=mode==='dive',slide=mode==='slide';
+ const runner=slide||mode==='lead'||mode==='run'||mode==='runAway';
  const catcher=mode==='catcher'||mode==='squat',field=mode==='scoop'||mode==='reach';
  const pace=sin(t*tau),bob=run?5*cos(2*t*tau+.52):0;
  const recovery=bat?Math.max(0,(t-.6)/.4):0;
  if(bat)t/=.6;
  let x=0,y=135+bob,z=0,yaw=0,bend=0,look=0,tip=.09,hand=[-52,89,16],mitt=[53,92,24];
  let left=[-42,0,0],right=[42,0,0],leg=0,foot=.3,turn=0,batAxis,release;
- if(bat){
+ // Both actions use a planted origin. Local +Z points toward the ball or bag.
+ let pitchBody=run?.24:0,leadFoot=0,fold=0;
+ if(dive){
+  [y,z,pitchBody,tip,fold]=curve(t,[
+   [0,135,0,0,.09,0],[.14,106,-6,.34,.13,.35],[.32,103,46,.95,.2,.64],
+   [.48,71,87,1.46,.17,1],[.58,49,99,1.32,.29,1],[.7,59,88,1.17,.21,.94],
+   [.86,94,33,.56,.14,.5],[1,135,0,0,.09,0]]);
+  hand=curve(t,[[0,-52,89,16],[.14,-69,79,-18],[.34,-71,70,119],[.51,-60,24,168],[.7,-64,13,112],[.86,-51,54,92],[1,-52,89,16]]);
+  mitt=curve(t,[[0,53,92,24],[.14,58,93,53],[.32,54,106,154],[.48,27,59,255],[.56,24,30,259],[.7,31,35,198],[.86,43,88,97],[1,53,92,24]]);
+  left=curve(t,[[0,-42,0,0],[.14,-34,0,-27],[.31,-24,6,-55],[.47,-25,65,-52],[.63,-28,14,-35],[.8,-38,0,-31],[1,-42,0,0]]);
+  right=curve(t,[[0,42,0,0],[.14,32,0,27],[.34,26,21,-17],[.49,27,95,-34],[.65,30,31,-29],[.84,38,0,77],[1,42,0,0]]);
+ }else if(slide){
+  [y,z,pitchBody,fold]=curve(t,[
+   [0,135,0,.2,0],[.17,109,-30,-.13,.24],[.34,72,-71,-.47,.67],
+   [.49,54,-103,-.66,1],[.64,51,-111,-.54,1],[.77,61,-87,-.21,.8],
+   [.91,109,-26,.17,.32],[1,135,0,0,0]]);
+  tip=.07-.13*fold;leadFoot=fold*.83;foot=.14;
+  hand=curve(t,[[0,-47,152,54],[.21,-67,124,-32],[.43,-58,25,-168],[.71,-55,14,-169],[.86,-65,66,-69],[1,-52,89,16]]);
+  mitt=curve(t,[[0,46,103,-19],[.21,69,114,28],[.47,53,120,-36],[.66,57,94,-21],[.84,54,121,27],[1,53,92,24]]);
+  left=curve(t,[[0,-24,27,-42],[.24,-35,0,-44],[.47,-48,0,-75],[.71,-54,0,-84],[.9,-49,0,-38],[1,-42,0,0]]);
+  right=curve(t,[[0,24,0,43],[.18,21,13,59],[.42,17,8,5],[.58,15,0,0],[.75,20,0,0],[1,42,0,0]]);
+ }else if(bat){
   [x,y,yaw,bend,look,leg]=curve(t,[[0,-6,130,-.48,.04,1.04,0],[.18,-15,127,-.72,.11,1,16],[.38,4,126,.09,.03,1.08,0],[.56,20,131,.82,-.13,1.1,0],[.79,27,139,1.68,-.17,1.32,0],[1,22,136,1.72,-.12,1.52,0],[1.19,15,132,1.31,-.06,1.35,0],[1.43,0,127,.18,.02,1.12,0],[1/.6,-6,130,-.48,.04,1.04,0]]);
   const [hx,hy,hz,a,b]=curve(t,[[0,-56,164,51,-.64,.18],[.19,-68,169,47,-.82,.22],[.33,-26,137,86,-.19,1.26],[.45,68,123,78,1.58,.03],[.58,103,138,17,1.14,-.79],[.78,61,184,-54,.17,-1.16],[1,28,191,-61,-.9,-.58],[1.14,49,168,-52,-.22,-.85],[1.28,84,138,21,.23,-.25],[1.43,25,136,78,.05,.28],[1.55,-38,148,74,-.46,.42],[1/.6,-56,164,51,-.64,.18]]);
   const dir=[sin(a)*cos(b),cos(a)*cos(b),sin(b)];
@@ -74,20 +96,23 @@ export function pose(mode,t){
   x=3;y=136;yaw=-.17;look=.12;tip=-.045;left=[-39,0,-8];right=[36,0,11];
   hand=[-46,93,27];mitt=[47,98,35]
  }else{yaw=.15;look=.23}
- const torso=compose(tr([x,y,z]),lean(bend),spin(yaw),tilt(run?.24:0));
- const head=compose(tr([x-bend*70,y+83,z+(run?22:0)]),spin(look),tilt(tip));
+ const torso=compose(tr([x,y,z]),lean(bend),spin(yaw),tilt(pitchBody));
+ const neck=dive||slide?add(apply(torso,[0,83,0]),[0,slide?13*fold:0,0]):[x-bend*70,y+83,z+(run?22:0)];
+ const head=compose(tr(neck),spin(look),tilt(tip));
  put('jersey',torso);put('head',head);put('cap',head);
- const effort=pitch||run||fight||field||bat;
+ const effort=dive||slide||pitch||run||fight||field||bat;
  put(effort?'grit':'smile',head);
- const squint=mode==='stun'?.8*t:bat?.28*Math.exp(-((t-.45)**2)/.008):pitch?.32*Math.exp(-((t-.75)**2)/.003):0;
+ const squint=dive||slide?.32*fold:mode==='stun'?.8*t:bat?.28*Math.exp(-((t-.45)**2)/.008):pitch?.32*Math.exp(-((t-.75)**2)/.003):0;
  put('eyes',head,[1,0,0,0,0,1-squint,0,-squint*10,0,0,1,squint*2,0,0,0,1]);
  if(bat||catcher||runner)put('helmet',head);
  if(catcher){put('mask',head);put('bib',torso)}
  for(const i of [-1,1]){
-  const hip=[x+i*18,y-37,z+(run?-i*pace*7:0)],end=i<0?left:right,ankle=add(end,[0,15,0]);
-  const knee=add(mul(add(hip,ankle),.5),[i*(catcher?21:9),i>0?leg*.51:0,13+(i>0?leg*.48:0)+(run?Math.max(0,18-i*pace*16):0)]);
+  const hip=dive||slide?apply(torso,[i*18,-37,0]):[x+i*18,y-37,z+(run?-i*pace*7:0)],end=i<0?left:right,ankle=add(end,[0,15,0]);
+  let knee=add(mul(add(hip,ankle),.5),[i*(catcher?21:9),i>0?leg*.51:0,13+(i>0?leg*.48:0)+(run?Math.max(0,18-i*pace*16):0)]);
+  if(slide)knee=add(knee,[i<0?-26*fold:0,(i<0?31:6)*fold,-12*fold]);
+  if(dive)knee=add(knee,[0,-21*fold,-13*fold]);
   put('thigh',axis(hip,knee));put('shin',axis(knee,ankle));
-  put('shoe',tr(end),spin(i>0?foot:-foot+.92*turn),tilt(end[1]*.009));
+  put('shoe',tr(end),spin(i>0?foot:-foot+.92*turn),tilt(end[1]*.009-(i>0?leadFoot:0)));
   const a=apply(torso,[i*34,19,0]),w=i<0?hand:mitt;
   let elbow=add(mul(add(a,w),.5),[i*16,-23,-8]);
   if(pitch&&i===-1){
@@ -95,19 +120,20 @@ export function pose(mode,t){
    elbow=add(elbow,[-6*q,27*q,-18*q])
   }
   if(bat)elbow=add(mul(add(a,w),.5),[i*13,-18,i<0?17:-12]);
+  if(dive||slide)elbow=add(elbow,[i*9*fold,fold*(i>0&&dive?26:13),-11*fold]);
   if(run)elbow=add(mul(add(a,w),.5),[i*4,-26,-29]);
   if(mode==='catcher'&&i>0)continue;
   put('sleeve',axis(a,elbow));put('arm',axis(elbow,w));
   const glove=i>0&&!bat&&!runner&&!fight&&mode!=='model';
-  put(fight?'boxing':bat||runner?'grip':glove?'mitt':'hand',tr(w),spin(glove?-.26:0),lean(i*.21))
+  put(fight?'boxing':bat||runner?'grip':glove?'mitt':'hand',tr(w),spin(glove?-.26:0),lean(i*.21),tilt(dive&&glove?fold*.84:0))
  }
  if(bat)put('bat',batAxis);
  if(pitch&&mode!=='throw'&&t<.74)put('ball',tr(release));
- const view=compose(tilt(mode==='back'?.105:mode==='pitch'?.05:run||field||mode==='throw'?.28:.08),
-    spin(mode==='back'?PI:mode==='model'?tau*t:mode==='run'||mode==='runField'?1.14:mode==='runAway'||mode==='runFieldAway'?2.35:mode==='squat'?PI:mode==='throw'?.66:0));
+ const view=compose(tilt(dive||slide?.21:mode==='back'?.105:mode==='pitch'?.05:run||field||mode==='throw'?.28:.08),
+    spin(dive?1.07:slide?1.18:mode==='back'?PI:mode==='model'?tau*t:mode==='run'||mode==='runField'?1.14:mode==='runAway'||mode==='runFieldAway'?2.35:mode==='squat'?PI:mode==='throw'?.66:0));
  return items.map(([name,m])=>[name,times(view,m)])
 }
-export const clips={bat:37,back:35,pitch:35,model:48,stand:1,lead:1,squat:1,runField:20,runFieldAway:20,scoop:12,reach:12,run:20,runAway:20,throw:24,catcher:1,guard:1,punch:6,heavy:6,block:4,stun:4};
+export const clips={dive:29,slide:27,bat:37,back:35,pitch:35,model:48,stand:1,lead:1,squat:1,runField:20,runFieldAway:20,scoop:12,reach:12,run:20,runAway:20,throw:24,catcher:1,guard:1,punch:6,heavy:6,block:4,stun:4};
 export const frames=mode=>Array.from({length:clips[mode]},(_,i)=>pose(mode,i/(mode==='model'||mode.startsWith('run')?clips[mode]:Math.max(1,clips[mode]-1))));
 if(process.argv.includes('--poses')){
  mkdirSync(out,{recursive:true});

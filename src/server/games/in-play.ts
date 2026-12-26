@@ -5,14 +5,23 @@ export const bases=[{x:400,y:391},{x:594,y:272},{x:400,y:219},{x:206,y:272},{x:4
 export const spots=[[400,403],[400,278],[568,261],[478,218],[321,218],[233,261],[177,176],[400,152],[623,176]].map(([x,y])=>({x,y}));
 export const duration=11900;
 export const reach=38;
+export const diveTime=700,diveReach=54;
+export function diving(d:Defender,t:number){
+ return d.dive!=null&&t>=d.dive&&t<d.dive+diveTime
+}
+export function catchRadius(d:Defender,t:number){
+ if(!diving(d,t))return d.glove>=t?reach:0;
+ const age=t-d.dive!;
+ return age>=275&&age<=450?diveReach:0
+}
 export const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,(a.y-b.y)*1.72);
 const mix=(a:Point,b:Point,t:number)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
 const clamp=(n:number,min=0,max=1)=>Math.max(min,Math.min(max,n));
 export function route(n:number){
  const i=Math.min(3,Math.floor(n));return mix(bases[i],bases[i+1],n-i)
 }
-type Runner={id:number;seat:number;pos:number;goal:number;safe:number;out:boolean;dash:number;manual:boolean};
-type Defender=Point&{seat:number;spot:number;target:Point|null;glove:number;last:number};
+type Runner={id:number;seat:number;pos:number;goal:number;safe:number;out:boolean;dash:number;manual:boolean;arrived?:number};
+type Defender=Point&{seat:number;spot:number;target:Point|null;glove:number;last:number;dive?:number;left?:boolean};
 type Pass={from:Point;base:number;start:number;end:number};
 type Fair='ground'|'hit'|'fly';
 export type Live={
@@ -78,7 +87,7 @@ function release(s:Live,base:number){
 function receive(s:Live,p:Pass){
  const d=s.fielders[s.holder];
  // 傳球者的操控權移交給接應野手，可立即轉傳。隊友若已補位則由隊友接手。
- const cover=s.fielders.findIndex((q,i)=>i!==s.holder&&dist(q,bases[p.base])<=reach);
+ const cover=s.fielders.findIndex((q,i)=>i!==s.holder&&!diving(q,s.t)&&dist(q,bases[p.base])<=reach);
  if(cover>=0)s.holder=cover;
  else d.spot=[0,2,3,5,0][p.base];
  Object.assign(s.fielders[s.holder],bases[p.base],{target:null});
@@ -112,13 +121,15 @@ function move(s:Live,ms:number){
   const behind=s.runners.find(q=>!q.out&&q.id<r.id);
   const next=clamp(r.pos+clamp(delta,-speed,speed),Math.max(r.id,behind?behind.pos+.18:0),4);
   r.pos=next>r.pos?Math.max(r.pos,Math.min(next,ahead-.18)):next;
+  if(delta&&r.pos===r.goal&&Number.isInteger(r.pos)&&delta>0)r.arrived=s.t;
+  else if(delta)delete r.arrived;
   if(Math.floor(r.pos)>r.safe)r.safe=Math.floor(r.pos);
   if(r.pos<4)ahead=r.pos
  }
 }
 function tick(s:Live,ms:number){
  // 單人賽沒有守備輸入才補位，練習場與真人房保留完整手動接球時間。
- if(s.assist&&!s.cpu&&s.t>=2050&&s.holder<0){
+ if(s.assist&&!s.cpu&&s.t>=2050&&s.holder<0&&!diving(s.fielders[0],s.t)){
   s.cpu=true;s.fielders[0].target=s.stop;s.fielders[0].glove=duration;info(s,'隊友補位')
  }
  move(s,ms);
@@ -128,10 +139,10 @@ function tick(s:Live,ms:number){
   const b=ballAt(s);
   const allowed=s.kind==='ground'?s.t>=1050:s.t>=s.landing;
   if(allowed){
-   const i=s.fielders.findIndex(d=>d.glove>=s.t&&dist(b,d)<=reach);
+   const i=s.fielders.findIndex(d=>{const radius=catchRadius(d,s.t);return radius>0&&dist(b,d)<=radius});
    if(i>=0)collect(s,i)
   }
-  if(s.holder<0&&s.t===7000){
+  if(s.holder<0&&s.t>=7000&&s.fielders[0].glove!==duration&&!diving(s.fielders[0],s.t)){
    // 無人撿球時由後援回收，漏接仍會讓跑者有足夠時間進壘。
    const d=s.fielders[0];d.target=s.stop;d.glove=duration
   }
@@ -184,7 +195,12 @@ export function input(s:Live,seat:number,b:{action?:unknown;x?:unknown;y?:unknow
  const i=s.fielders.findIndex(d=>d.seat===seat);
  if(i<0||s.pass&&i===s.holder)return false;
  const d=s.fielders[i];
- if(action==='move'){
+ if(diving(d,s.t))return false;
+ if(action==='dive'&&s.holder<0){
+  // The server determines the direction and window. The fielder is committed until recovery.
+  const b=ballAt({...s,t:s.t+350});
+  d.left=b.x<d.x;d.dive=s.t;d.glove=0;d.target=null
+ }else if(action==='move'){
   if(typeof x!=='number'||typeof y!=='number'||!Number.isFinite(x)||!Number.isFinite(y)||s.t-d.last<50)return false;
   d.target={x:clamp(x,25,775),y:clamp(y,129,409)};d.last=s.t;
   if(s.holder===i)s.bag=0

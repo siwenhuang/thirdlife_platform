@@ -94,3 +94,47 @@ test('單人賽等待操作後才補位，手動移動會取消代接',()=>{
  simulate(s,2050);input(s,0,{action:'move',x:80,y:225});
  simulate(s,4000);assert.equal(s.cpu,false);assert.equal(s.holder,-1)
 });
+
+test('撲接有伸展時機，能接到一般手套搆不到的飛球，起身前不能再移動',()=>{
+ for(const [at,offset,success] of [[2650,48,true],[2650,55,false],[2450,48,false],[2825,48,false]] as const){
+  const s=live('fly'),d=s.fielders[0];
+  simulate(s,at);d.x=s.stop.x-offset;d.y=s.stop.y;
+  assert.ok(input(s,0,{action:'dive'}));
+  assert.equal(d.left,false);
+  assert.ok(!input(s,0,{action:'move',x:800,y:150}));
+  assert.ok(!input(s,0,{action:'catch'}));
+  assert.ok(!input(s,0,{action:'dive'}));
+  const view=project(s,3050);
+  assert.equal(view.flyOut,success);
+  assert.equal(s.t,at);
+  assert.deepEqual(view,simulate(s,3050))
+ }
+ const s=live('fly');
+ simulate(s,2650);Object.assign(s.fielders[0],{x:s.stop.x-48,y:s.stop.y});
+ input(s,0,{action:'catch'});assert.ok(!simulate(s,3050).flyOut)
+});
+
+test('滾地球撲接後有起身時間，解鎖才能傳球，攻方不能冒充守方',()=>{
+ const s=live();
+ simulate(s,2600);
+ Object.assign(s.fielders[0],{x:s.stop.x+49,y:s.stop.y});
+ assert.ok(!input(s,3,{action:'dive',runner:0}));
+ assert.ok(input(s,0,{action:'dive'}));
+ assert.equal(s.fielders[0].left,true);
+ simulate(s,2850);assert.equal(s.holder,-1);
+ simulate(s,2875);assert.equal(s.holder,0);
+ simulate(s,3275);assert.ok(!input(s,0,{action:'throw',base:2}));
+ simulate(s,3300);assert.ok(input(s,0,{action:'throw',base:2}));
+ assert.ok(!input(s,0,{action:'dive'}))
+});
+
+test('跑壘記錄抵壘時間供滑壘回位，停步及途中經過一壘不會提早判定',()=>{
+ const s=startLive('hit',.7,0,0,[false,false,false],[-1,-1,-1],0,[0,3]);
+ const r=s.runners[0];
+ input(s,0,{action:'advance',runner:0});
+ simulate(s,3500);assert.equal(r.safe,1);assert.equal(r.arrived,undefined);
+ input(s,0,{action:'halt',runner:0});simulate(s,3750);assert.equal(r.arrived,undefined);
+ input(s,0,{action:'dash',runner:0});simulate(s,6000);
+ assert.equal(r.pos,2);assert.ok(r.arrived&&r.arrived<=6000);
+ input(s,0,{action:'advance',runner:0});simulate(s,6100);assert.equal(r.arrived,undefined)
+});

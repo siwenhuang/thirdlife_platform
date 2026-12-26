@@ -126,21 +126,21 @@ if(!preview&&process.argv.includes('--production'))assert.match(engine,/^Blender
 const folder=out+'/atlas';mkdirSync(folder,{recursive:true});
 const manifest={engine,clips:{},detail:{}};
 const groups=preview?{preview:['bat','pitch','back','model','run','scoop','reach','catcher','punch','heavy','throw','stand']}:
- {plate:['bat'],pitcher:['pitch'],mound:['back','catcher'],field:['stand','run','runAway','scoop','reach','throw','lead','squat','runField','runFieldAway'],fight:['guard','punch','heavy','block','stun'],studio:['model'],review:['run','scoop','reach','throw','punch','heavy'],delivery:['pitch']};
+ {plate:['bat'],pitcher:['pitch'],mound:['back','catcher'],field:['dive','slide','stand','run','runAway','scoop','reach','throw','lead','squat','runField','runFieldAway'],fight:['guard','punch','heavy','block','stun'],studio:['model'],review:['run','scoop','reach','throw','punch','heavy'],delivery:['pitch'],action:['dive','slide']};
 for(const [sheet,keys] of Object.entries(groups)){
  const width=preview?1080:sheet==='review'?3584:3072;
  let x=0,y=0,row=0;
  const pack=[];
  for(const key of keys){
   const arr=frames(key),meta=[];
-  const res=preview?.78:({plate:1.5,pitcher:.76,mound:1.65,field:.54,fight:.95,studio:1.72,review:1.26,delivery:1.64})[sheet];
+  const res=preview?.78:({plate:1.5,pitcher:.76,mound:1.65,field:.54,fight:.95,studio:1.72,review:1.26,delivery:1.64,action:1.42})[sheet];
   const anim=preview?[arr[key==='pitch'?25:key==='punch'?5:key==='scoop'?6:key==='run'?3:0]]:arr;
   for(const items of anim){
    const s=project(items,res,key);
    if(x+s.w+4>width){x=0;y+=row+4;row=0}
    meta.push([x,y,...s.meta]);pack.push({x,y,...s});x+=s.w+4;row=max(row,s.h)
   }
-  const bucket=sheet==='review'||sheet==='delivery'?manifest.detail:manifest.clips;
+  const bucket=['review','delivery','action'].includes(sheet)?manifest.detail:manifest.clips;
   bucket[key]=[sheet,meta]
  }
  const height=y+row;

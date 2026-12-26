@@ -1,7 +1,7 @@
 // Blender meshes are baked into cropped pose atlases during the production build.
 // A missing sheet never blocks a game: the canvas renderer remains the fallback.
 const BallPlayers=(()=>{
- const base='/assets/baseball/actors/',version='?v=3',cache=new Map();
+ const base='/assets/baseball/actors/',version='?v=4',cache=new Map();
  let clips=null,engine='',failure=false;
  const clamp01=n=>Math.min(1,Math.max(0,n));
  function load(sheet,red){
@@ -67,5 +67,22 @@ const BallPlayers=(()=>{
   const frame=a?.frame??(running?(t%490)/490:0);
   return draw(ctx,mode,frame,red,x,y,size*.111,no,!!a?.flip,false)
  }
- return {draw,pitch,swing,field,studio,frameData,count:key=>clips?.[key]?.[1].length||0,engine:()=>engine,failed:()=>failure}
+ // Contact feedback follows the registered ball location. No changes to swing timing.
+ function impact(ctx,x,y,r,u,power){
+  if(!(u>=0&&u<1))return;
+  ctx.save();ctx.translate(x,y);
+  ctx.globalAlpha=(1-u)**1.5;ctx.lineCap='round';
+  const radius=r*(1+u*3.5),color=power?'#ffb330':'#68eaff';
+  ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);
+  ctx.strokeStyle=color;ctx.lineWidth=r*.36;ctx.stroke();
+  ctx.strokeStyle='#fff';ctx.lineWidth=r*.15;ctx.stroke();
+  for(let i=0;i<12;i++){
+   const a=i*Math.PI/6+.24,dx=Math.cos(a),dy=Math.sin(a);
+   const inner=radius+r*.4,outer=inner+r*(i%2?1:power?3:1.8)*(1-u);
+   ctx.beginPath();ctx.moveTo(dx*inner,dy*inner);ctx.lineTo(dx*outer,dy*outer);
+   ctx.strokeStyle=i%2?'#fff':color;ctx.lineWidth=r*(i%2?.16:.29);ctx.stroke()
+  }
+  ctx.restore()
+ }
+ return {draw,pitch,swing,field,impact,studio,frameData,count:key=>clips?.[key]?.[1].length||0,engine:()=>engine,failed:()=>failure}
 })();

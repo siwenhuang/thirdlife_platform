@@ -5,7 +5,7 @@ function playerStudio(){
  const params=new URLSearchParams(location.search);
  const choices=[
   ['model','全身',5200],['bat','揮棒',1450],['pitch','正面投球',1900],['back','背面投球',1900],
-  ['run','跑壘',620],['scoop','滾地球',1200],['reach','高飛球',1250],['throw','傳球',1080],['punch','亂鬥',820]
+  ['run','跑壘',620],['scoop','滾地球',1200],['reach','高飛球',1250],['dive','撲接',1540],['slide','滑壘',1485],['throw','傳球',1080],['punch','亂鬥',820]
  ];
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  let [mode,label,period]=choices.find(([key])=>key===params.get('pose'))||choices[0];
@@ -55,14 +55,18 @@ function playerStudio(){
  }
  // Project the ball from the same 3D grip, barrel and mitt transforms as the sprites.
  function ball(frame){
-  if(!['bat','pitch','back','throw','scoop','reach'].includes(mode))return;
-  const contact={bat:10,pitch:25,back:25,throw:17,scoop:10,reach:10}[mode];
+  if(!['bat','pitch','back','throw','scoop','reach','dive'].includes(mode))return;
+  const contact={bat:10,pitch:25,back:25,throw:17,dive:14,scoop:10,reach:10}[mode];
   const p=pathPoint(contact);if(!p)return;
   const d=frame-contact;
   let [x,y]=p,r=10;
   if(mode==='bat'){
+   if(!reduced)BallPlayers.impact(ctx,x,y,10,d/6,false);
    if(d<0)x-=d*30,y+=d*3;
    else x+=d*23,y-=d*24;
+  }else if(mode==='dive'){
+   if(d>0)[x,y]=pathPoint(frame)||p;
+   else{x-=d*17;y+=d*15}
   }else if(mode==='scoop'||mode==='reach'){
    if(d>0){
     const m=pathPoint(Math.min(frame,count()-frame));if(!m)return;
@@ -96,6 +100,12 @@ function playerStudio(){
   ctx.save();ctx.globalCompositeOperation='destination-out';ctx.fillStyle=edge;
   ctx.fillRect(0,0,art.width,art.height);ctx.restore()
  }
+ function bag(x,y,scale){
+  ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+  ctx.beginPath();ctx.moveTo(-43,2);ctx.lineTo(-3,-13);ctx.lineTo(46,0);ctx.lineTo(5,16);ctx.closePath();
+  ctx.strokeStyle='#996546';ctx.lineWidth=5;ctx.stroke();
+  ctx.fillStyle='#fff6db';ctx.fill();ctx.restore()
+ }
  function show(now){
   const dt=Math.max(0,Math.min(80,now-stamp));stamp=now;
   const len=count()||1;
@@ -105,13 +115,19 @@ function playerStudio(){
   const phase=pose/Math.max(1,BallPlayers.count(mode)-1);
   const token=[mode,red,close,frame,len].join('/');
   if(last!==token){
-   const scale=close?3.88:mode==='bat'?2.02:2.45;
-   const x=mode==='bat'?426:512,y=close?1260:834;
+   const low=mode==='slide'||mode==='dive';
+   const scale=low?(close?2.94:2.03):close?3.88:mode==='bat'?2.02:2.45;
+   const reach=Math.sin(Math.PI*phase)**2;
+   const progress=Math.min(1,phase/.6);
+   const shift=mode==='dive'?-95*reach:mode==='slide'?-242+415*progress-173*Math.max(0,(phase-.6)/.4)**2:0;
+   const x=mode==='bat'?426:512+shift*(close?1.43:1);
+   const y=low?(close?1025-247*reach:758):close?1260:834;
    ctx.clearRect(0,0,art.width,art.height);
+   if(mode==='slide')bag(x+scale*14+(1-progress)*415*(close?1.43:1),y,scale);
    loaded=BallPlayers.draw(ctx,mode,phase,red,x,y,scale,no);
    if(loaded){
     ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);ball(frame);ctx.restore();
-    if(close)softenCrop();
+    if(close&&!low)softenCrop();
     last=token;
     const text=mode==='model'?Math.round(frame*360/len)+'°':(frame+1)+' / '+len;
     readout.textContent=text;seek.max=len-1;seek.value=frame;seek.setAttribute('aria-valuetext',text)

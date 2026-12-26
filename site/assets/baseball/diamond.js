@@ -58,7 +58,7 @@ const DiamondView=(()=>{
    const end=chase?hit:cover?bases[i===2?1:receiver]:[a[0]+f.dir*10,a[1]+4];
    const q=chase?k:clamp(t/1650);
    const [x,y]=mix(a,end,q);
-   actors.push([x,y,(.62+(y-140)*.0017),!red,q<1,i+1])
+   actors.push([x,y,(.62+(y-140)*.0017),!red,q<1,i+1,{catcher:i===0}])
   }
   for(let i=0;i<=3;i++){
    if(!i&&fly||i&&!f.before[i-1])continue;
@@ -69,9 +69,9 @@ const DiamondView=(()=>{
    if(n>=4||f.out.includes(i)&&dt>(f.relay&&!i?1380:820))continue;
    const [x,y]=mix(bases[Math.floor(n)],bases[Math.ceil(n)],n%1);
    oval(x,y,15,5,'#ffdc4566','#ffe065',1.7);
-   actors.push([x,y,.75+(y-140)*.0017,red,n<dest,(d.batter%3+1-i+3)%3||3])
+   actors.push([x,y,.75+(y-140)*.0017,red,n<dest,(d.batter%3+1-i+3)%3||3,{runner:true,flip:n>=1&&n<3,away:n<2}])
   }
-  for(const [x,y,size,team,moving,num] of actors.sort((a,b)=>a[1]-b[1]))player(x,y,size*Math.max(1,Math.min(1.42,640/width)),team,time,moving,num);
+  for(const [x,y,size,team,moving,num,pose] of actors.sort((a,b)=>a[1]-b[1]))player(x,y,size*Math.max(1,Math.min(1.42,640/width)),team,time,moving,num,pose);
   if(!hr&&!fly){
    const [x,y]=bases[receiver];
    oval(x,y,18+3*Math.cos(t*.01),7,'#ffee4622','#fff083',2);

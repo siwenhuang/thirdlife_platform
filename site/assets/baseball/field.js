@@ -222,7 +222,7 @@ const FieldControl=(()=>{
    const n=[0,2,3,5,0].indexOf(i,1);
    const k=n>0&&s.pass?.base===n?clamp((s.t-s.pass.start)/(s.pass.end-s.pass.start)):0;
    const q=k?{x:p.x+(F.bases[n].x-p.x)*k,y:p.y+(F.bases[n].y-p.y)*k}:p;
-   actors.push({p:q,team:!red,moving:!!k,n:i+1})
+   actors.push({p:q,team:!red,moving:!!k,n:i+1,catcher:i===0})
   });
   for(const d of s.fielders){
    const mine=d.seat===me;
@@ -231,11 +231,12 @@ const FieldControl=(()=>{
     if(s.holder<0)ring(d,F.reach,d.glove>t?aqua:'#ffffff')
    }
    const pass=s.pass&&s.fielders[s.holder]===d?s.pass:null;
-   const catching=d.glove>t&&s.holder<0;
+   const auto=d.glove===F.duration;
+   const catching=d.glove>t&&s.holder<0&&(!auto||F.dist(d,F.ballAt(s))<70);
    const action=pass?'throw':catching?(s.kind==='fly'&&t<=s.landing?'reach':'scoop'):null;
-   const frame=pass?.start!=null?clamp(.58+(t-pass.start)/770):catching?clamp((t-d.glove+1550)/220):0;
+   const frame=pass?.start!=null?clamp(.58+(t-pass.start)/770):catching?(auto?1:clamp((t-d.glove+1550)/220)):0;
    const dest=pass?F.bases[pass.base]:d.target;
-   actors.push({p:d,team:!red,moving:!!d.target,n:number(d.seat,d.spot+1),mark:mine?aqua:null,action,frame:action?frame:undefined,flip:!!dest&&dest.x<d.x,away:!!dest&&dest.y<d.y})
+   actors.push({p:d,team:!red,moving:!!d.target,catcher:d.spot===0,n:number(d.seat,d.spot+1),mark:mine?aqua:null,action,frame:action?frame:undefined,flip:!!dest&&dest.x<d.x,away:!!dest&&dest.y<d.y})
   }
   for(const r of s.runners){
    if(r.out||r.pos>=4)continue;

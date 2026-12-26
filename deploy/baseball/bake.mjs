@@ -120,7 +120,7 @@ if(!preview&&process.argv.includes('--production'))assert.match(engine,/^Blender
 const folder=out+'/atlas';mkdirSync(folder,{recursive:true});
 const manifest={engine,clips:{}};
 const groups=preview?{preview:['bat','pitch','back','model','run','scoop','reach','catcher','punch','heavy','throw','stand']}:
- {plate:['bat','pitch'],mound:['back','catcher'],field:['stand','run','runAway','scoop','reach','throw'],fight:['guard','punch','heavy','block','stun'],studio:['model']};
+ {plate:['bat','pitch'],mound:['back','catcher'],field:['stand','run','runAway','scoop','reach','throw','lead','squat','runField','runFieldAway'],fight:['guard','punch','heavy','block','stun'],studio:['model']};
 for(const [sheet,keys] of Object.entries(groups)){
  const width=preview?1080:3072;
  let x=0,y=0,row=0;

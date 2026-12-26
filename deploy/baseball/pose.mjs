@@ -25,7 +25,8 @@ function curve(t,keys){
 export function pose(mode,t){
  const items=[],put=(name,...m)=>items.push([name,compose(...m)]);
  const pitch=mode==='pitch'||mode==='back'||mode==='throw',bat=mode==='bat',run=mode.startsWith('run'),fight=['guard','punch','heavy','block','stun'].includes(mode);
- const catcher=mode==='catcher',field=mode==='scoop'||mode==='reach';
+ const runner=mode==='lead'||mode==='run'||mode==='runAway';
+ const catcher=mode==='catcher'||mode==='squat',field=mode==='scoop'||mode==='reach';
  const pace=sin(t*tau),bob=run?Math.abs(pace)*9:0;
  let x=0,y=135+bob,z=0,yaw=0,bend=0,look=0,tip=.09,hand=[-52,89,16],mitt=[53,92,24];
  let left=[-42,0,0],right=[42,0,0],leg=0,foot=.3,turn=0,batAxis,release;
@@ -66,7 +67,7 @@ export function pose(mode,t){
  const torso=compose(tr([x,y,z]),lean(bend),spin(yaw),tilt(run?.24:0));
  const head=compose(tr([x-bend*70,y+83,z+(run?22:0)]),spin(look),tilt(tip));
  put('jersey',torso);put('head',head);put('cap',head);
- if(bat||catcher)put('helmet',head);
+ if(bat||catcher||runner)put('helmet',head);
  if(catcher){put('mask',head);put('bib',torso)}
  for(const i of [-1,1]){
   const hip=[x+i*18,y-37,z],end=i<0?left:right,ankle=add(end,[0,15,0]);
@@ -78,18 +79,18 @@ export function pose(mode,t){
   if(pitch&&i===-1&&t>.5&&t<.83)elbow=add(mul(add(a,w),.5),[-22,4,-26]);
   if(bat)elbow=add(mul(add(a,w),.5),[i*13,-18,i<0?17:-12]);
   if(run)elbow=add(mul(add(a,w),.5),[i*4,-26,-29]);
-  if(catcher&&i>0)continue;
+  if(mode==='catcher'&&i>0)continue;
   put('sleeve',axis(a,elbow));put('arm',axis(elbow,w));
-  const glove=i>0&&!bat&&!run&&!fight&&mode!=='model';
-  put(fight?'boxing':bat?'grip':glove?'mitt':'hand',tr(w),spin(glove?-.26:0),lean(i*.21))
+  const glove=i>0&&!bat&&!runner&&!fight&&mode!=='model';
+  put(fight?'boxing':bat||runner?'grip':glove?'mitt':'hand',tr(w),spin(glove?-.26:0),lean(i*.21))
  }
  if(bat)put('bat',batAxis);
  if(pitch&&mode!=='throw'&&t<.74)put('ball',tr(release));
  const view=compose(tilt(mode==='back'?.105:mode==='pitch'?.05:run||field||mode==='throw'?.28:.08),
-    spin(mode==='back'?PI:mode==='model'?tau*t:mode==='run'?1.14:mode==='runAway'?2.35:mode==='throw'?.66:0));
+    spin(mode==='back'?PI:mode==='model'?tau*t:mode==='run'||mode==='runField'?1.14:mode==='runAway'||mode==='runFieldAway'?2.35:mode==='squat'?PI:mode==='throw'?.66:0));
  return items.map(([name,m])=>[name,times(view,m)])
 }
-export const clips={bat:24,back:35,pitch:35,model:32,stand:1,scoop:7,reach:7,run:14,runAway:14,throw:16,catcher:1,guard:1,punch:6,heavy:6,block:4,stun:4};
+export const clips={bat:24,back:35,pitch:35,model:32,stand:1,lead:1,squat:1,runField:14,runFieldAway:14,scoop:7,reach:7,run:14,runAway:14,throw:16,catcher:1,guard:1,punch:6,heavy:6,block:4,stun:4};
 export const frames=mode=>Array.from({length:clips[mode]},(_,i)=>pose(mode,i/(mode==='model'||mode.startsWith('run')?clips[mode]:Math.max(1,clips[mode]-1))));
 if(process.argv.includes('--poses')){
  mkdirSync(out,{recursive:true});

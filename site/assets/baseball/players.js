@@ -1,7 +1,7 @@
 // Blender meshes are baked into cropped pose atlases during the production build.
 // A missing sheet never blocks a game: the canvas renderer remains the fallback.
 const BallPlayers=(()=>{
- const base='/assets/baseball/actors/',version='?v=1',cache=new Map();
+ const base='/assets/baseball/actors/',version='?v=2',cache=new Map();
  let clips=null,engine='',failure=false;
  const clamp01=n=>Math.min(1,Math.max(0,n));
  function load(sheet,red){
@@ -40,7 +40,9 @@ const BallPlayers=(()=>{
  function swing(ms){return ms<0||ms>=730?0:ms<440?ms/440:1-clamp01((ms-500)/230)}
  function field(ctx,x,y,size,red,t,moving,no,a){
   const running=moving&&!a?.action;
-  const mode=a?.action||(running?(a?.away?'runAway':'run'):'stand');
+  const stride=a?.runner?'run':'runField';
+  const ready=a?.runner?'lead':a?.catcher?'squat':'stand';
+  const mode=a?.action||(running?stride+(a?.away?'Away':''):ready);
   const frame=a?.frame??(running?(t%490)/490:0);
   return draw(ctx,mode,frame,red,x,y,size*.111,no,!!a?.flip,false)
  }

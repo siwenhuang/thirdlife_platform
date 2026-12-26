@@ -159,5 +159,148 @@ func run():
 	bounce()
 	impact()
 	board()
+	for delay in [2,4,6,8]:
+		for jitter in [false,true]: delayed(delay,jitter)
+	transitions()
+	soles()
 	print("Motion checks ",count,", failures ",failures)
 	quit(1 if failures else 0)
+
+const Net=preload("res://src/net/internet.gd")
+
+func client(seat=0):
+	var n=Net.new(career)
+	n.game=court()
+	n.seat=seat
+	n.game.active=seat
+	n.state="play"
+	arena.sync(n.game,1)
+	return n
+
+# Feed real snapshot envelopes at 30 Hz while rendering locally at 60 Hz.
+# Check the actual rig and the ball, not just a predicted position.
+func delayed(delay,jitter):
+	var n=client()
+	var server=court()
+	var packets=[]
+	var rig=arena.avatars[0].rig
+	var previous=arena.ball_holder.position
+	var age=0
+	var last=0
+	var last_progress=0.0
+	for f in 39:
+		var sample=f-delay-([0,1,2,0,-1,1][f%6] if jitter else 0)
+		if sample>=0 and f%2==0 and (not jitter or f%10!=4):
+			n.receive_text(packets[sample])
+		var direction=Vector2.RIGHT if f<5 or (f>=12 and f<16) else (Vector2.LEFT if f<12 else Vector2.ZERO)
+		n.tick+=1
+		n.move(direction)
+		var p=server.actors[0]
+		p.intent=direction
+		if f in [0,1,14]:
+			var key="shot" if f==14 else "dash"
+			n.press(key,f!=1,direction)
+			server.control(0,key,f!=1)
+		var before=Wire.pack(n.game)
+		n.render(arena,DT,direction)
+		check(before==Wire.pack(n.game),"preview changed authority")
+		if f==0: check(rig.current==3,"same tick drive")
+		if f==5: check(rig.current==6,"same tick left cross")
+		if f==12: check(rig.current==5,"same tick right cross")
+		if f>=14:
+			check(rig.current==10 and rig.progress+0.001>=last_progress,"continuous gather %s/%s/%s"%[delay,jitter,f])
+			last_progress=rig.progress
+		check(previous.distance_to(arena.ball_holder.position)<0.54,"ball stays with the cut")
+		previous=arena.ball_holder.position
+		server.step(DT,Vector2.ZERO)
+		age=age+1 if last==n.serial else 1
+		last=n.serial
+		var drive=[0,roundi(p.burst.x*1000),roundi(p.burst.y*1000),roundi(p.cut_time*60),roundi(p.last_cut*60),p.cut_used,p.directed,p.stepback]
+		var ack=[[last,age],[],[],[],[],[]]
+		packets.append(JSON.stringify(["frame",n.epoch,Wire.pack(server),"",0,ack,server.shot_kind,[drive],Game.Balance.pack(server),server.chain.pack(server),server.rhythm.pack(server)]))
+	check(n.game.tick>20 and n.last_ack>0,"delayed frames received")
+
+func transitions():
+	var rig=arena.avatars[0].rig
+	var n=client()
+	n.press("shot",true,Vector2.ZERO)
+	n.press("shot",false,Vector2.ZERO)
+	n.render(arena,DT,Vector2.ZERO)
+	check(rig.current==12,"instant fake")
+	n.press("dash",true,Vector2.RIGHT)
+	n.render(arena,DT,Vector2.RIGHT)
+	check(rig.current==3,"cut out of fake")
+	n.blocked=true
+	n.render(arena,DT,Vector2.ZERO)
+	check(n.inputs.is_empty() and rig.current not in [3,4,12],"discard on pause")
+	n=client()
+	n.press("dash",true,Vector2.RIGHT)
+	for i in 4: n.render(arena,DT,Vector2.RIGHT)
+	n.press("dash",true,Vector2.ZERO)
+	n.render(arena,DT,Vector2.ZERO)
+	check(rig.current==8,"preview retreat")
+	n.press("shot",true,Vector2.ZERO)
+	n.render(arena,DT,Vector2.ZERO)
+	check(rig.current==10,"retreat to gather")
+	n.last_ack=n.serial
+	n.game.tick+=2
+	n.ack_ticks=1
+	n.render(arena,DT,Vector2.ZERO)
+	check(rig.current not in [8,10],"denied shot clears")
+	n=client(3)
+	n.press("pass",true,Vector2.RIGHT)
+	n.render(arena,DT,Vector2.RIGHT)
+	check(arena.avatars[3].rig.current in [21,22] and not n.game.actors[3].guard,"defensive slide")
+	n.press("dash",true,Vector2.RIGHT)
+	n.render(arena,DT,Vector2.RIGHT)
+	check(arena.avatars[3].rig.current==24 and n.game.actors[3].hand==0,"swipe")
+	n.game.owner=3
+	n.game.team=1
+	n.render(arena,DT,Vector2.ZERO)
+	check(arena.avatars[3].rig.current!=24,"turnover clears swipe")
+
+func soles():
+	for role in 5:
+		var c=Career.new()
+		c.enroll("步",7,role,0,0)
+		var court_view=Arena.new()
+		root.add_child(court_view)
+		court_view.build(c)
+		court_view.zone_enabled=false
+		var g=Game.new(c,4)
+		g.drill=Game.FREE
+		g.actors[0].pos=Vector2(0,8)
+		for i in range(1,6): g.actors[i].enabled=false
+		court_view.sync(g,1)
+		var a=court_view.avatars[0]
+		var rig=a.rig
+		var last=[Vector3.ZERO,Vector3.ZERO]
+		var planted=[false,false]
+		var peak=0.0
+		var near=[]
+		var steps=0
+		for k in 180:
+			var f=k%60
+			var d=Vector2.RIGHT if f<18 else (Vector2.LEFT if f<43 else Vector2.ZERO)
+			if f==0:
+				g.aim=d
+				g.action("dash")
+			if f>=5 and f<18: d=Vector2.LEFT
+			if f>=18 and f<43: d=Vector2.RIGHT
+			g.step(DT,d)
+			court_view.sync(g,DT)
+			for j in 2:
+				var bone=rig.bones["FootR" if j==0 else "FootL"]
+				var sole=rig.sk.global_transform*rig.sk.get_bone_global_pose(bone)*Vector3(0,-0.0955,0.078)
+				var distance=sole.distance_to(last[j])
+				if planted[j] and a.pose.pinned[j]:
+					peak=maxf(peak,distance)
+					steps+=1
+				if k>0 and last[j].y<0.018 and sole.y<0.018: near.append(distance)
+				last[j]=sole
+				planted[j]=a.pose.pinned[j]
+		near.sort()
+		check(steps>=80 and peak<0.010,"plant travel "+str(role))
+		check(near.size()>=90 and near[int(near.size()*0.95)]<0.008,"low shoe travel "+str(role))
+		print("Role ",role," contacts ",steps," peak mm ",snappedf(peak*1000,0.01)," low P95 mm ",snappedf(near[int(near.size()*0.95)]*1000,0.01))
+		court_view.free()

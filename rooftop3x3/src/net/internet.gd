@@ -28,6 +28,9 @@ var held_ticks=0
 var predicted_at=-1
 var predicted_pos=Vector2.ZERO
 var motion=Game.Athlete.new(0,0)
+# Render-only copy. Replay writes to motion and its own ball clock.
+# Never lend an authoritative actor to the local animation controller.
+var view
 var preview_frame=-1
 var preview_inside=false
 var preview_escape=false
@@ -119,6 +122,7 @@ func remaining(id):
 
 func create_game(opening):
 	super(opening)
+	view=null
 	inputs.clear()
 	button_edges.clear()
 	predicted_owner=-1
@@ -268,40 +272,86 @@ func read_bursts(drives):
 		p.directed=info[6]
 		p.stepback=info[7]
 
+func start_view(p):
+	if view==null or view.actors[seat]!=motion:
+		view=Game.new(profile,1)
+		view.actors[seat]=motion
+	view.active=seat
+	view.online=true
+	view.roster=game.roster
+	view.tick=game.tick
+	view.age=game.age
+	view.phase=game.phase
+	view.team=game.team
+	view.owner=game.owner
+	view.receiver=game.receiver
+	view.charge=game.charge
+	view.fake_time=game.fake_time
+	view.wind=game.wind
+	view.origin=game.origin
+	view.stop_window=game.stop_window
+	view.hand_side=game.hand_side
+	view.shot_kind=game.shot_kind
+	view.power_takeoff=game.power_takeoff
+	view.rhythm.phase=game.rhythm.phase
+	view.rhythm.pace=game.rhythm.pace
+	view.rhythm.pickup=game.rhythm.pickup
+	view.rhythm.blend=game.rhythm.blend
+	if seat!=game.owner: view.actors[game.owner].pos=game.actors[game.owner].pos
+	motion.jump=p.jump
+	motion.impact=p.impact
+	motion.impact_left=p.impact_left
+	motion.box=p.box
+	motion.landing_lock=p.landing_lock
+	motion.enabled=p.enabled
+	motion.rebounding=p.rebounding
+	motion.block_tick=p.block_tick
+
+func begin_fake():
+	view.origin=view.ball_position()-view.ball_at(motion.pos,0)
+	view.fake_time=Feet.COUNTER_WINDOW
+	view.charge=-1.0
+	preview_frame=-1
+	preview_retreat=0
+	motion.dash=0
+	motion.stepback=false
+	preview_escape=game.chain.counter_ready
+
 func replay_edge(edge,defense,ball,target):
 	var key=edge[1]
+	if edge[0]<=last_ack: return
 	if key=="pass" and defense:
 		motion.guard=edge[2]
 		return
-	if edge[0]<=last_ack: return
 	if key=="shot":
 		if not ball: return
 		if edge[2] and preview_frame<0:
 			preview_frame=0
 			preview_inside=game.chain.in_range(game,motion)
+			view.origin=view.ball_position()-view.ball_at(motion.pos,0)
+			view.charge=0.0
+			view.fake_time=0.0
+			view.shot_kind=Game.Contest.Kind.LAYUP if preview_inside else Game.Contest.Kind.JUMPER
+			view.power_takeoff=preview_inside and motion.role>=3 and motion.pos.distance_to(Game.RIM)<(2.24 if game.chain.running_in(game,motion) else 1.82)
+			if preview_inside and absf(motion.pos.x)>0.22: view.hand_side=signf(motion.pos.x)
 			if not motion.stepback: motion.dash=0
 			preview_retreat=0
 		elif not edge[2] and preview_frame>=0 and preview_frame<Game.TAKEOFF:
-			preview_frame=-1
-			motion.dash=0
-			motion.stepback=false
-			preview_escape=game.chain.counter_ready
+			begin_fake()
 		return
 	if not edge[2]: return
 	if preview_frame>=0:
-		if key!="dash" or preview_inside or preview_frame>=Game.TAKEOFF or not game.chain.counter_ready: return
-		preview_escape=true
-		preview_frame=-1
-		motion.dash=0
-		motion.stepback=false
+		if key!="dash" or preview_inside or preview_frame>=Game.TAKEOFF or (motion.rest>0 and not game.chain.counter_ready): return
+		begin_fake()
 	if key=="dash" and defense:
 		if motion.hand<=0 and game.phase==Game.Phase.LIVE:
 			motion.hand=Feet.SWIPE
 			motion.velocity=motion.velocity.limit_length(game.actors[seat].speed()*0.28)
 			motion.dash=0.0
 		return
-	if key=="dash" and ball and (motion.dash>0 or preview_retreat>0) and not motion.stepback:
+	if key=="dash" and ball and (motion.dash>0 or preview_retreat>0) and not motion.stepback and game.actors[seat].contact_load<=0:
 		Feet.retreat(motion,Game.RIM)
+		view.stop_window=0.39
 		return
 	if key=="skill" and not defense:
 		if not ball or game.signature(seat)!=0 or game.actors[seat].cd>0: return
@@ -311,18 +361,24 @@ func replay_edge(edge,defense,ball,target):
 		preview_escape=false
 		Feet.start_burst(motion,edge[3],target-motion.pos,Feet.DRIVE)
 		motion.rest=0.9
+		if ball and view.fake_time>0: motion.dash+=0.047
+	else: return
+	if ball:
+		view.stop_window=0
+		view.handle_ball(motion,motion.burst)
 
 # Re-simulate only directions that the server has not processed. This is
 # presentation state. Contact, shot timing and possession use server positions.
 func local_position(direction,dt):
 	var p=game.actors[seat]
 	visual_hand=game.dribble_hand()
-	if predicted_owner!=game.owner:
+	if predicted_owner!=game.owner or (predicted_at>=0 and game.tick<predicted_at):
 		inputs.clear()
 		if predicted_owner>=0: button_edges.clear()
 		predicted_owner=game.owner
 		predicted_at=-1
-	if blocked or game.screening(seat) or game.phase in [Game.Phase.RESET,Game.Phase.FINAL] or p.jump>0 or p.freeze>0:
+	var shooting=game.owner==seat and game.phase==Game.Phase.LIVE and game.charge>=0 and not game.at_rim()
+	if blocked or game.screening(seat) or game.phase in [Game.Phase.RESET,Game.Phase.FINAL] or (p.jump>0 and not shooting) or p.freeze>0:
 		inputs.clear()
 		button_edges.clear()
 		predicted_at=-1
@@ -348,6 +404,7 @@ func local_position(direction,dt):
 	preview_inside=ball and game.at_rim()
 	preview_escape=ball and game.chain.can_escape(game)
 	preview_retreat=Game.Finish.RETREAT_WINDOW if ball and game.chain.can_retreat(game,p) else 0
+	start_view(p)
 	motion.recover=p.recover
 	motion.role=p.role
 	motion.stats=p.stats
@@ -365,7 +422,6 @@ func local_position(direction,dt):
 	motion.guard=p.guard
 	motion.dash=p.dash
 	motion.lean=p.lean
-	var side=game.hand_side
 	var had_drive=p.dash>0
 	const STEP=1.0/60.0
 	for row in inputs:
@@ -377,8 +433,18 @@ func local_position(direction,dt):
 		motion.lean=maxf(0,motion.lean-STEP)
 		motion.rest=maxf(0,motion.rest-STEP)
 		preview_retreat=maxi(0,preview_retreat-1)
+		view.stop_window=maxf(0,view.stop_window-STEP)
+		if view.stop_window<=0 and motion.dash<=0: motion.stepback=false
+		view.fake_time=maxf(0,view.fake_time-STEP*(2 if motion.dash>0 else 1))
 		if preview_frame>=0:
 			preview_frame+=1
+			# Animate the rise up to the apex. A shot never leaves the
+			# player's hands without the server's release and trajectory.
+			var limit=Game.TAKEOFF-1 if preview_inside else roundi(Game.PURE*60)
+			view.charge=maxf(game.charge,minf(preview_frame,limit)*STEP)
+			if not preview_inside and preview_frame>=Game.TAKEOFF:
+				motion.jump=0.64-(view.charge-Game.FAKE)
+				motion.dash=0
 			if motion.stepback and motion.dash>0 and preview_frame<Game.TAKEOFF:
 				had_drive=true
 				motion.velocity=Feet.burst_velocity(motion,speed,false)
@@ -397,22 +463,18 @@ func local_position(direction,dt):
 			had_drive=true
 			if not motion.stepback: preview_retreat=Game.Finish.RETREAT_WINDOW
 			if Feet.steer(motion,row[1],ball,defense,focus,STEP):
-				side=-side
-				motion.lean=maxf(0.0,Feet.HANDOFF-motion.lean)
+				view.change_hand(-view.hand_side,true)
 			if motion.dash<=0: motion.velocity=motion.velocity.limit_length(speed)
 		if motion.dash>0:
 			motion.velocity=Feet.burst_velocity(motion,speed,defense)
 		else:
 			motion.velocity=Feet.ground(motion.velocity,row[1],speed,motion.pos,defense and motion.guard,focus,motion.hand,STEP)
-		if ball and motion.lean<0.001 and not (motion.dash>0 and motion.cut_used):
-			var across=row[1].dot(Feet.lateral_axis(motion.pos,Game.RIM))
-			if absf(across)>0.46 and signf(across)!=side:
-				side=-side
-				motion.lean=Feet.HANDOFF
+		if ball and motion.dash<=0 and view.fake_time<=0: view.handle_ball(motion,row[1])
+		if ball: view.rhythm.advance(view,STEP)
 		if motion.recover>0:
 			motion.velocity=Game.Balance.recover_step(motion,motion.velocity,motion.guard,STEP)
 		motion.pos+=motion.velocity*STEP
-	if ball: visual_hand=Feet.hand_offset(side,motion.lean)
+	if ball: visual_hand=view.dribble_hand()
 	var target=motion.pos
 	if predicted_at>=0 and predicted_pos.distance_squared_to(target)<0.64:
 		var path=predicted_pos+motion.velocity*dt
@@ -440,4 +502,6 @@ func render(arena,dt,direction):
 		else: visual[i]=target
 	visual_tick=game.tick
 	visual[seat]=local_position(direction,dt)
-	arena.sync(game,dt,visual,visual_hand)
+	var live=predicted_at>=0 and game.phase==Game.Phase.LIVE and game.wind<=0
+	if live: motion.pos=predicted_pos
+	arena.sync(game,dt,visual,visual_hand,view if live else null)

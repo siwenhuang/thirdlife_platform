@@ -30,6 +30,10 @@ var position=0.0
 var progress=0.0
 var previous=[]
 var transition=1.0
+var previous_hip=Vector3.ZERO
+var sampled_hip=Vector3.ZERO
+var blend_rate=16.0
+var sink=0.0
 
 func _init(arena,parent,number,red=false,look="142440",kit=[],position_id=0):
 	role=position_id
@@ -113,8 +117,12 @@ func sample(index,t,dt,clock=0.0):
 	if current!=index:
 		transition=1.0 if current<0 or dt>0.12 else 0.0
 		previous=angles.duplicate()
+		previous_hip=sampled_hip
+		# A cut must read before the seven-tick hand transfer ends.
+		# Recovery blends are longer than attack starts.
+		blend_rate=24.0 if index in [3,4,5,6,7,8,10,12,21,22,24] else 15.0
 		current=index
-	transition=minf(1,transition+dt*16.0)
+	transition=minf(1,transition+dt*blend_rate)
 	if dt>0.12: transition=1
 	progress=clampf(t,0,1)
 	var clip=clips[index]
@@ -135,8 +143,11 @@ func sample(index,t,dt,clock=0.0):
 		var shield=[0.19,-0.12,0.05,0.28,-0.24][role]
 		angles[bones.Spine]*=Quaternion(Vector3.RIGHT,tilt+wave*0.022)
 		angles[free_arm]*=Quaternion(Vector3.BACK,sign_dir*(shield+0.055*wave))
+	var weight=smoothstep(0.0,1.0,transition)
+	sampled_hip=previous_hip.lerp(hip,weight) if weight<1 else hip
+	hip=sampled_hip
 	for j in angles.size():
-		if transition<1: angles[j]=previous[j].slerp(angles[j],transition).normalized()
+		if transition<1: angles[j]=previous[j].slerp(angles[j],weight).normalized()
 		sk.set_bone_pose_rotation(j,angles[j])
 	sk.set_bone_pose_position(bones.Hips,hip)
 	expression(clock)
@@ -173,10 +184,10 @@ func choose(g,i,a,velocity):
 		if g.at_rim():
 			if g.shot_kind==g.Contest.Kind.REVERSE: return [14,g.gather_frame()/46.0]
 			return [15 if g.power_takeoff else 13,g.gather_frame()/36.0]
-		if g.fake_time>0: return [12,1-g.fake_time/g.Feet.COUNTER_WINDOW]
-		if p.stepback and g.stop_window>0.18: return [8,(0.39-g.stop_window)/0.21]
+		if g.fake_time>0 and p.dash<=0: return [12,1-g.fake_time/g.Feet.COUNTER_WINDOW]
+		if p.stepback and g.stop_window>0.18 and g.charge<0: return [8,(0.39-g.stop_window)/0.21]
 		if g.charge>=0 or g.wind>0: return [10,g.charge/0.32 if g.charge>=0 else (0.46-g.wind)/0.46]
-		if g.rhythm.blend>0: return [17,1-g.rhythm.blend*0.37]
+		if g.rhythm.blend>0 and p.dash<=0: return [17,1-g.rhythm.blend*0.37]
 		if p.lean>0.001: return [5 if g.hand_side>0 else 6,1.0-p.lean/g.Feet.HANDOFF]
 		if p.dash>0: return [3 if side>=0 else 4,1-p.dash/0.32]
 		if a.pose.brake>0: return [7,1-a.pose.brake/0.16]
@@ -195,6 +206,20 @@ func choose(g,i,a,velocity):
 
 # Solve against the final animated armature, including the kit's non-uniform
 # scale. The original joint chain remains the target for unplanted limbs.
+# Keep the hip within the two-link reach of the planted ankle.
+# Lower immediately under load, release the bend over the following steps.
+func fit_stance(a,pelvis,root,dt,air):
+	var depth=0.0
+	if not air:
+		for j in 2:
+			if not a.pose.pinned[j]: continue
+			var thigh=bones.ThighR if j==0 else bones.ThighL
+			var delta=root+pelvis*sk.get_bone_rest(thigh).origin-sk.to_local(a.pose.foot[j])
+			var reach=sqrt(maxf(0,0.627*0.627-delta.x*delta.x-delta.z*delta.z))
+			depth=maxf(depth,delta.y-reach)
+	sink=0.0 if air or not a.pose.initialized else maxf(minf(0.115,depth),sink-dt*1.4)
+	return root-Vector3.UP*sink
+
 func plant(a,j,thigh,shin,foot):
 	var hip=sk.get_bone_global_pose(bones.Hips)
 	var origin=hip*sk.get_bone_rest(thigh).origin
@@ -230,9 +255,10 @@ func match_pose(g,i,a,motion,dt,air,blocking,ball,ball_pos,cycle,hand):
 	var body=a.body
 	var origin=body.transform*Vector3(0,0.73,0)
 	model.scale=body.scale
-	sk.set_bone_pose_position(bones.Hips,origin/model.scale+Vector3(hip.x*0.42,0,0))
 	var core=body.quaternion
 	var pelvis=core.slerp(angles[bones.Hips],0.42)
+	var root=origin/model.scale+Vector3(hip.x*0.42,0,0)
+	sk.set_bone_pose_position(bones.Hips,fit_stance(a,pelvis,root,dt,air))
 	sk.set_bone_pose_rotation(bones.Hips,pelvis)
 	var torso=pelvis*angles[bones.Spine]*angles[bones.Chest]
 	var adjust=torso.inverse()*core

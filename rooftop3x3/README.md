@@ -1,4 +1,11 @@
-# 天台鬥牛 0.20.0
+# 天台鬥牛 0.21.0
+
+## 連線預測、動作接續與踩地
+
+- 在[自由練球](https://thirdlifegame.app/games/basketball#free)按住 D，按 K 突破，改按 A 換手，接 L 急停跳投。也可在突破途中再按一次 K 後撤，隨即接 L。U 假投後按 K 可接切入。手機用方向盤和同名按鈕操作。
+- 公網對戰以同一份未確認輸入驅動本機位置、左右手、球與骨架。一般跳投可以先做收球及上升動作，等伺服器確認後球才離手。籃下預測到起跳前，保留正式的起跳、換手與封阻判定。換球權、暫停連線或重新入場時清除預測。
+- 變向、煞車和收球會從當下的骨盆與關節姿勢混合，後撤中按投籃可直接開始抬手。急停先穩住支撐腳，收步腳抬離地面後再調整。支撐腳快超出腿長時會屈膝壓低重心。
+- motion 測試用 30 Hz 快照和 60 Hz 本機更新，比對 2、4、6、8 格固定延遲及抖動漏包，檢查球員骨架、球、伺服器狀態、拒絕操作與攻守交換。五個位置各量 180 格腳底位移，連續鎖腳時每格需小於 10 mm，連續兩格鞋底高度低於 18 mm 時，位移第 95 百分位需小於 8 mm。
 
 ## 位置動作與表情
 
@@ -234,7 +241,7 @@ F0 表示投籃動作進入出手段的第一個模擬影格。下表的範圍�
 
 ```sh
 godot --headless --path . --import
-for suite in arena timing drills flow sim network net_flow public growth cloud equipment feel duel handles balance finish tactics juice
+for suite in arena timing drills flow sim network net_flow public growth cloud equipment feel duel handles balance finish tactics juice motion guard free talents
 do
   godot --headless --path . --script tests/$suite.gd || exit 1
 done

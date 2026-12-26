@@ -29,6 +29,11 @@ var turn_lift=[-1.0,-1.0]
 var foot_yaw=[0.0,0.0]
 var was_grounded=[false,false]
 var did_brake=false
+var settling=-1
+var settle_time=0.0
+var settle_start=Vector3.ZERO
+var settle_yaw=0.0
+var support=-1
 
 # Analytic two-link IK, with a pole to keep the knee forward or elbow out.
 static func solve(upper,lower,end,pole,len_a,len_b):
@@ -79,6 +84,8 @@ func prepare(a,p,motion,dt,reset):
 	recoil=rebound.limit_length(1.0)
 	if not initialized:
 		gait=0
+		settling=-1
+		support=-1
 		brake=0
 		land=0
 		pinned=[false,false]
@@ -117,6 +124,37 @@ func trunk(a,dt,air,dive):
 		a.body.position+=shift*0.084
 	a.head.rotation=Vector3(-torso_angles.x*0.66,-torso_angles.y*0.48,-torso_angles.z*0.53)
 
+# Leave one sole fixed on a stop. The higher foot completes a short
+# recovery step first, the pivot only follows if it is outside the stance.
+func settle(j,home,yaw,dt):
+	if support<0:
+		support=0 if foot[0].y<=foot[1].y else 1
+		if pinned[1] and not pinned[0]: support=1
+	if settling<0 and j!=support:
+		var gap=home.distance_to(foot[j])
+		if gap>0.058 or absf(angle_difference(foot_yaw[j],yaw))>0.46 or foot[j].y>home.y+0.005:
+			settling=j
+			settle_time=0.0
+			settle_start=foot[j]
+			settle_yaw=foot_yaw[j]
+		elif not pinned[support] or foot[support].y>home.y+0.005:
+			support=j
+	if settling==j:
+		settle_time=minf(1,settle_time+dt/0.10)
+		var t=smoothstep(0.12,0.88,settle_time)
+		foot[j]=settle_start.lerp(home,t)
+		foot[j].y+=0.060*sin(PI*settle_time)
+		foot_yaw[j]=lerp_angle(settle_yaw,yaw,t)
+		pinned[j]=false
+		if settle_time>=1.0:
+			pinned[j]=true
+			settling=-1
+			support=j
+	else:
+		foot[j].y=home.y
+		pinned[j]=true
+	push_off[j]=foot[j]
+
 func legs(a,j,dt,grounded):
 	var side=2*j-1
 	var leg=a.legs[j]
@@ -125,33 +163,51 @@ func legs(a,j,dt,grounded):
 	if grounded:
 		var local=a.base.basis.inverse()*Vector3(prev_velocity.x,0,prev_velocity.y)
 		var lateral=absf(local.normalized().x)
-		var width=0.18+0.145*a.stance+0.075*a.load+0.055*brake/0.16
+		var width=(0.19+0.118*a.stance+0.053*a.load)*a.body.scale.x
 		# Gait advances in metres. Keep the shoe anchored in world space
 		# throughout stance, then lift and pass the support foot.
-		var stance=lerpf(0.30,0.255,lateral)
-		var stride=minf(0.265,stance*PI/3.8)*smoothstep(0.0,1.8,prev_velocity.length())
+		var stance=lerpf(0.37,0.355,lateral)+a.stance*0.083
+		var stride=0.215*smoothstep(0.0,1.8,prev_velocity.length())
+		# Narrow builds have less lateral reach. Keep the inside foot
+		# outside the centre line even at the instant of touchdown.
+		stride*=lerpf(1.0,0.82,lateral)
 		var u=fposmod(gait/TAU+0.5*j,1.0)
 		var height=(0.0955 if a.rig else 0.107)*a.body.scale.y
 		var center=Vector3(width*side,height,0.027*side)
 		var home=a.base.transform*center
-		var reach=a.base.basis*local.normalized()*stride
-		var step_in=home+reach
+		var lead=local.normalized()*stride
+		lead.x=side*maxf(side*lead.x,0.087-width)
+		var step_in=home+a.base.basis*lead
 		var yaw=a.base.rotation.y
 		if not was_grounded[j] or not initialized:
 			foot[j]=home
 			foot_yaw[j]=yaw
 			push_off[j]=home
+			pinned[j]=false
+			support=-1
+			settling=-1
 		var moving=rate>0.1
+		if moving:
+			settling=-1
+			support=-1
 		# Pivot out of a planted stride by starting the recovery swing
 		# early. Do not drag a planted ankle to follow the turning hip.
 		if u<previous_step[j] or not moving or not initialized or not was_grounded[j]:
 			turn_lift[j]=-1.0
 		previous_step[j]=u
-		if moving and pinned[j] and u<stance and (absf(angle_difference(foot_yaw[j],yaw))>0.52 or home.distance_to(foot[j])>0.33):
+		if moving and pinned[j] and u<stance and (absf(angle_difference(foot_yaw[j],yaw))>0.52 or home.distance_to(foot[j])>0.29):
 			turn_lift[j]=maxf(0.001,u-0.035)
-		if u<stance and moving and turn_lift[j]<0:
+		if not moving:
+			settle(j,home,yaw,dt)
+		elif u<stance and turn_lift[j]<0:
 			if not pinned[j]:
-				foot[j]=step_in
+				# Land close to the last airborne sample, not a fresh
+				# stride ahead of the body after a sharp reversal.
+				var end=foot[j].move_toward(step_in,0.11)
+				var delta=a.base.basis.inverse()*(end-home)
+				delta.y=0
+				delta.x=side*maxf(side*delta.x,0.087-width)
+				foot[j]=home+a.base.basis*delta.limit_length(0.24)
 				foot_yaw[j]=yaw
 			pinned[j]=true
 			push_off[j]=foot[j]
@@ -168,10 +224,14 @@ func legs(a,j,dt,grounded):
 			if turn_lift[j]>=0:
 				var pivot_lift=smoothstep(0.0,0.12,u-turn_lift[j])*(1.0-smoothstep(0.5,0.88,u))
 				target.y=maxf(target.y,height+0.115*pivot_lift)
-			if not moving:
-				push_off[j]=home
-				target=home
-			foot[j]=foot[j].lerp(target,1.0-exp(-dt*(57.0 if moving else 24.0)))
+			# Lift before moving the ankle horizontally. An early turn or
+			# a late, stretched stride must not trace a line on the floor.
+			var airborne=sin(PI*clampf((u-stance)/(1.0-stance),0,1))
+			var clearance=lerpf(0.145,0.095,lateral)*maxf(0.52,rate)
+			target.y=maxf(target.y,height+airborne*clearance)
+			if target.distance_to(foot[j])>0.04: target.y=maxf(target.y,height+0.034)
+			foot[j]=foot[j].lerp(target,1.0-exp(-dt*68.0))
+			foot[j].y=target.y
 			foot_yaw[j]=lerp_angle(foot_yaw[j],yaw,minf(1.0,dt*26.0))
 		var local_foot=a.body.transform.affine_inverse()*(a.base.transform.affine_inverse()*foot[j])
 		solve(leg,shin,local_foot,Vector3(side*0.24,0,1),0.325,0.305)

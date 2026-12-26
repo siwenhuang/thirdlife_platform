@@ -341,7 +341,9 @@ func player(i,career):
 	torso.scale=Vector3(Guard.WIDTH[role],1.06,0.92+0.022*role)*size
 	return {"rig":rig,"pose":preload("res://src/pose.gd").new(),"head":head,"shoes":shoes,"base":root,"body":torso,"arms":arms,"legs":legs,"knees":knees,"elbows":elbows,"step":0.0,"weight":0.0,"stance":0.0,"load":0.0}
 
-func sync(game,dt,display_positions=[],local_hand=1.0):
+func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
+	# Only the local skeleton and its held ball see unconfirmed input.
+	var game=preview if preview and authority.owner==authority.active else authority
 	var t = game.age
 	var bouncing=game.phase==game.Phase.LIVE and game.charge<0 and game.wind<=0 and game.fake_time<=0
 	var local_view=not display_positions.is_empty()
@@ -377,11 +379,12 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 		ball+=Vector3(offset.x,0,offset.y)
 	if audio and not reset and zone_enabled:
 		var hit=bouncing and was_bouncing and not fresh and previous_cycle>0.65 and dribble_age<0.35 and game.rhythm.blend<=0
-		audio.update(game,avatars,dt,hit,game.owner!=last_holder and game.phase==game.Phase.LIVE)
+		audio.update(authority,avatars,dt,hit,game.owner!=last_holder and game.phase==game.Phase.LIVE)
 	was_bouncing=bouncing
 	last_holder=game.owner
 	last_tick=game.tick
 	for i in 6:
+		game=preview if preview and i==authority.active else authority
 		var a = avatars[i]
 		var p = game.actors[i]
 		a.base.visible=p.enabled
@@ -611,6 +614,7 @@ func sync(game,dt,display_positions=[],local_hand=1.0):
 		if a.rig:
 			a.rig.match_pose(game,i,a,motion,dt,airborne,blocking,handling or gather or (game.phase==game.Phase.PASS and (owns or game.receiver==i)),ball,dribble_age,shown_hand)
 		a.pose.initialized=true
+	game=authority
 	var pos = avatars[game.active].base.position
 	indicator.position = pos+Vector3.UP*0.083
 	hero_tag.position = pos+Vector3.UP*(avatars[game.active].body.position.y+2.78)

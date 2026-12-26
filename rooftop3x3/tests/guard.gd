@@ -127,6 +127,7 @@ func variants(m):
 		pivot_test(m,true)
 		if role in [0,2,3,4]:
 			for side in [-1,1]: live_finish(m,role,side)
+			standing_slam(m)
 	var players=[]
 	for i in 6:
 		players.append({"nick":"測%d"%i,"number":21+i,"role":i%5,"hair":i%4,"skill":0,"rank":0})
@@ -290,3 +291,19 @@ func live_finish(m,role,side):
 			check(absf(palm.distance_to(ball)-0.22)<0.068 and palm.y<ball.y,"outside hand under layup")
 	check(m.arena.avatars[0].pose.hip_height<0.035,"return to court")
 	m.command("shot",false)
+
+func standing_slam(m):
+	m.retry()
+	var g=m.game
+	var old=g.profile.skill
+	g.profile.skill=2
+	g.actors[0].pos=g.RIM+Vector2.DOWN*2.4
+	m.arena.sync(g,1)
+	g.action("skill")
+	g.profile.skill=old
+	check(g.dunk,"standing signature dunk")
+	for frame in range(1,41):
+		g.step(DT,Vector2.ZERO)
+		m.arena.sync(g,DT)
+		if frame>g.Finish.LAND:
+			check(m.arena.avatars[0].pose.hip_height<0.04,"no jump after signature landing")

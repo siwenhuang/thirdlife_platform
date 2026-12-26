@@ -400,7 +400,9 @@ func sync(authority,dt,display_positions=[],local_hand=1.0,preview=null):
 		var driving=owns and game.at_rim()
 		var returning=game.phase==game.Phase.RESET and (game.last_shot_hit or game.drill==game.FREE)
 		var missed=game.phase==game.Phase.BOARD and game.block_by<0 and not p.rebounding
-		var landing=owns and (returning or missed) and game.tick-game.release_tick<=game.Finish.LAND
+		# A standing signature dunk keeps its input cooldown for a few
+		# ticks beyond touchdown. Do not restart the generic jump arc.
+		var landing=owns and (returning or missed) and (game.tick-game.release_tick<=game.Finish.LAND or (game.dunk and p.jump>0))
 		var power=(driving and game.power_takeoff and game.shot_kind!=Contest.Kind.REVERSE) or ((finishing or landing) and game.shot_kind==Contest.Kind.SLAM)
 		var rim_move=power or ((driving or finishing or landing) and game.shot_kind==Contest.Kind.LAYUP)
 		var rim_frame=game.gather_frame()-game.FIRST_BEAT if driving else game.tick-game.release_tick

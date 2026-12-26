@@ -1,6 +1,6 @@
 """In-place actions. The court simulation owns horizontal travel and release ticks."""
 from math import pi,radians,sin,cos
-from model import bones
+from model import body_bones
 
 clips=[
  ('BounceR',37),('BounceL',37),('Push',26),('DriveR',17),('DriveL',17),
@@ -18,8 +18,8 @@ def quat(x,y,z):
     u,v,w=sin(a),sin(b),sin(c)
     return (u*B*C+A*v*w,A*v*C-u*B*w,A*B*w-u*v*C,A*B*C+u*v*w)
 
-def pose(i,t):
-    q={k:(0,0,0,1) for k in bones}
+def pose(i,t,style=None):
+    q={k:(0,0,0,1) for k in body_bones}
     def rot(k,*v): q[k]=quat(*v)
     wave=sin(t*2*pi); cycle=cos(t*2*pi); beat=sin(pi*t)
     peak=ease(0,.32,t)*(1-ease(.53,1,t))
@@ -76,6 +76,34 @@ def pose(i,t):
         incline=13+67*peak; drop=.085+.455*peak; twist=-16*beat
     if i==29:
         tilt=17*peak; twist=26*beat; incline=14-41*peak; drop=.096+.085*peak
+    # Key the same span as the base move: a style must never delay a
+    # contest or give a player more time in the air.
+    if style=='PG':
+        # Low shoulder on entry, sell the wrong lane then look up early.
+        if cross:
+            fake=lead*sin(2*pi*t)*beat
+            incline+=10*beat; twist+=24*fake; tilt+=14*fake
+            drop+=.044*beat; lateral+=.052*fake
+        else:
+            incline+=9; twist+=9*wave; drop+=.035+.012*cycle
+    elif style=='SG':
+        # Square up during the pocket lift, hold a soft wrist after release.
+        square=ease(.07,.52,t) if i==10 else (1-ease(.45,.96,t) if i==11 else peak)
+        incline-=7*square; twist-=14*square; tilt+=6*square
+    elif style=='SF':
+        # Long gathering stride with an outside shoulder shielding the ball.
+        shield=sin(pi*ease(.03,.94,t))
+        twist+=27*shield*(-1 if i==14 else 1); tilt-=11*shield; lateral-=.054*shield
+        incline+=9*shield
+    elif style=='PF':
+        # Brace the hips and seal the lane before exploding upward.
+        brace=1-lift if i==15 else .85+.15*cycle
+        drop+=.049*brace; incline+=13*brace; twist+=15*brace
+        if i==15: incline-=12*lift; tilt-=11*lift
+    elif style=='C':
+        # Upright drop coverage and a two-handed reach directly overhead.
+        incline-=10*(1-lift); twist*=.35; tilt*=.35
+        drop+=.036*(1-lift); lateral*=.2
     rot('Hips',incline*.23,twist*.25,tilt*.31)
     rot('Spine',incline*.42,twist*.34,tilt*.35)
     rot('Chest',incline*.35,twist*.41,tilt*.34)
@@ -140,6 +168,31 @@ def pose(i,t):
             out=24-14*peak; elbow=-32+27*peak
         if i==29:
             arm=-24+19*wave; out=24+31*beat; elbow=-45; knee=54+36*peak; thigh=-31-s*23*beat
+        if style=='PG':
+            knee+=14; thigh-=7; elbow-=15; wrist-=10*wave
+            if cross: out+=13*phase*beat
+            elif s!=lead: out+=14; elbow-=18
+        elif style=='SG':
+            if s<0:
+                elbow-=16*square*(1 if i!=11 else 0)
+                arm-=8*square; out-=9*square; wrist-=26*square if i==11 else 0
+            else:
+                out+=19*square; elbow+=12*square
+                if i==11: arm+=32*square
+        elif style=='SF':
+            thigh+=s*23*shield; knee+=20*shield if s>0 else 0
+            if s>0: out+=18*shield; elbow-=16*shield
+            else: wrist-=18*shield
+        elif style=='PF':
+            knee+=17*brace; spread+=11*brace; thigh-=8*brace
+            out+=17*brace; elbow-=18*brace
+            if i==15: arm-=13*lift; wrist-=14*lift
+        elif style=='C':
+            spread+=8*(1-lift); knee+=9*(1-lift)
+            if i==20: arm-=34; out-=15; elbow-=31
+            else:
+                out+=14*lift; arm-=9*lift; wrist+=10*lift
+                thigh-=s*18*lift
         rot('Thigh'+k,thigh,0,spread*s)
         rot('Shin'+k,knee,0,0)
         rot('Foot'+k,-thigh-knee-incline*.23-shoe,7*s,-s*spread)
@@ -148,6 +201,13 @@ def pose(i,t):
         rot('Hand'+k,wrist,0,s*5*wave)
     return ((lateral,rise-drop,0),q)
 
+specials={'PG':(2,5,6),'SG':(10,11,12),'SF':(9,13,14),'PF':(15,19,26),'C':(20,25,27)}
+
 def actions():
-    return {name:[(n,*pose(i,n/span)) for n in sorted(set(range(0,span,2))|{span})]
-            for i,(name,span) in enumerate(clips)}
+    def keys(i,style=None):
+        span=clips[i][1]
+        return [(n,*pose(i,n/span,style)) for n in sorted(set(range(0,span,2))|{span})]
+    result={name:keys(i) for i,(name,_) in enumerate(clips)}
+    for style,ids in specials.items():
+        for i in ids: result[style+'_'+clips[i][0]]=keys(i,style)
+    return result

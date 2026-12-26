@@ -5,7 +5,7 @@ Run from the project with Blender 4.3's bpy or blender -b -P deploy/guard/build.
 import sys, math, json, struct
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from model import STYLES,build
+from model import STYLES,build,body_bones
 from model import bones, verts, weights, tags, colors, faces
 from moves import actions
 ROOT=Path(__file__).resolve().parents[2]
@@ -20,7 +20,7 @@ def blender(clips):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene=bpy.context.scene
     scene.render.fps=60
-    arm=bpy.data.armatures.new('Court16')
+    arm=bpy.data.armatures.new('Court23')
     rig=bpy.data.objects.new('Yao',arm)
     scene.collection.objects.link(rig)
     bpy.context.view_layer.objects.active=rig
@@ -42,7 +42,7 @@ def blender(clips):
         mesh.update()
         obj=bpy.data.objects.new(style,mesh)
         scene.collection.objects.link(obj)
-        mod=obj.modifiers.new('Court16','ARMATURE')
+        mod=obj.modifiers.new('Court23','ARMATURE')
         mod.object=rig
         obj.parent=rig
         groups={n:obj.vertex_groups.new(name=n) for n in bones}
@@ -87,7 +87,7 @@ def blender(clips):
             scene.frame_set(frame)
             pb=rig.pose.bones
             rotations={}
-            for name in bones:
+            for name in body_bones:
                 q=pb[name].rotation_quaternion
                 rotations[name]=(q.x,q.z,-q.y,q.w)
             samples.append((frame,yup(pb['Hips'].location),rotations))
@@ -154,7 +154,7 @@ def write_glb(clips):
         nodes.append(node)
         x,y,z=pos
         inv.append((1,0,0,0,0,1,0,0,0,0,1,0,-x,-y,-z,1))
-    skin=dict(name='Court16',inverseBindMatrices=field(inv),skeleton=0,joints=list(range(len(names))))
+    skin=dict(name='Court23',inverseBindMatrices=field(inv),skeleton=0,joints=list(range(len(names))))
     meshes=[]
     for role,style in enumerate(STYLES):
         verts,colors,tags,weights,faces,normals=parts[role]
@@ -163,7 +163,7 @@ def write_glb(clips):
             joints.append([names.index(n) for n in row]+[0]*(4-len(row)))
             power.append(list(row.values())+[0]*(4-len(row)))
         attrs=dict(POSITION=field(verts,bounds=True),NORMAL=field(normals),COLOR_0=field(colors),
-                   TEXCOORD_0=field((tag/8.,.5) for tag in tags),
+                   TEXCOORD_0=field((tag[0]/8.,tag[1]) if isinstance(tag,tuple) else (tag/8.,.5) for tag in tags),
                    JOINTS_0=field(joints,'H'),WEIGHTS_0=field(power))
         indices=field(((v,) for tri in faces for v in tri),'H')
         prim=dict(attributes=attrs,indices=indices,material=0)
@@ -176,7 +176,7 @@ def write_glb(clips):
             channels.append(dict(sampler=len(samplers),target=dict(node=j,path=path)))
             samplers.append(dict(input=times,output=field(rows),interpolation='LINEAR'))
         channel(0,'translation',[(x,.73+y,z) for _,(x,y,z),_ in keys])
-        for i,name in enumerate(names):
+        for i,name in enumerate(body_bones):
             channel(i,'rotation',[q[name] for _,_,q in keys])
         animations.append(dict(name=label,channels=channels,samplers=samplers))
     spec=dict(asset=dict(version='2.0',generator='Rooftop / guard'),scene=0,scenes=[dict(nodes=[0]+list(range(len(names),len(nodes))))],

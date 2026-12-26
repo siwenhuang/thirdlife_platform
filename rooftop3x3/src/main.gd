@@ -628,7 +628,7 @@ func pause_game():
 	words(panel,"練習暫停" if practice else "比賽暫停",385,192,510,59,33,GOLD)
 	words(panel,"練習不影響生涯紀錄" if practice else "返回主場會放棄這場比賽的進度",390,253,500,45,19)
 	button(panel,"繼續練習" if practice else "繼續比賽",435,325,410,67,resume,GOLD,24)
-	button(panel,("回控衛動作室" if lab.trial else "切換練習項目") if practice else "放棄本場並返回主場",435,417,410,62,drill_menu if practice else abandon)
+	button(panel,("回球員動作室" if lab.trial else "切換練習項目") if practice else "放棄本場並返回主場",435,417,410,62,drill_menu if practice else abandon)
 
 func resume():
 	clear_panel()

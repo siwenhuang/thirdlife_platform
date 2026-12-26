@@ -72,7 +72,7 @@ func draw():
 	item(p,"player",name,"練球可直接使用預設控衛" if fresh else "Lv.%d    %s    ·    編輯球員"%[c.level(),c.POSITIONS[c.role]],m.edit_profile,866,149,356,82,"203b5af4",m.GOLD)
 	item(p,"court","單機比賽","和電腦打半場 3 對 3",m.start_or_enroll,866,247,356,82)
 	item(p,"target","專項練習","運球、投籃、防守與單挑",m.drill_menu,866,345,356,82)
-	item(p,"play","控衛動作室","慢放拆解 30 組動作",m.lab.open,866,443,356,82)
+	item(p,"play","球員動作室","五個位置  ·  ◆ 專屬動作",m.lab.open,866,443,356,82)
 	m.plate(p,58,555,1164,2,"89b6de52",1)
 	item(p,"growth","球員天賦","可分配 %d 點能力值"%c.available(),m.gym.open,58,581,382,86)
 	item(p,"kit","裝備與潛能","更換球鞋、護具與符文",m.gear.open,455,581,370,86)
@@ -91,11 +91,16 @@ func show_kit():
 	var position_name=m.words(p,draft.POSITIONS[draft.role],55,94,284,49,25,"ffffff")
 	m.words(p,"造型預覽",55,141,284,37,17,m.CYAN)
 	preview=preload("res://src/guard_lab.gd").new(m)
-	var holder=preview.stage(p,-15,169,draft)
+	var window=Control.new()
+	window.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	window.clip_contents=true
+	m.place(p,window,52,169,290,339)
+	var holder=preview.stage(window,-67,0,draft)
 	holder.scale=Vector2.ONE*0.70
 	preview.show_frame()
-	m.button(p,"左轉",73,558,116,55,preview.turn.bind(-1),"254665",19)
-	m.button(p,"右轉",205,558,116,55,preview.turn.bind(1),"254665",19)
+	m.button(p,"左轉",64,558,76,55,preview.turn.bind(-1),"254665",18)
+	preview.add_zoom(p,148,558,98,55)
+	m.button(p,"右轉",254,558,76,55,preview.turn.bind(1),"254665",18)
 	var change=func(_index):
 		draft.role=m.role_field.selected
 		draft.hair=m.look_field.selected

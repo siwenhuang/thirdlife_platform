@@ -28,6 +28,11 @@ var rate=1.0
 var paused=false
 var angle=-0.34
 var trial=false
+var slot=0
+var role_buttons=[]
+var close_up=false
+var zoom_button
+var face_clock=0.0
 
 func _init(main):
 	m=main
@@ -41,11 +46,12 @@ func open():
 	var p=m.panel
 	m.plate(p,0,0,1280,720,"0a1428",0)
 	m.plate(p,25,24,612,672,"132945",21)
-	m.plate(p,46,45,6,48,m.CYAN,3)
-	m.words(p,"林曜",69,31,130,71,40,"ffffff",true)
-	m.words(p,"07    /    PG     控球後衛",210,43,362,44,22,m.CYAN,true)
-	m.words(p,"07",32,37,593,503,337,"1c3b5d")
-	stage(p,28,79)
+	role_buttons.clear()
+	for i in 5:
+		role_buttons.append(m.button(p,Guard.CODES[i],49+i*114,43,105,48,change_position.bind(i),"213e5e",21))
+	m.words(p,"07",32,79,593,431,322,"1c3b5d")
+	stage(p,28,79,guest_profile())
+	add_zoom(p,257,486,148,45)
 	m.button(p,"左轉",51,486,91,45,turn.bind(-1),"234365",17)
 	m.button(p,"右轉",523,486,91,45,turn.bind(1),"234365",17)
 	title=m.words(p,"",51,546,375,49,26,"ffffff",true)
@@ -55,7 +61,7 @@ func open():
 	pause_btn=m.button(p,"暫停",51,629,173,46,toggle,"264562",19)
 	rate_btn=m.button(p,"速度  1×",242,629,175,46,slower,"264562",19)
 	m.button(p,"下一格   F",435,629,177,46,step,"264562",19)
-	m.words(p,"控衛動作室",677,30,368,56,32,"ffffff",true)
+	m.words(p,"球員動作室",677,30,368,56,32,"ffffff",true)
 	m.button(p,"返回主場",1091,36,155,48,exit_lab,"233a5e",18)
 	mode_buttons.clear()
 	items.clear()
@@ -64,12 +70,33 @@ func open():
 	for slot in 10:
 		items.append(m.button(p,"",677+(slot%2)*290,180+floori(slot/2.0)*65,278,54,pick.bind(slot),"192e4d",20))
 	tip=m.words(p,"",675,510,576,53,19,m.CYAN)
-	m.words(p,"試玩不計戰績，也不會更動你的球員。",675,554,576,39,17,"9bb4cf")
+	m.words(p,"◆ 位置專屬動作　　試玩不計戰績，不更動存檔。",675,554,576,39,17,"9bb4cf")
 	drill_btn=m.button(p,"練習",677,614,276,68,drill,"245b79",21)
 	m.button(p,"單挑搶五    1v1",966,614,279,68,start.bind(8),m.GOLD,23)
 	paused=false
 	rate=1.0
-	select(index)
+	change_position(slot,true)
+
+func add_zoom(p,x,y,w,h):
+	close_up=false
+	zoom_button=m.button(p,"看近景",x,y,w,h,toggle_zoom,"234365",17)
+
+func toggle_zoom():
+	close_up=not close_up
+	zoom_button.text="看全身" if close_up else "看近景"
+	show_frame()
+
+func guest_profile():
+	var guest=Career.new()
+	guest.enroll(["林曜","江澈","尹翔","方鎮","陸岳"][slot],7,slot,[0,1,2,0,0][slot],0)
+	return guest
+
+func change_position(next,keep=false):
+	slot=next
+	for i in 5:
+		m.style_button(role_buttons[i],m.CYAN if i==slot else "213e5e")
+	if not keep: dress(guest_profile())
+	select(index if keep else Guard.SPECIALS[slot][0])
 
 func stage(p,x,y,profile=null):
 	# Separate world keeps the showroom camera and lighting out of live play.
@@ -119,8 +146,7 @@ func exit_lab():
 	m.abandon()
 
 func start(n):
-	var guest=Career.new()
-	guest.enroll("林曜",7,0,0,0)
+	var guest=guest_profile()
 	trial=true
 	m.arena.visible=true
 	m.rebuild(null,guest)
@@ -134,13 +160,14 @@ func drill(): start(9 if drill_id()==8 else drill_id())
 func select(n):
 	index=posmod(n,30)
 	time=0
+	face_clock=0
 	var category=floori(index/10.0)
 	for i in 3: m.style_button(mode_buttons[i],m.CYAN if category==i else "224262")
 	for j in 10:
 		var id=category*10+j
-		items[j].text="%02d    %s"%[id+1,Guard.TITLES[id]]
+		items[j].text="%02d   %s%s"%[id+1,Guard.TITLES[id],"  ◆" if id in Guard.SPECIALS[slot] else ""]
 		m.style_button(items[j],m.GOLD if id==index else "192e4d")
-	title.text="%02d    /    %s"%[index+1,Guard.TITLES[index]]
+	title.text=Career.POSITIONS[slot]+"  /  "+Guard.TITLES[index]
 	tip.text=TIPS[index]
 	var name=m.Practice.NAMES[drill_id()]
 	drill_btn.text="實戰練習" if drill_id()==8 else "練習   "+name
@@ -148,7 +175,10 @@ func select(n):
 	show_frame()
 
 func pick(slot): select(floori(index/10.0)*10+slot)
-func turn(side): angle+=side*PI/4; pivot.rotation.y=angle
+func turn(side):
+	angle+=side*PI/4
+	pivot.rotation.y=angle
+	show_frame()
 func toggle():
 	paused=not paused
 	pause_btn.text="播放" if paused else "暫停"
@@ -157,6 +187,7 @@ func slower():
 	rate_btn.text="速度  "+str(rate).trim_suffix(".0")+"×"
 func step():
 	if not paused: toggle()
+	face_clock+=1.0/60
 	time=fposmod(time+1.0/60,rig.clips[index].length)
 	show_frame()
 
@@ -173,6 +204,7 @@ func key(k):
 func update(dt):
 	if paused: return
 	var length=rig.clips[index].length
+	face_clock+=dt*rate
 	time=fposmod(time+dt*rate,length+(0.0 if index in [0,1,2,18,19,20,21,22] else 0.24))
 	show_frame()
 
@@ -188,7 +220,7 @@ func show_frame():
 	camera.size=3.62 if airborne else 2.54
 	camera.position.y=2.53 if airborne else 2.04
 	rig.model.position=Vector3.ZERO
-	var hip=rig.sample(index,t,1.0)
+	var hip=rig.sample(index,t,1.0,face_clock)
 	var low=INF
 	for k in ["FootR","FootL"]:
 		var foot=rig.sk.get_bone_global_pose(rig.bones[k])
@@ -197,6 +229,16 @@ func show_frame():
 	var lift=maxf(0,hip.y-0.73) if airborne else 0.0
 	rig.model.position.y=lift-low
 	rig.labels()
+	if close_up:
+		var head=rig.sk.global_transform*(rig.sk.get_bone_global_pose(rig.bones.Head)*Vector3(0,0.2,0))
+		var focus=head-Vector3.UP*0.084
+		camera.size=1.20
+		camera.position=focus+Vector3(0,0.35,6)
+		camera.look_at(focus)
+	else:
+		camera.position.x=0
+		camera.position.z=6
+		camera.rotation=Vector3(-atan2(0.94,6.0),0,0)
 	shadow.scale.x=1.25-lift*0.37
 	var r=hand("R")+rig.model.position
 	var l=hand("L")+rig.model.position

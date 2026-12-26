@@ -12,7 +12,7 @@ void fragment() {
 	int region=int(UV.x*8.0+0.5);
 	vec3 tint=COLOR.rgb;
 	if (OUTPUT_IS_SRGB) { tint=pow(tint,vec3(0.45455)); }
-	if (region==1) { tint=jersey; }
+	if (region==1) { tint=jersey*(0.5+UV.y); }
 	else if (region==2) { tint=shorts; }
 	else if (region==3) { tint=accent; }
 	else if (region==4) { tint=hair; }

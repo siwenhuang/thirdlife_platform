@@ -1,4 +1,4 @@
-"""Five original court silhouettes, one 16-joint rig. Metres, Y up, character facing +Z.
+"""Five original court silhouettes, 16 body and seven facial joints. Metres, Y up, character facing +Z.
 Each loft ring has an independent deform mix. UV.x holds a kit channel.
 """
 from math import sin,cos,pi,sqrt
@@ -17,6 +17,14 @@ for s,k in [(-1,'R'),(1,'L')]:
     bone('Thigh'+k,'Hips',.172*s,.73)
     bone('Shin'+k,'Thigh'+k,.172*s,.405)
     bone('Foot'+k,'Shin'+k,.172*s,.10)
+
+# The lids close over the irises, while the brows pivot independently.
+body_bones=tuple(bones)
+for s,k in [(-1,'R'),(1,'L')]:
+    bone('Eye'+k,'Head',s*.084,1.52,.182)
+    bone('Gaze'+k,'Eye'+k,s*.072,1.519,.2)
+    bone('Brow'+k,'Head',s*.084,1.585,.19)
+bone('Mouth','Head',0,1.421,.189)
 
 verts=[]; faces=[]; weights=[]; colors=[]; tags=[]
 skin='e99362'; face='ffb781'; ink='10172e'; hair='142440'; high='294976'
@@ -61,6 +69,31 @@ def patch(b,c,points):
 
 def mix(a,b,t): return {a:1-t,b:t}
 
+def jersey():
+    # Cut the two helical folds into the waist. All vertices on each ring
+    # share weights so the folds follow the ribs and compress at the hip.
+    rows=[(.725,.275,.165,'Hips',0),(.757,.286,.17,mix('Hips','Spine',.35),0),
+          (.782,.278,.168,'Spine',.5),(.81,.265,.168,'Spine',1),
+          (.836,.261,.167,'Spine',1),(.87,.249,.163,'Spine',1),
+          (.905,.245,.158,'Spine',.82),(.942,.249,.16,mix('Spine','Chest',.22),.7),
+          (.973,.255,.161,mix('Spine','Chest',.4),.35),(1.016,.27,.168,mix('Spine','Chest',.7),0),
+          (1.091,.294,.18,'Chest',0),(1.192,.335,.177,'Chest',0),
+          (1.246,.316,.151,'Chest',0),(1.294,.202,.124,'Chest',0)]
+    start=len(verts)
+    n=32
+    loft('Spine',blue,[(y,w,d,0,0,b) for y,w,d,b,_ in rows],n)
+    for j,(y,w,d,b,a) in enumerate(rows):
+        if not a: continue
+        for i in range(n):
+            t=i*pi*2/n
+            v=start+n*j+i
+            tension=.4+.6*abs(sin(t))
+            ridge=sin(j*2.43+sin(t*2+.3)*2.1)
+            r=a*tension*(.014*ridge+.009*cos(7*t-1.4*j))
+            verts[v]=((w+r)*sin(t),y+.014*a*sin(2*t+.42*j),(d+r)*cos(t))
+            # Interpolate fold shade, never mix discrete kit regions.
+            tags[v]=(1,.5+a*tension*ridge*.16)
+
 STYLES=['Uniform','Shooter','Wing','Power','Center']
 def build(role):
     verts.clear(); faces.clear(); weights.clear(); colors.clear(); tags.clear()
@@ -69,9 +102,7 @@ def build(role):
     # tapered athletic torso, dropped armholes, inset collar and asymmetrical sweep
     H='Hips'; C='Chest'; S='Spine'; F='Head'
     loft(H,navy,[(.60,.266,.162,0,-.01),(.688,.291,.178,0,0),(.77,.234,.147,0,0)],20)
-    loft(S,blue,[(.725,.275,.165,0,0,H),(.757,.286,.17,0,0,mix(H,S,.35)),
-        (.841,.242,.157,0,0),(.966,.25,.16,0,0,mix(S,C,.36)),(1.091,.294,.18,0,0,C),
-        (1.192,.335,.177,0,0,C),(1.246,.316,.151,0,0,C),(1.294,.202,.124,0,0,C)],24)
+    jersey()
     band(H,aqua,0,.736,0,.278,.02,.169,24)
     band(C,ink,0,1.289,0,.186,.03,.13,20)
     band(C,white,0,1.305,0,.147,.018,.12,20)
@@ -95,17 +126,32 @@ def build(role):
         a,e,h,t,l,f=[b+k for b in ('Arm','Elbow','Hand','Thigh','Shin','Foot')]
         x=.348*s; u=.172*s
         sleeve=navy if s in [(1,),(-1,),(),(-1,1),()][role] else skin
-        loft(a,face,[(.885,.066,.068,x,0,e),(.931,.079,.075,x,0,mix(a,e,.4)),
-            (1.074,.096,.094,x,.004),(1.17,.114,.114,x,0),(1.228,.096,.094,x,0),
-            (1.263,.048,.05,x-s*.028,0)],14)
-        loft(e,sleeve,[(.661,.054,.05,x,0,h),(.72,.057,.056,x,0),(.843,.083,.08,x,0),
-            (.92,.074,.074,x,0,mix(e,a,.30)),(.967,.076,.079,x,0,a)])
+        # Shoulder cap, biceps and triceps taper into the elbow. Keep the
+        # elbow and wrist centres fixed to preserve the IK contact points.
+        bulk=[.95,.98,1.01,1.10,1.14][role]
+        upper=len(verts)
+        loft(a,face,[(.885,.066,.068,x,0,e),(.931,.074,.075,x,0,mix(a,e,.4)),
+            (.976,.078,.082,x,-.006,mix(a,e,.1)),
+            (1.028,.088*bulk,.097*bulk,x,.003),(1.085,.093*bulk,.102*bulk,x,.008),
+            (1.112,.089*bulk,.092*bulk,x,.002),(1.151,.105*bulk,.109*bulk,x+s*.006,0),
+            (1.192,.113*bulk,.113*bulk,x,0),(1.228,.099*bulk,.094*bulk,x,0),
+            (1.254,.067,.072,x-s*.017,-.004),(1.266,.032,.039,x-s*.038,0)],16)
+        for v in range(upper,len(verts)):
+            xx,y,z=verts[v]
+            # Sculpt the triceps into the arm, with no intersecting cap.
+            if .97<y<1.14 and z<0:
+                bulge=max(0,1-((y-1.05)/.09)**2)
+                verts[v]=(xx+s*.008*bulge,y,z*(1+.19*bulge))
+        loft(e,sleeve,[(.661,.054,.05,x,0,h),(.72,.057,.056,x,0),
+            (.781,.065,.071,x,-.003),(.846,.081*bulk,.082*bulk,x+s*.006,.001),
+            (.881,.084*bulk,.082*bulk,x+s*.005,0,mix(e,a,.08)),
+            (.92,.074,.074,x,-.004,mix(e,a,.30)),(.958,.073,.077,x,0,a)])
         if sleeve==navy:
-            band(a,navy,x,.989,0,.089,.09,.09)
-            band(a,aqua,x,1.035,0,.092,.018,.092)
+            band(a,navy,x,.989,0,.094*bulk,.09,.103*bulk)
+            band(a,aqua,x,1.035,0,.096*bulk,.018,.107*bulk)
         if role in (2,4):
-            band(a,aqua if role==2 else navy,x,1.025,0,.099,.044,.097)
-            band(a,white,x,1.002,0,.098,.012,.094)
+            band(a,aqua if role==2 else navy,x,1.025,0,.099*bulk,.044,.109*bulk)
+            band(a,white,x,1.002,0,.098*bulk,.012,.106*bulk)
         band(e,'f7b232',x,.733,0,.07,.064,.071)
         band(e,white,x,.758,0,.072,.013,.072)
         egg(h,face,x,.624,.008,.062,.082,.076)
@@ -152,17 +198,22 @@ def build(role):
         egg(F,skin,.203*s,1.488,0,.042,.064,.038)
         if role in (0,1,3): egg(F,gold,.222*s,1.452,.026,.015,.015,.014,8,4)
         patch(F,skin,[(.159*s,1.421,.101),(.183*s,1.463,.098),(.118*s,1.42,.159)])
-        # black upper eyelid, white, iris and glint
-        egg(F,ink,s*.084,1.525,.181,.059,.043,.019)
-        egg(F,white,s*.084,1.519,.185,.055,.039,.019)
-        egg(F,ink,s*.072,1.519,.2,.029,.037,.012)
-        egg(F,['13949e','89552a','3576b5','754562','784326'][role],s*.072,1.506,.21,.02,.013,.006,8,5)
-        egg(F,white,s*.063,1.534,.213,.009,.009,.005,8,4)
-        patch(F,ink,[(s*.018,1.56,.206),(s*.148,1.598,.161),(s*.156,1.609,.154),
+        k='R' if s<0 else 'L'
+        eye='Eye'+k; gaze='Gaze'+k
+        egg(eye,ink,s*.084,1.525,.181,.059,.043,.019)
+        egg(eye,white,s*.084,1.519,.185,.055,.039,.019)
+        egg(gaze,ink,s*.072,1.519,.2,.029,.037,.012)
+        egg(gaze,['13949e','89552a','3576b5','754562','784326'][role],s*.072,1.506,.21,.02,.013,.006,8,5)
+        egg(gaze,white,s*.063,1.534,.213,.009,.009,.005,8,4)
+        patch(eye,ink,[(s*.024,1.537,.208),(s*.092,1.564,.199),(s*.152,1.546,.172),
+                       (s*.094,1.552,.201)])
+        patch('Brow'+k,ink,[(s*.018,1.56,.206),(s*.148,1.598,.161),(s*.156,1.609,.154),
                      (s*.068,1.594,.199),(s*.018,1.574,.209)])
         patch(F,skin,[(s*.102,1.458,.179),(s*.159,1.469,.15),(s*.146,1.45,.156)])
     egg(F,skin,0,1.466,.196,.018,.018,.019,9,5)
-    patch(F,'8a3830',[(-.045,1.422,.189),(.055,1.428,.187),(.026,1.416,.19),(-.033,1.415,.19)])
+    egg('Mouth','602430',0,1.421,.189,.047,.024,.006,14,6)
+    patch('Mouth',white,[(-.035,1.433,.196),(.035,1.433,.196),(.029,1.424,.196),(-.029,1.424,.196)])
+    patch('Mouth','d66868',[(-.03,1.408,.195),(0,1.412,.196),(.03,1.408,.195),(0,1.4,.196)])
 
     # A band wrap with stitched edge and a small two-tone team crest.
     egg(F,hair,0,1.641,-.061,.232,.186,.214,20,9)

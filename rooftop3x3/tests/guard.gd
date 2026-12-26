@@ -24,7 +24,9 @@ func run():
 	await process_frame
 	var lab=m.lab
 	var rig=lab.rig
-	check(rig.sk.get_bone_count()==16 and rig.clips.size()==30,"16 bones and all 30 actions")
+	check(rig.sk.get_bone_count()==23 and rig.clips.size()==30,"16 body joints + 7 face controls, 30 action slots")
+	for name in ["Head","Chest","Hips","Spine","ThighR","ThighL","ShinR","ShinL","FootR","FootL","ArmR","ArmL","ElbowR","ElbowL","HandR","HandL","EyeR","EyeL","BrowR","BrowL","GazeR","GazeL","Mouth"]:
+		check(rig.bones.has(name),"rig joint "+name)
 	var unique={}
 	for id in 30:
 		lab.select(id)
@@ -79,8 +81,9 @@ func run():
 	lab.exit_lab()
 	check(m.mode=="home" and m.arena.visible and m.arena.avatars[0].rig.role==1 and m.arena.avatars[0].rig.numbers[0].text=="29","resume own player")
 	check(m.career.portable()==old,"profile unchanged")
+	styles(m)
 	variants(m)
-	print("PG rig checks ",checks,", 30 distinct actions, failures ",failures)
+	print("PG rig checks ",checks,", 30 actions + 15 position variants, failures ",failures)
 	quit(1 if failures else 0)
 
 func variants(m):
@@ -171,3 +174,64 @@ func pivot_test(m,gather):
 	if not gather:
 		check(planted>=25 and skid<0.035,"pivot stance stability")
 		check(lifted,"pivot recovery lifts the shoe")
+
+func styles(m):
+	var snapshot=m.career.portable()
+	var lab=m.lab
+	lab.open()
+	var all=lab.rig.player.get_animation_list()
+	check(all.size()==45,"Blender library")
+	var unique={}
+	for role in 5:
+		lab.role_buttons[role].pressed.emit()
+		var rig=lab.rig
+		check(lab.index==Guard.SPECIALS[role][0] and rig.role==role,"signature preview")
+		check(lab.guest_profile().role==role,"same role in trial")
+		for i in 30:
+			var name=Guard.IDS[i]
+			var base=rig.player.get_animation(name)
+			var clip=rig.clips[i]
+			if not i in Guard.SPECIALS[role]:
+				check(clip==base,"shared "+name)
+				continue
+			var key=Guard.CODES[role]+"_"+name
+			unique[key]=true
+			check(clip==rig.player.get_animation(key) and is_equal_approx(clip.length,base.length),"timing "+key)
+			var changed=false
+			for track in clip.get_track_count():
+				if clip.track_get_type(track)!=Animation.TYPE_ROTATION_3D: continue
+				var ref=base.find_track(clip.track_get_path(track),Animation.TYPE_ROTATION_3D)
+				if ref<0: continue
+				var t=0.42*clip.length
+				if clip.rotation_track_interpolate(track,t).angle_to(base.rotation_track_interpolate(ref,t))>0.07: changed=true
+			check(changed,"distinct motion "+key)
+			lab.select(i)
+			lab.toggle_zoom()
+			for j in 11:
+				lab.time=clip.length*j/10.0
+				lab.show_frame()
+				check(lab.ball.position.is_finite() and rig.sk.get_bone_global_pose(rig.bones.Head).is_finite(),"finite special "+key)
+			lab.toggle_zoom()
+		lab.select(0)
+		lab.face_clock=2.0-rig.face_phase
+		lab.show_frame()
+		check(rig.sk.get_bone_pose_scale(rig.bones.EyeL).y<0.1,"blink")
+		lab.face_clock+=0.2
+		lab.show_frame()
+		check(rig.sk.get_bone_pose_scale(rig.bones.EyeR).y>0.9,"eyes reopen")
+		lab.select(29)
+		lab.time=rig.clips[29].length*0.27
+		lab.show_frame()
+		check(rig.sk.get_bone_pose_scale(rig.bones.Mouth).y>0.7 and rig.sk.get_bone_pose_scale(rig.bones.EyeR).y<0.1,"collision response")
+		lab.toggle()
+		var stamp=lab.face_clock
+		lab.update(0.14)
+		check(lab.face_clock==stamp,"face clock paused")
+		lab.toggle()
+	check(unique.size()==15,"15 position-specific actions")
+	lab.start(8)
+	check(m.game.profile.role==4 and m.arena.avatars[0].rig.role==4,"trial as centre")
+	m.pause_game()
+	m.drill_menu()
+	lab.exit_lab()
+	check(snapshot==m.career.portable() and m.arena.avatars[0].rig.role==m.career.role,"exit restores career")

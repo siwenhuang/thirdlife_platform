@@ -1,5 +1,5 @@
 extends RefCounted
-# One GLB skin and 30 actions. Frame time comes from the match, never the
+# 30 action slots plus three overrides per position. Frame time comes from the match, never the
 # length of a video or an AnimationPlayer callback.
 const MODEL=preload("res://assets/yao.glb")
 const SHADER=preload("res://src/guard.gdshader")
@@ -13,7 +13,10 @@ const Pose=preload("res://src/pose.gd")
 const STYLES=["Uniform","Shooter","Wing","Power","Center"]
 const HAIR=["182039","79402a","a6abbf","563779"]
 const WIDTH=[0.89,0.90,0.94,1.00,1.055]
+const CODES=["PG","SG","SF","PF","C"]
+const SPECIALS=[[5,6,2],[11,10,12],[13,9,14],[15,19,26],[27,20,25]]
 var role=0
+var face_phase=0.0
 var model
 var sk
 var player
@@ -30,6 +33,7 @@ var transition=1.0
 
 func _init(arena,parent,number,red=false,look="142440",kit=[],position_id=0):
 	role=position_id
+	face_phase=fposmod(number*0.387+role*0.57+(1.3 if red else 0.0),4.17)
 	model=MODEL.instantiate()
 	sk=model.get_node("Skeleton3D")
 	# All five jerseys share one skin and one set of clips. Drop unused
@@ -53,7 +57,9 @@ func _init(arena,parent,number,red=false,look="142440",kit=[],position_id=0):
 	for j in sk.get_bone_count():
 		bones[String(sk.get_bone_name(j))]=j
 		angles.append(Quaternion.IDENTITY)
-	for name in IDS:
+	for slot in IDS.size():
+		var name=IDS[slot]
+		if slot in SPECIALS[role]: name=CODES[role]+"_"+name
 		var clip=player.get_animation(name)
 		clips.append(clip)
 		var mapping=[]
@@ -69,7 +75,41 @@ func _init(arena,parent,number,red=false,look="142440",kit=[],position_id=0):
 		tag.double_sided=false
 		numbers.append(tag)
 
-func sample(index,t,dt):
+# Clock is supplied by the court or the preview, so pausing, stepping and
+# rewinding a clip also pause, step and rewind the player's expression.
+func expression(clock):
+	var t=progress
+	var hit=current==29
+	var effort=current in [3,4,5,6,9,13,14,15,23,24,25,27,28,29]
+	var up=current in [10,11,12,13,14,15,25,27]
+	var idle=current in [0,1,19,20,26]
+	var pulse=sin(PI*t) if not idle else 0.0
+	var strain=pulse if effort else 0.0
+	var focus=0.44 if current in [19,20,21,22,26] else (0.0 if idle else 0.5+0.5*strain)
+	var blink=0.0
+	if idle:
+		var phase=fposmod(clock+face_phase,4.17)
+		blink=1.0-smoothstep(0.016,0.093,absf(phase-2.0))
+	if hit: blink=1.0-smoothstep(0.05,0.21,absf(t-0.27))
+	var open=lerpf(1.0-0.18*focus-0.13*strain,0.075,blink)
+	var glance=0.006*sin(clock*2.05+face_phase) if idle else 0.0
+	if current in [3,4,5,6,21,22]:
+		glance=(-1 if current in [3,5,21] else 1)*0.011*pulse
+	for j in 2:
+		var suffix="R" if j==0 else "L"
+		var side=2*j-1
+		var eye=bones["Eye"+suffix]
+		var gaze=bones["Gaze"+suffix]
+		var brow=bones["Brow"+suffix]
+		sk.set_bone_pose_scale(eye,Vector3(1,open,1))
+		sk.set_bone_pose_position(gaze,sk.get_bone_rest(gaze).origin+Vector3(glance,0.005 if up else 0.0,-0.043*blink))
+		sk.set_bone_pose_position(brow,sk.get_bone_rest(brow).origin+Vector3(0,0.004-0.013*focus-0.006*blink,0.004))
+		sk.set_bone_pose_rotation(brow,Quaternion(Vector3.BACK,side*(-0.13+focus*0.22)))
+	var jaw=0.19+0.70*strain+0.12*pulse
+	if idle: jaw+=0.055*(1.0+sin(clock*3.2))
+	sk.set_bone_pose_scale(bones.Mouth,Vector3(1.0-0.17*strain,jaw,1))
+
+func sample(index,t,dt,clock=0.0):
 	if current!=index:
 		transition=1.0 if current<0 or dt>0.12 else 0.0
 		previous=angles.duplicate()
@@ -86,10 +126,20 @@ func sample(index,t,dt):
 			angles[entry[1]]=clip.rotation_track_interpolate(entry[0],position)
 		elif entry[2]==Animation.TYPE_POSITION_3D and entry[1]==bones.Hips:
 			hip=clip.position_track_interpolate(entry[0],position)
+	# Off-hand posture and shoulder rhythm also distinguish positions at rest.
+	if index in [0,1]:
+		var sign_dir=1.0 if index==0 else -1.0
+		var free_arm=bones.ArmL if index==0 else bones.ArmR
+		var wave=sin(TAU*progress)
+		var tilt=[0.115,-0.06,0.025,0.07,-0.095][role]
+		var shield=[0.19,-0.12,0.05,0.28,-0.24][role]
+		angles[bones.Spine]*=Quaternion(Vector3.RIGHT,tilt+wave*0.022)
+		angles[free_arm]*=Quaternion(Vector3.BACK,sign_dir*(shield+0.055*wave))
 	for j in angles.size():
 		if transition<1: angles[j]=previous[j].slerp(angles[j],transition).normalized()
 		sk.set_bone_pose_rotation(j,angles[j])
 	sk.set_bone_pose_position(bones.Hips,hip)
+	expression(clock)
 	return hip
 
 func labels():
@@ -176,7 +226,7 @@ func follow_ball(a,j,arm,elbow,suffix,ball_pos,cycle,hand):
 
 func match_pose(g,i,a,motion,dt,air,blocking,ball,ball_pos,cycle,hand):
 	var state=choose(g,i,a,motion)
-	var hip=sample(state[0],state[1],dt)
+	var hip=sample(state[0],state[1],dt,g.age)
 	var body=a.body
 	var origin=body.transform*Vector3(0,0.73,0)
 	model.scale=body.scale
@@ -193,6 +243,10 @@ func match_pose(g,i,a,motion,dt,air,blocking,ball,ball_pos,cycle,hand):
 		var suffix="R" if j==0 else "L"
 		var active_hand=ball and (current in [10,11,12,16,17] or g.hand_side==(1 if j==0 else -1) or current in [5,6])
 		var mix=0.0 if contact or active_hand else (0.52 if motion.length()>0.4 or current!=18 else 0.12)
+		if current==11 and role==1 and g.phase==g.Phase.SHOT:
+			mix=0.78*smoothstep(0.0,0.12,progress)
+		elif current in [19,20,26] and current in SPECIALS[role]:
+			mix=0.8
 		var arm=bones["Arm"+suffix]
 		var elbow=bones["Elbow"+suffix]
 		sk.set_bone_pose_rotation(arm,(adjust*a.arms[j].quaternion).slerp(angles[arm],mix))
